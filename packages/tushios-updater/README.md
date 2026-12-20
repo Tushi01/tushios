@@ -1,9 +1,11 @@
 # tushios-updater
 
 Aggiornamenti guidati per **TushiOS** (Arch Linux rolling per chi arriva da
-Windows): controllo periodico con notifica, aggiornamento completo con
-snapshot Btrfs prima/dopo, rollback guidato. **Mai aggiornamenti parziali,
-mai aggiornamenti forzati.**
+Windows): controllo periodico con notifica, **Smart Update** (verifica
+preventiva, snapshot automatico, aggiornamento completo, verifica
+post-aggiornamento, azione «Ripristina» in caso di problemi), rollback
+guidato. **Mai aggiornamenti parziali, mai aggiornamenti forzati.**
+Documento di sistema: `docs/SMART-UPDATE.md` nel repo TushiOS.
 
 ## Contenuto del pacchetto
 
@@ -21,7 +23,11 @@ Dipendenze: `bash`, `pacman`, `pacman-contrib` (`checkupdates`, usato dal
 controllo periodico), `libnotify`, `polkit`, `systemd`, `util-linux`
 (`flock`, `findmnt`, `runuser`).
 Opzionali: `snapper` (snapshot/rollback), `grub-btrfs` (snapshot nel menu
-GRUB), `btrfs-assistant` (rollback grafico consigliato), `flatpak`
+GRUB), `btrfs-assistant` (rollback grafico), `tushios-recovery` (GUI
+«Ripristina TushiOS» aperta dall'azione «Ripristina» quando la verifica
+post-aggiornamento trova problemi; non è in `optdepends` per non creare
+un ciclo con `tushios-recovery`, che dipende da questo pacchetto),
+`flatpak`
 (aggiornamento app Flatpak: senza, viene saltato con avviso), `konsole`
 (terminale da cui la welcome avvia l'aggiornamento).
 
@@ -51,7 +57,17 @@ sull'ultima sincronizzazione. Aggiunge `flatpak remote-ls --updates`.
 Con `--notify` invia una notifica desktop se ci sono aggiornamenti: è così
 che lo chiama il timer systemd. La stessa notifica (stesso elenco) non
 viene ripetuta entro 24 ore (stato in
-`~/.local/state/tushios-update/last-notify`).
+`~/.local/state/tushios-update/last-notify`). Se l'elenco include
+**pacchetti critici** (kernel `linux*`, `systemd*`, ambiente grafico
+`plasma-*`/`kwin*`/`sddm`), la notifica lo segnala (copia di sicurezza
+automatica, riavvio consigliato dopo).
+
+Quando ci sono aggiornamenti, `--check` stampa anche la **verifica
+preventiva** informativa: pacchetti critici segnalati, connessione ai
+repository, altro gestore pacchetti in corso (lock pacman), spazio
+libero sul disco, copia di sicurezza (snapshot) disponibile o no e
+perché. In `--check` non blocca nulla e **non cambia i codici di uscita
+storici** (0/5/7); i cancelli veri sono in `--apply`.
 
 **Un controllo fallito non è "sistema aggiornato"**: se `checkupdates`
 fallisce (rete giù, mirror irraggiungibile) e il ripiego `pacman -Qu` non
@@ -108,16 +124,25 @@ Passi di `--apply`:
    pre-creato 0666 da tmpfiles): lo stesso file per check da utente e
    apply da root, così controllo e aggiornamento non si sovrappongono
    mai. Senza lock l'apply non parte; il check ripiega sul runtime dir.
-3. **Controlli preliminari, prima di toccare qualsiasi cosa**:
+3. **Verifica preventiva, prima di toccare qualsiasi cosa**:
+   - elenco preliminare con `checkupdates` (database temporaneo):
+     repository irraggiungibili (rete) → annulla con codice 7 prima
+     dello snapshot; nessun aggiornamento (sistema e Flatpak) → esce
+     pulito senza snapshot inutile. `--force` salta solo questo elenco,
+     mai lock/spazio/snapshot/verifiche;
+   - **pacchetti critici** in aggiornamento (kernel `linux*`,
+     `systemd*`, `plasma-*`/`kwin*`/`sddm`) segnalati in italiano con
+     avviso di riavvio consigliato (segnalare, non bloccare: su una
+     rolling bloccare kernel/Plasma sarebbe peggio);
    - se `/var/lib/pacman/db.lck` esiste (Discover/PackageKit o un altro
      pacman in corso) si ferma con codice 3 e messaggio chiaro, invece
      di creare uno snapshot inutile e far fallire pacman;
    - spazio libero su `/` sotto ~1 GiB: **annulla** (morire a metà
      transazione è lo scenario peggiore); tra 1 e 3 GiB avvisa;
-   - controllo preliminare con `checkupdates` (database temporaneo):
-     repository irraggiungibili → annulla con codice 7 prima dello
-     snapshot; nessun aggiornamento (sistema e Flatpak) → esce pulito
-     senza snapshot inutile. `--force` salta solo questo controllo.
+   - **snapshot disponibile?** Btrfs + snapper configurato e
+     rispondente (`snapper list` da root): se è configurato ma rotto,
+     annulla prima di partire; se non è disponibile (ext4/snapper
+     assente) avvisa in parole semplici e prosegue.
 4. **Snapshot pre** con snapper, se la radice è Btrfs e snapper è
    configurato. Se snapper è configurato ma la creazione fallisce,
    l'aggiornamento viene **annullato** e l'errore di snapper viene
@@ -141,12 +166,39 @@ Passi di `--apply`:
    entrambe le installazioni, così «già aggiornato» non viene dichiarato
    con app utente indietro. Se una delle due fallisce, esito parziale
    chiaro e codice 1 (con eventuale avviso di riavvio comunque mostrato).
-7. **Snapshot post** collegato al pre (`--pre-number`), anche in caso di
-   fallimento o interruzione (Ctrl-C/SIGTERM, trap dedicato) di pacman,
-   con esito nella descrizione (`riuscito|fallito|interrotto`). Se
-   `grub-btrfsd` non è attivo avvisa che le voci snapshot nel menu GRUB
-   potrebbero non essere aggiornate.
-8. Rileva se **kernel (`linux`/`linux-lts`), `systemd` o KDE/Plasma**
+7. **Verifica post-aggiornamento**, prima di dichiarare successo:
+   - `systemctl --failed`: allarme solo per i servizi **nuovi** in
+     errore (quelli già rotti prima vengono fotografati a inizio apply
+     e riportati come preesistenti, non imputati all'aggiornamento);
+   - **servizi chiave** peggiorati rispetto a prima: schermata di
+     accesso (`sddm`), rete (`NetworkManager`), polkit,
+     `systemd-logind` (unità non installate ignorate);
+   - **coerenza ambiente grafico**: `plasma-desktop`,
+     `plasma-workspace`, `kwin`, `sddm` presenti e Plasma allineato
+     alla stessa versione (disallineamento = firma di aggiornamento
+     parziale); più `pacman -Dk` per la coerenza del database;
+   - **snapshot presente davvero**: directory dello snapshot pre sul
+     disco, oppure (con `snap-pac`) uno snapshot nuovo rispetto a
+     prima dell'aggiornamento.
+   La verifica non ripara nulla da sola (una riparazione indovinata su
+   una rolling può fare più danno): se trova problemi, esito in
+   italiano con l'elenco, **azione «Ripristina»** e codice **8**.
+   L'azione apre la GUI `tushios-recovery` («Ripristina TushiOS») come
+   utente normale e scollegata dal lock dell'updater (altrimenti il
+   suo rollback troverebbe il lock occupato): prompt «Scrivi R» in
+   questa finestra se è interattiva, altrimenti notifica desktop con
+   pulsante **Ripristina** (valido ~5 minuti). Se `tushios-recovery`
+   non è installato, istruzioni GRUB/`--rollback-info`. La stessa
+   azione viene offerta se `pacman` fallisce o l'aggiornamento viene
+   interrotto (in quel caso solo via notifica: la finestra può essere
+   già chiusa).
+8. **Snapshot post** collegato al pre (`--pre-number`), anche in caso di
+   fallimento o interruzione (Ctrl-C/SIGTERM/SIGHUP, trap dedicato) di
+   pacman, con esito nella descrizione
+   (`riuscito|fallito|interrotto|con-problemi`). Se `grub-btrfsd` non
+   è attivo avvisa che le voci snapshot nel menu GRUB potrebbero non
+   essere aggiornate.
+9. Rileva se **kernel (`linux`/`linux-lts`), `systemd` o KDE/Plasma**
    (`plasma-desktop`, `plasma-workspace`, `kwin`, `sddm`) sono cambiati,
    o se i moduli del kernel in esecuzione non esistono più: in quel caso
    avviso di **riavvio consigliato** a video e con notifica desktop. Se
@@ -198,7 +250,8 @@ segnalando gli strumenti mancanti.
 | 5 | aggiornamenti disponibili (solo `--check`) |
 | 6 | privilegi insufficienti e `pkexec` non disponibile |
 | 7 | controllo non riuscito (rete/mirror): NON significa «aggiornato» |
-| 130/143 | interrotto da Ctrl-C / SIGTERM durante l'aggiornamento |
+| 8 | aggiornamento installato ma verifica post-aggiornamento con problemi (azione «Ripristina» offerta) |
+| 129/130/143 | interrotto da SIGHUP / Ctrl-C / SIGTERM durante l'aggiornamento |
 
 Il servizio systemd dichiara `SuccessExitStatus=3 5 7`: «aggiornamenti
 disponibili», «già in corso» e «controllo non riuscito» non sono errori
@@ -214,6 +267,10 @@ del servizio (restano nel journal).
   eleva, tramite polkit con password di amministratore.
 - **Snapshot prima di toccare il sistema**, con annullamento se la rete di
   sicurezza attesa non si crea.
+- **Verifica prima e dopo**: preventiva (critici/spazio/rete/lock/
+  snapshot) come cancello, post-aggiornamento (servizi, desktop,
+  snapshot) prima di dichiarare successo; problemi = esito italiano +
+  azione «Ripristina», mai silenzio e mai riparazioni indovinate.
 - **Lock anti-concorrenza** e messaggi in italiano pensati per neofiti.
 - Lo script non aggiorna pacchetti AUR e non usa helper AUR: su TushiOS le
   app extra arrivano da Flatpak/Flathub e dal repo firmato `[tushios]`.
@@ -270,6 +327,10 @@ toccata. Copiare comunque i file importanti prima di un rollback.
   `TUSHIOS_UPDATE_SNAP_PAC_HOOK`, `TUSHIOS_UPDATE_PACMAN_LOCK`,
   `TUSHIOS_UPDATE_STATE_DIR`, `TUSHIOS_UPDATE_SNAPSHOTS_DIR`,
   `TUSHIOS_UPDATE_GRUB_BTRFS_CFG`, `TUSHIOS_UPDATE_GRUB_WAIT`,
-  `TUSHIOS_UPDATE_LOG_MAX_BYTES`, `TUSHIOS_UPDATE_PACNEW_DIR` cambiano i
-  percorsi usati dai mock di test
-  (`scripts/autotest/update-rollback/mock-test.sh`).
+  `TUSHIOS_UPDATE_LOG_MAX_BYTES`, `TUSHIOS_UPDATE_PACNEW_DIR`,
+  `TUSHIOS_UPDATE_MODULES_DIR`, `TUSHIOS_UPDATE_RECOVERY_BIN`,
+  `TUSHIOS_UPDATE_NOTIFY_DIRECT`, `TUSHIOS_UPDATE_INTERACTIVE`,
+  `TUSHIOS_UPDATE_NOTIFY_ACTION` cambiano percorsi/comportamento per i
+  mock di test (`tests/test_smart_update.py` in questo pacchetto,
+  eseguibile su host: `python3 -m unittest discover -s
+  packages/tushios-updater/tests -v`).

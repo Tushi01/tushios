@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 # Ritardo welcome in live+autostart (ISO10): lascia assestare
 # pannello/desktop prima della finestra; installato/manuale subito.
 AUTOSTART_LIVE_DELAY_MS = 25000
@@ -57,6 +57,26 @@ URL_WIKI_NVIDIA = "https://wiki.archlinux.org/title/NVIDIA"
 URL_FLATHUB = "https://flathub.org/it"
 # Kernel di default di TushiOS: linux-lts -> driver per LTS (vedi NOTION-SPEC).
 NVIDIA_COMMAND = "sudo pacman -Syu nvidia-open-lts nvidia-utils"
+# Wi-Fi Broadcom che non si connette: driver proprietario wl via DKMS
+# (servono gli header del kernel LTS). Solo opt-in manuale, come NVIDIA:
+# mai installato in silenzio, e solo se il Wi-Fi non funziona già.
+BROADCOM_COMMAND = "sudo pacman -Syu broadcom-wl-dkms linux-lts-headers"
+# Modulo Stampanti di KDE (pacchetto print-manager, in ISO): id KCM da
+# verificare in VM; se fosse diverso systemsettings apre comunque le
+# Impostazioni (degrado accettabile), e restano i fallback
+# system-config-printer e interfaccia web CUPS.
+PRINTER_KCM = "kcm_printer_manager"
+CUPS_URL = "http://localhost:631"
+# App suggerite dall'Assistant: (nome, a cosa serve, id AppStream).
+# Il pulsante apre la pagina dell'app in Discover (appstream://):
+# l'installazione resta un clic esplicito lì, mai silenziosa qui.
+# Id da verificare in VM (gate hardware/ISO in docs/ASSISTANT.md).
+SUGGESTED_APPS = (
+    ("Thunderbird", "Posta elettronica", "org.mozilla.Thunderbird"),
+    ("Signal", "Messaggi privati", "org.signal.Signal"),
+    ("OBS Studio", "Registrare schermo e video", "com.obsproject.Studio"),
+    ("Discord", "Chat e community", "com.discordapp.Discord"),
+)
 # Modulo Backup di KDE (pacchetto kup, da ISO6): id KCM da verificare
 # in VM sull'ISO6 (etichetta italiana reale inclusa). Se l'id fosse
 # diverso, systemsettings apre comunque le Impostazioni: degrado
@@ -194,6 +214,12 @@ def tool_status() -> dict[str, str | None]:
         "kup-daemon": shutil.which("kup-daemon"),
         "dolphin": shutil.which("dolphin"),
         "tushios-windows": shutil.which("tushios-windows"),
+        "lsusb": shutil.which("lsusb"),
+        "lpstat": shutil.which("lpstat"),
+        "system-config-printer": shutil.which("system-config-printer"),
+        "btrfs-assistant": shutil.which("btrfs-assistant"),
+        "tushios-recovery": shutil.which("tushios-recovery"),
+        "tushios-gaming": shutil.which("tushios-gaming"),
     }
 
 
@@ -239,6 +265,254 @@ def flathub_status(stamp: Path = FLATHUB_STAMP,
     return "pronto" if "flathub" in remotes else "non-pronto"
 
 
+# ------------------------------------------------- Assistant (I3)
+# "Configura il tuo PC": rilevamento SOLO in lettura (lspci/lsusb/
+# lpstat, niente shell, timeout breve, fallback "sconosciuto" se lo
+# strumento manca o fallisce) e suggerimenti prudenti. Nessuna
+# installazione silenziosa: driver proprietari (NVIDIA, Wi-Fi
+# Broadcom) solo opt-in esplicito con avviso snapshot, app solo via
+# Discover, stampanti/backup/aggiornamenti aprono gli strumenti
+# esistenti. Saltabile sempre: è una finestra, non un wizard.
+def _vendor(nome: str) -> str:
+    low = nome.lower()
+    for chiave, vendor in (("nvidia", "nvidia"), ("intel", "intel"),
+                           ("advanced micro devices", "amd"),
+                           ("amd", "amd"), ("ati", "amd"),
+                           ("broadcom", "broadcom"),
+                           ("qualcomm", "qualcomm"), ("atheros", "qualcomm"),
+                           ("realtek", "realtek"), ("mediatek", "mediatek")):
+        if chiave in low:
+            return vendor
+    return "altro"
+
+
+def parse_lspci_hardware(out: str) -> dict:
+    """GPU e Wi-Fi dall'output di lspci (classi VGA/3D/Display e
+    Network controller; l'Ethernet via cavo non è Wi-Fi)."""
+    gpu, wifi = [], []
+    for line in out.splitlines():
+        low = line.lower()
+        nome = line.split(":", 2)[-1].strip()
+        if "vga compatible controller" in low or "3d controller" in low \
+                or "display controller" in low:
+            gpu.append({"nome": nome, "vendor": _vendor(nome)})
+        elif "network controller" in low:
+            wifi.append({"nome": nome, "vendor": _vendor(nome)})
+    return {"gpu": gpu, "wifi": wifi}
+
+
+def parse_lsusb(out: str) -> list[str]:
+    """Nomi periferiche USB (senza gli hub interni "root hub")."""
+    nomi = []
+    for line in out.splitlines():
+        m = re.search(r"ID [0-9a-fA-F]{4}:[0-9a-fA-F]{4}\s+(.+)$", line)
+        if m and "root hub" not in m.group(1).lower():
+            nomi.append(m.group(1).strip())
+    return nomi
+
+
+def parse_lpstat(out: str) -> list[str]:
+    """Stampanti configurate da `lpstat -p` ("printer NOME is idle…")."""
+    nomi = []
+    for line in out.splitlines():
+        m = re.match(r"printer\s+(\S+)\s+", line)
+        if m:
+            nomi.append(m.group(1))
+    return nomi
+
+
+def run_readonly(argv: list[str], which=shutil.which,
+                 run=subprocess.run, timeout: float = 2.0):
+    """Esegue un comando di sola lettura; (rc, stdout, stderr) o None
+    se lo strumento manca, va in timeout o non parte. Mai shell."""
+    exe = which(argv[0])
+    if not exe:
+        return None
+    try:
+        out = run([exe, *argv[1:]], capture_output=True, text=True,
+                  timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return (out.returncode, out.stdout or "", out.stderr or "")
+
+
+def detect_hardware(which=shutil.which, run=subprocess.run) -> dict:
+    """Fotografia hardware read-only; ogni voce ha il suo stato:
+    "ok" | "nessuna" | "sconosciuto" (strumento assente/errore:
+    mai spacciato per "assente"). Le tre sonde girano in parallelo:
+    nel peggiore dei casi la finestra aspetta un solo timeout."""
+    from concurrent.futures import ThreadPoolExecutor
+    sonde = {"lspci": ["lspci"], "lsusb": ["lsusb"],
+             "lpstat": ["lpstat", "-p"]}
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        esiti = dict(zip(sonde, pool.map(
+            lambda a: run_readonly(a, which, run), sonde.values())))
+    hw: dict = {"gpu": [], "gpu_stato": "sconosciuto",
+                "wifi": [], "wifi_stato": "sconosciuto",
+                "stampanti": [], "stampanti_stato": "sconosciuto",
+                "usb": [], "usb_stato": "sconosciuto"}
+    if esiti["lspci"] and esiti["lspci"][0] == 0:
+        parsed = parse_lspci_hardware(esiti["lspci"][1])
+        hw.update(gpu=parsed["gpu"], wifi=parsed["wifi"],
+                  gpu_stato="ok" if parsed["gpu"] else "nessuna",
+                  wifi_stato="ok" if parsed["wifi"] else "nessuna")
+    if esiti["lsusb"] and esiti["lsusb"][0] == 0:
+        hw.update(usb=parse_lsusb(esiti["lsusb"][1]),
+                  usb_stato="ok")
+    lp = esiti["lpstat"]
+    if lp:
+        stampanti = parse_lpstat(lp[1])
+        if stampanti:
+            hw.update(stampanti=stampanti, stampanti_stato="ok")
+        elif "no destinations" in (lp[1] + lp[2]).lower() or lp[0] == 0:
+            # CUPS risponde: semplicemente nessuna stampante aggiunta.
+            hw["stampanti_stato"] = "nessuna"
+    return hw
+
+
+def assistant_suggestions(hw: dict, live: bool, kup: bool,
+                          discover: bool) -> list[dict]:
+    """Suggerimenti prudenti dalla fotografia hardware (funzione pura).
+
+    Ogni voce: id, stato (ok|info|attenzione), titolo, testo, azione
+    (chiave gestita dalla GUI o None), opt_in (True = scelta esplicita
+    dell'utente, mai automatica). In live driver/backup/aggiornamenti
+    rimandano a dopo l'installazione: lì sparirebbero al riavvio.
+    """
+    s: list[dict] = []
+
+    def add(id_, stato, titolo, testo, azione=None, opt_in=False):
+        s.append({"id": id_, "stato": stato, "titolo": titolo,
+                  "testo": testo, "azione": azione, "opt_in": opt_in})
+
+    # --- scheda video / driver
+    if hw["gpu_stato"] == "sconosciuto":
+        add("gpu", "info", "Scheda video non verificabile",
+            "Non riesco a leggere l'hardware grafico (strumento di "
+            "rilevamento assente o in errore). TushiOS usa i driver "
+            "liberi inclusi: se lo schermo si vede bene, non serve "
+            "fare nulla.")
+    elif hw["gpu_stato"] == "nessuna":
+        add("gpu", "info", "Nessuna scheda video rilevata",
+            "Strano, ma non preoccuparti: se lo schermo si vede bene, "
+            "i driver inclusi stanno già facendo il loro lavoro.")
+    else:
+        nomi = ", ".join(g["nome"] for g in hw["gpu"])
+        if any(g["vendor"] == "nvidia" for g in hw["gpu"]):
+            if live:
+                add("gpu", "info", "Scheda NVIDIA rilevata",
+                    f"{nomi}. I driver NVIDIA ufficiali si installano "
+                    "dopo l'installazione di TushiOS: in live "
+                    "sparirebbero al riavvio. Intanto i driver liberi "
+                    "inclusi bastano per provare il sistema.")
+            else:
+                add("gpu", "attenzione", "Scheda NVIDIA: driver opzionali",
+                    f"{nomi}. Funziona già con i driver liberi inclusi; "
+                    "quelli NVIDIA ufficiali servono soprattutto per "
+                    "giochi e 3D pesante. Non installo nulla da solo: "
+                    "se vuoi, ti spiego come, con copia di sicurezza "
+                    "(snapshot) prima di iniziare.",
+                    azione="nvidia", opt_in=True)
+        else:
+            add("gpu", "ok", "Scheda video a posto",
+                f"{nomi}. I driver liberi inclusi in TushiOS sono già "
+                "quelli giusti: non devi installare nulla.")
+
+    # --- Wi-Fi
+    if hw["wifi_stato"] == "sconosciuto":
+        add("wifi", "info", "Wi-Fi non verificabile",
+            "Non riesco a verificare la scheda Wi-Fi. Se la rete "
+            "funziona (icona in basso a destra), sei a posto.",
+            azione="wifi")
+    elif hw["wifi_stato"] == "nessuna":
+        add("wifi", "info", "Nessuna scheda Wi-Fi rilevata",
+            "Se questo PC usa il cavo di rete, è normale. Se invece "
+            "dovrebbe avere il Wi-Fi, controlla che non sia spento "
+            "con l'interruttore o il tasto funzione del portatile.",
+            azione="wifi")
+    else:
+        nomi = ", ".join(w["nome"] for w in hw["wifi"])
+        if any(w["vendor"] == "broadcom" for w in hw["wifi"]) and not live:
+            add("wifi", "attenzione", "Wi-Fi Broadcom",
+                f"{nomi}. Se il Wi-Fi si connette già, non fare nulla: "
+                "il driver incluso va bene. Solo se non si connette "
+                "mai, esiste un driver proprietario Broadcom da "
+                "installare a mano, con snapshot prima: ti spiego "
+                "come, decidi tu.", azione="broadcom", opt_in=True)
+        else:
+            add("wifi", "ok", "Wi-Fi rilevato",
+                f"{nomi}. Scegli la tua rete dall'icona in basso a "
+                "destra e inserisci la password, come su Windows.",
+                azione="wifi")
+
+    # --- stampanti (CUPS)
+    if hw["stampanti_stato"] == "ok":
+        add("stampanti", "ok", "Stampanti configurate",
+            "Già pronte: " + ", ".join(hw["stampanti"]) + ". "
+            "Da qui puoi aggiungerne altre o controllare la coda di "
+            "stampa.", azione="stampanti")
+    elif hw["stampanti_stato"] == "nessuna":
+        add("stampanti", "info", "Nessuna stampante ancora",
+            "Collega la stampante (USB o Wi-Fi, accesa) e aggiungila "
+            "dalle impostazioni: la maggior parte funziona subito, "
+            "senza driver da cercare in giro.",
+            azione="stampanti")
+    else:
+        add("stampanti", "info", "Stampanti non verificabili",
+            "Il servizio di stampa (CUPS) non risponde o non è "
+            "presente: apri le impostazioni stampanti per controllare.",
+            azione="stampanti")
+
+    # --- periferiche USB
+    if hw["usb_stato"] == "ok" and hw["usb"]:
+        elenco = ", ".join(hw["usb"][:6])
+        if len(hw["usb"]) > 6:
+            elenco += f" e altre {len(hw['usb']) - 6}"
+        add("usb", "ok", "Periferiche collegate", elenco + ".")
+    elif hw["usb_stato"] == "ok":
+        add("usb", "info", "Nessuna periferica USB collegata",
+            "Mouse, tastiera, chiavette e stampanti USB si collegano "
+            "e funzionano subito, senza installare nulla.")
+    else:
+        add("usb", "info", "Periferiche non verificabili",
+            "Non riesco a elencare le periferiche USB (strumento di "
+            "rilevamento assente). In genere funzionano appena "
+            "collegate.")
+
+    # --- app suggerite (Discover/Flatpak esistente)
+    if discover:
+        add("app", "info", "App suggerite",
+            "Qualche app utile, gratis: un clic apre la sua pagina "
+            "in Discover, dove confermi tu l'installazione.",
+            azione="app")
+    else:
+        add("app", "info", "App suggerite",
+            "Discover, il negozio delle app, non risulta installato: "
+            "aggiorna il sistema e riprova.", azione="app")
+
+    # --- backup e aggiornamenti/recovery
+    if live:
+        add("backup", "info", "Backup e aggiornamenti: dopo",
+            "Backup dei file, aggiornamenti e copie di sicurezza "
+            "(snapshot) arrivano sul sistema installato: in live "
+            "sparirebbe tutto al riavvio.")
+    else:
+        add("backup", "info" if kup else "attenzione",
+            "Proteggi i tuoi file",
+            "Imposta la copia di documenti e foto su un disco "
+            "esterno USB: lo snapshot salva il sistema, non i tuoi "
+            "file." if kup else
+            "Il backup guidato (kup) non risulta installato: intanto "
+            "copia documenti e foto su un disco esterno con Dolphin.",
+            azione="backup")
+        add("aggiornamenti", "info", "Aggiornamenti e ripristino",
+            "Aggiorna quando vuoi tu, con snapshot automatico prima "
+            "di iniziare. Se qualcosa va storto, dal menu di avvio "
+            "o da Ripristino torni alla copia precedente.",
+            azione="aggiorna")
+    return s
+
+
 def pyqt6_available() -> bool:
     try:
         import PyQt6.QtWidgets  # noqa: F401
@@ -268,6 +542,20 @@ def run_check() -> int:
         print(f"{name}: {path or 'non trovato'}")
     print(f"kup (backup): {'presente' if kup_available() else 'assente'}")
     print(f"flathub: {flathub_status()}")
+    hw = detect_hardware()
+    print(f"gpu: {hw['gpu_stato']}"
+          + (": " + ", ".join(g['nome'] for g in hw['gpu']) if hw['gpu'] else ""))
+    print(f"wifi: {hw['wifi_stato']}"
+          + (": " + ", ".join(w['nome'] for w in hw['wifi']) if hw['wifi'] else ""))
+    print(f"stampanti: {hw['stampanti_stato']}"
+          + (": " + ", ".join(hw['stampanti']) if hw['stampanti'] else ""))
+    print(f"usb: {hw['usb_stato']}"
+          + (": " + ", ".join(hw['usb']) if hw['usb'] else ""))
+    for sug in assistant_suggestions(
+            hw, live=is_live(), kup=kup_available(),
+            discover=bool(tool_status()["plasma-discover"])):
+        print(f"assistant[{sug['stato']}] {sug['titolo']}"
+              + (" (opt-in)" if sug["opt_in"] else ""))
     print(f"file-non-mostrare-più: {DONE_FILE} ({'presente' if DONE_FILE.exists() else 'assente'})")
     return 0
 
@@ -432,7 +720,7 @@ STYLESHEET = f"""
 """
 
 
-def run_gui(autostart: bool = False) -> int:
+def run_gui(autostart: bool = False, assistant: bool = False) -> int:
     try:
         from PyQt6.QtCore import QLockFile, QSize, Qt, QTimer, QUrl
         from PyQt6.QtGui import (
@@ -700,7 +988,10 @@ def run_gui(autostart: bool = False) -> int:
             "comando e incollalo in Konsole (ti chiederà la tua password; "
             "usa il kernel LTS, quello predefinito di TushiOS):\n\n"
             f"    {NVIDIA_COMMAND}\n\n"
-            "Dopo l'installazione riavvia il PC. In caso di problemi, dal "
+            "Prima di iniziare, assicurati che esista una copia di "
+            "sicurezza recente del sistema (snapshot: gli aggiornamenti "
+            "ne creano una automaticamente). Dopo l'installazione "
+            "riavvia il PC. In caso di problemi, dal "
             "menu di avvio GRUB puoi partire da una copia di sicurezza "
             "precedente del sistema (snapshot, se presente), oppure "
             "rimuovere i pacchetti nvidia-open-lts e nvidia-utils da una "
@@ -730,6 +1021,225 @@ def run_gui(autostart: bool = False) -> int:
                     "driver.")
         elif clicked is btn_wiki:
             open_url(URL_WIKI_NVIDIA)
+
+    def act_broadcom() -> None:
+        # Come NVIDIA: spiega, chiede, mai installa da solo. E solo se
+        # il Wi-Fi non funziona: col driver incluso che va, il wl
+        # proprietario può solo peggiorare le cose.
+        box = QMessageBox(win)
+        box.setWindowTitle("Wi-Fi Broadcom (solo se non si connette)")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(
+            "Se il Wi-Fi si connette già, chiudi questa finestra: non "
+            "ti serve nulla.\n\n"
+            "Solo se la rete Wi-Fi non si connette mai, il driver "
+            "proprietario Broadcom (wl) può aiutare. Non installo "
+            "nulla da solo: prima assicurati che esista una copia di "
+            "sicurezza recente del sistema (snapshot), poi, se vuoi "
+            "procedere, copia questo comando e incollalo in Konsole "
+            "(ti chiederà la tua password):\n\n"
+            f"    {BROADCOM_COMMAND}\n\n"
+            "Dopo l'installazione riavvia il PC. In caso di problemi, "
+            "dal menu di avvio GRUB puoi partire da una copia di "
+            "sicurezza precedente del sistema (snapshot, se presente).")
+        btn_copy = box.addButton(
+            "Copia comando e apri Konsole" if tools["konsole"]
+            else "Copia comando",
+            QMessageBox.ButtonRole.ActionRole)
+        box.addButton("Lascia stare", QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
+        if box.clickedButton() is btn_copy:
+            app.clipboard().setText(BROADCOM_COMMAND)
+            if tools["konsole"]:
+                avvia("konsole-broadcom", [tools["konsole"]], "Konsole")
+            else:
+                info_box("Comando copiato",
+                         "Comando copiato negli appunti. Incollalo in "
+                         "Konsole solo se il Wi-Fi non si connette.")
+
+    def act_printers() -> None:
+        # Guidato ma con gli strumenti esistenti: modulo Stampanti di
+        # KDE, poi system-config-printer, poi interfaccia web CUPS.
+        if tools["systemsettings"]:
+            avvia("stampanti", [tools["systemsettings"], PRINTER_KCM],
+                  "Le impostazioni stampanti")
+        elif tools.get("system-config-printer"):
+            avvia("stampanti", [tools["system-config-printer"]],
+                  "Le impostazioni stampanti")
+        else:
+            box = QMessageBox(win)
+            box.setWindowTitle("Aggiungi una stampante")
+            box.setIcon(QMessageBox.Icon.Information)
+            box.setText(
+                "Le impostazioni stampanti di KDE non risultano "
+                "installate. Puoi comunque gestire le stampanti "
+                "dall'interfaccia di CUPS nel browser (collega la "
+                "stampante accesa, USB o Wi-Fi, poi «Administration» "
+                "→ «Add Printer»).")
+            btn_cups = box.addButton("Apri CUPS nel browser",
+                                     QMessageBox.ButtonRole.ActionRole)
+            box.addButton("Ho capito", QMessageBox.ButtonRole.AcceptRole)
+            box.exec()
+            if box.clickedButton() is btn_cups:
+                open_url(CUPS_URL)
+
+    def act_recovery() -> None:
+        # Link agli strumenti esistenti (recovery/updater di altri
+        # pacchetti): qui si apre soltanto, niente logica duplicata.
+        if tools.get("tushios-recovery"):
+            avvia("recovery", [tools["tushios-recovery"]], "Ripristino")
+        elif tools.get("btrfs-assistant"):
+            avvia("recovery", [tools["btrfs-assistant"]],
+                  "Btrfs Assistant")
+        else:
+            info_box(
+                "Ripristino da copia di sicurezza",
+                "Se un aggiornamento va storto, riavvia e dal menu di "
+                "avvio GRUB scegli una copia di sicurezza precedente "
+                "del sistema (snapshot): torni a com'era prima, i "
+                "tuoi file restano dove sono.")
+
+    def act_gaming() -> None:
+        # Link alla finestra Gaming (I5): qui si apre soltanto,
+        # installazioni opt-in e rilevamento GPU restano lì dentro.
+        if tools.get("tushios-gaming"):
+            avvia("gaming", [tools["tushios-gaming"]], "TushiOS Gaming")
+        else:
+            info_box(
+                "Giochi su TushiOS",
+                "La finestra «TushiOS Gaming» non risulta installata. "
+                "Puoi comunque installare Steam, Lutris o Heroic da "
+                "Discover o dal gestore pacchetti, quando vuoi tu: "
+                "non sono preinstallati per tenere TushiOS leggero.")
+
+    def act_suggested_app(app_id: str) -> None:
+        # Un clic alla pagina dell'app in Discover: installare resta
+        # un secondo clic esplicito lì dentro, mai silenzioso.
+        if tools["plasma-discover"]:
+            avvia(f"app-{app_id}",
+                  [tools["plasma-discover"], f"appstream://{app_id}"],
+                  "Discover")
+        else:
+            act_apps()
+
+    def act_assistant() -> None:
+        """«Configura il tuo PC»: finestra saltabile, non un wizard.
+
+        Rilevamento read-only al clic (sonde in parallelo, timeout
+        2 s), suggerimenti con pulsante solo dove serve un'azione;
+        chiudere in qualsiasi momento non lascia nulla a metà.
+        """
+        hw = detect_hardware()
+        suggerimenti = assistant_suggestions(
+            hw, live=live, kup=kup_available(),
+            discover=bool(tools["plasma-discover"]))
+        azioni = {"nvidia": act_nvidia, "broadcom": act_broadcom,
+                  "wifi": act_network, "stampanti": act_printers,
+                  "app": act_apps, "backup": act_backup,
+                  "aggiorna": act_update}
+        etichette = {"nvidia": "Vedi come (decidi tu)",
+                     "broadcom": "Vedi come (decidi tu)",
+                     "wifi": "Apri Wi-Fi e rete",
+                     "stampanti": "Apri impostazioni stampanti",
+                     "app": "Apri Discover",
+                     "backup": "Imposta il backup",
+                     "aggiorna": "Aggiorna il sistema"}
+        dialog = QDialog(win)
+        dialog.setWindowTitle("Configura il tuo PC")
+        dialog.resize(round(680 * scale), round(600 * scale))
+        dialog.setMinimumSize(round(540 * scale), round(440 * scale))
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(32, 28, 32, 24)
+        layout.setSpacing(14)
+        titolo = QLabel("Configura il tuo PC")
+        titolo.setObjectName("dialogTitolo")
+        layout.addWidget(titolo)
+        intro = QLabel(
+            "Ho dato un'occhiata al tuo PC (solo lettura: non ho "
+            "installato né cambiato nulla). Ecco cosa va già bene e "
+            "cosa potresti sistemare. Salta pure tutto: puoi "
+            "riaprire questa finestra quando vuoi dal Benvenuto.")
+        intro.setObjectName("dialogTesto")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        contenuto = QWidget()
+        contenuto.setObjectName("scrollContenuto")
+        contenuto_layout = QVBoxLayout(contenuto)
+        contenuto_layout.setContentsMargins(0, 0, 8, 0)
+        contenuto_layout.setSpacing(10)
+        simboli = {"ok": "✓", "info": "i", "attenzione": "!"}
+        for sug in suggerimenti:
+            riga = QFrame()
+            riga.setObjectName(
+                "avviso" if sug["stato"] == "attenzione" else "hint")
+            riga_layout = QHBoxLayout(riga)
+            riga_layout.setContentsMargins(16, 12, 16, 12)
+            riga_layout.setSpacing(12)
+            simbolo = QLabel(simboli[sug["stato"]])
+            simbolo.setObjectName("chevron")
+            simbolo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            simbolo.setFixedWidth(round(24 * scale))
+            riga_layout.addWidget(simbolo)
+            testi = QVBoxLayout()
+            testi.setSpacing(2)
+            lbl_titolo = QLabel(sug["titolo"])
+            lbl_titolo.setObjectName("cardTitolo")
+            lbl_titolo.setWordWrap(True)
+            testi.addWidget(lbl_titolo)
+            lbl_testo = QLabel(sug["testo"])
+            lbl_testo.setObjectName("dialogTesto")
+            lbl_testo.setWordWrap(True)
+            testi.addWidget(lbl_testo)
+            if sug["id"] == "app" and tools["plasma-discover"]:
+                # App suggerite: un pulsante per app, apre Discover
+                # sulla sua pagina (installazione confermata lì).
+                app_layout = QHBoxLayout()
+                app_layout.setSpacing(8)
+                for nome, descr, app_id in SUGGESTED_APPS:
+                    btn_app = QPushButton(nome)
+                    btn_app.setCursor(Qt.CursorShape.PointingHandCursor)
+                    btn_app.setToolTip(descr)
+                    btn_app.setAccessibleName(f"Apri {nome} in Discover")
+                    btn_app.clicked.connect(
+                        lambda _=False, a=app_id: act_suggested_app(a))
+                    app_layout.addWidget(btn_app)
+                app_layout.addStretch(1)
+                testi.addLayout(app_layout)
+            riga_layout.addLayout(testi, 1)
+            if sug["azione"] and sug["id"] != "app":
+                btn = QPushButton(etichette[sug["azione"]])
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.setAccessibleName(
+                    f"{etichette[sug['azione']]}: {sug['titolo']}")
+                btn.clicked.connect(azioni[sug["azione"]])
+                riga_layout.addWidget(
+                    btn, 0, Qt.AlignmentFlag.AlignVCenter)
+            contenuto_layout.addWidget(riga)
+        contenuto_layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.viewport().setAutoFillBackground(False)
+        scroll.setWidget(contenuto)
+        layout.addWidget(scroll, 1)
+
+        pulsanti = QHBoxLayout()
+        if not live:
+            btn_recovery = QPushButton("Ripristino e snapshot")
+            btn_recovery.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_recovery.clicked.connect(act_recovery)
+            pulsanti.addWidget(btn_recovery)
+        pulsanti.addStretch(1)
+        btn_salta = QPushButton("Salta per ora")
+        btn_salta.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_salta.setAccessibleName("Salta per ora e chiudi")
+        btn_salta.clicked.connect(dialog.accept)
+        pulsanti.addWidget(btn_salta)
+        layout.addLayout(pulsanti)
+        dialog.exec()
 
     def act_backup() -> None:
         # Solo sul sistema installato (la scheda non esiste in live):
@@ -1074,6 +1584,13 @@ def run_gui(autostart: bool = False) -> int:
     griglia.setColumnStretch(0, 1)
     griglia.setColumnStretch(1, 1)
     schede = [
+        # Assistant leggero (I3): prima scheda, saltabile, in live
+        # serve a verificare l'hardware prima di installare.
+        card("✓", "Configura il tuo PC",
+             "Controllo rapido di scheda video, Wi-Fi, stampanti e "
+             "periferiche, con suggerimenti prudenti. Solo lettura: "
+             "non installa nulla da solo, salta pure.",
+             act_assistant, TEAL, "#CCFBF1"),
         card("↻", "Aggiorna il sistema",
              "Gli aggiornamenti si installano dopo l'installazione: "
              "in live non servono."
@@ -1113,6 +1630,13 @@ def run_gui(autostart: bool = False) -> int:
             card("◆", "Driver NVIDIA opzionali",
                  "Solo per schede NVIDIA: spiegazione e comando guidato.",
                  act_nvidia, PURPLE, "#FAE8FF"),
+            # Gaming (I5) solo su installato: in live le installazioni
+            # sparirebbero al riavvio (come driver/backup). La finestra
+            # resta comunque nel menu Start anche in live.
+            card("▶", "Giochi: Steam e altro",
+                 "Scheda grafica, Steam, Heroic e Lutris: si installano "
+                 "solo se lo chiedi tu, niente è preinstallato.",
+                 act_gaming, VIOLET, "#EDE9FE"),
         ]
     schede.append(
         card("⊞", "Hai un programma Windows?",
@@ -1261,6 +1785,10 @@ def run_gui(autostart: bool = False) -> int:
 
     def mostra() -> None:
         win.show()
+        if assistant:
+            # Richiamabile da menu/terminale: apre subito
+            # «Configura il tuo PC» sopra il Benvenuto.
+            QTimer.singleShot(0, act_assistant)
         if segna_mostrata:
             try:
                 set_done(True)
@@ -1286,13 +1814,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--autostart", action="store_true",
                         help="avvio automatico: in live si mostra sempre, "
                              "sul sistema installato una sola volta")
+    parser.add_argument("--assistant", action="store_true",
+                        help="apri subito «Configura il tuo PC» "
+                             "(Assistant leggero, saltabile)")
     args = parser.parse_args(argv)
 
     if args.check:
         return run_check()
     if args.autostart and not is_live() and DONE_FILE.exists():
         return 0
-    return run_gui(autostart=args.autostart)
+    return run_gui(autostart=args.autostart, assistant=args.assistant)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,63 @@
+# Maintainer: TushiOS contributors
+# Pacchetto locale del monorepo: sorgenti elencati in source=() con
+# sha256 reali; helper e policy stanno in ./files/ (MAI ./src/: è la
+# $srcdir di makepkg, che la svuota a ogni build).
+# Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
+pkgname=tushios-emergency
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="TushiOS Emergenza: ripara dalla live USB un'installazione che non si avvia (rollback, GRUB, reset KDE)"
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+depends=(
+  'python'
+  'python-pyqt6'         # GUI (come tushios-welcome/recovery)
+  'polkit'               # pkexec verso l'helper privilegiato
+  'util-linux'           # lsblk/findmnt/mount/umount
+  'arch-install-scripts' # arch-chroot per rollback/GRUB sul target
+  'grub'                 # grub-install/grub-mkconfig (in chroot)
+  'efibootmgr'           # voci di avvio UEFI per grub-install
+  'cryptsetup'           # sblocco volumi LUKS
+  'btrfs-progs'          # mount/verifiche subvolumi Btrfs
+)
+optdepends=(
+  'os-prober: rilevare Windows in dual boot rigenerando il menu GRUB'
+  'tushios-branding: icona e tema TushiOS'
+)
+source=(
+  'tushios-emergency.py'
+  'emergency_core.py'
+  'tushios-emergency.desktop'
+  "tushios-emergency-helper::file://$startdir/files/tushios-emergency-helper"
+  "org.tushios.emergency.policy::file://$startdir/files/org.tushios.emergency.policy"
+  'README.md'
+)
+sha256sums=('f97edc8fcead880465fcc7474ff97b3992f7fa54bbf0a8bc6c452530049fd7a7'
+            'd99d01ecca28a1546d06b66f1ad66bfca5e9413cc5d5482ef7c877966ac5d348'
+            '204f7ead9e83e2b76086b9724fab0360b38af291433730e2e5f83604ebaa519b'
+            '1bea89fcff3aaef4c9d3ab575de817258aa10babb475796aaafb2d86cf67eba4'
+            '140178559e6dc90fecfc9f137366d38cd1bf7a22b5b91dba4dc8f63c42f1bd1a'
+            '8491028283158a2eb07958d2b095ba9db038b6e4ed457607c4e5ab56dabfd2eb')
+
+package() {
+  # GUI/CLI: gira sempre come utente normale, mai root (GUI).
+  install -Dm755 "$srcdir/tushios-emergency.py" \
+    "$pkgdir/usr/bin/tushios-emergency"
+  install -Dm644 "$srcdir/tushios-emergency.desktop" \
+    "$pkgdir/usr/share/applications/tushios-emergency.desktop"
+
+  # Core + helper privilegiato: fuori dal PATH, l'helper lo invoca
+  # solo la GUI/CLI via pkexec (policy org.tushios.emergency,
+  # auth_admin_keep). emergency_core sta accanto all'helper: lo
+  # importano entrambi.
+  install -Dm644 "$srcdir/emergency_core.py" \
+    "$pkgdir/usr/lib/tushios-emergency/emergency_core.py"
+  install -Dm755 "$srcdir/tushios-emergency-helper" \
+    "$pkgdir/usr/lib/tushios-emergency/tushios-emergency-helper"
+  install -Dm644 "$srcdir/org.tushios.emergency.policy" \
+    "$pkgdir/usr/share/polkit-1/actions/org.tushios.emergency.policy"
+
+  install -Dm644 "$srcdir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

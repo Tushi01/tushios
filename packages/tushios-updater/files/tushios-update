@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# tushios-update — aggiornamenti guidati per TushiOS (Arch rolling, utenti neofiti).
+# tushios-update — Smart Update per TushiOS (Arch rolling, utenti neofiti).
 #
 # Regola d'oro: MAI aggiornamenti parziali. Questo script non esegue mai
 # "pacman -Sy" da solo: o controlla senza toccare il database di sistema
 # (checkupdates / pacman -Qu), o aggiorna tutto in un unico "pacman -Syu".
+# Flusso Smart Update: verifica preventiva (pacchetti critici, spazio,
+# rete, lock pacman, snapshot disponibile) -> snapshot automatico ->
+# aggiornamento completo -> verifica post-aggiornamento (servizi in
+# errore, servizi chiave, coerenza Plasma, snapshot presente) -> esito
+# in italiano, con azione «Ripristina» (tushios-recovery) se ci sono
+# problemi. Vedi docs/SMART-UPDATE.md nel repo.
 set -euo pipefail
 
-VERSION="0.1.3"
+VERSION="0.2.0"
 LOG_FILE="${TUSHIOS_UPDATE_LOG:-/var/log/tushios-update.log}"
 # Lock UNICO per controllo (utente) e aggiornamento (root): prima il check
 # usava $XDG_RUNTIME_DIR e l'apply /run/lock, quindi potevano girare insieme.
@@ -37,6 +43,17 @@ GRUB_WAIT="${TUSHIOS_UPDATE_GRUB_WAIT:-60}"
 LOG_MAX_BYTES="${TUSHIOS_UPDATE_LOG_MAX_BYTES:-1048576}"
 # Dove cercare i file .pacnew creati dall'aggiornamento (test con mock).
 PACNEW_DIR="${TUSHIOS_UPDATE_PACNEW_DIR:-/etc}"
+MODULES_DIR="${TUSHIOS_UPDATE_MODULES_DIR:-/usr/lib/modules}"
+# Azione «Ripristina»: binario della GUI di recovery, se installata.
+# Override solo per i test con mock (pkexec/sudo non passano variabili
+# arbitrarie all'ambiente di root, quindi non è una via di fuga).
+RECOVERY_BIN_OVERRIDE="${TUSHIOS_UPDATE_RECOVERY_BIN:-}"
+# Solo per i test con mock su host (dove non c'è una sessione grafica
+# vera): forza notifica diretta / prompt interattivo / disattiva il
+# pulsante «Ripristina» nella notifica.
+NOTIFY_DIRECT="${TUSHIOS_UPDATE_NOTIFY_DIRECT:-0}"
+INTERACTIVE_OVERRIDE="${TUSHIOS_UPDATE_INTERACTIVE:-}"
+NOTIFY_ACTION_ENABLED="${TUSHIOS_UPDATE_NOTIFY_ACTION:-1}"
 
 MODE=""
 DRY_RUN=0
@@ -48,6 +65,18 @@ PRE_SNAPSHOT=""
 SNAP_PAC=0
 SNAPSHOT_TAKEN=0
 POST_SNAPSHOT_DONE=0
+POST_SNAPSHOT_NUM=""
+# Stato Smart Update (verifica preventiva / post-aggiornamento).
+CRITICAL_COUNT=0
+SNAPSHOT_AVAIL=0        # 0 = non disponibile, 1 = pronta, 2 = configurata ma rotta
+SNAPSHOT_AVAIL_TEXT=""
+FAILED_BEFORE_KNOWN=0
+SNAP_MAX_BEFORE=-1
+declare -A FAILED_BEFORE=()
+declare -A SERVICE_BEFORE=()
+POST_PROBLEMS=()
+# Servizi senza i quali il desktop non è davvero utilizzabile.
+KEY_SERVICES=(sddm.service NetworkManager.service polkit.service systemd-logind.service)
 REBOOT_NEEDED=0
 ROLLBACK_NUM=""
 # Istante (epoch) di inizio apply: le voci GRUB devono essere più nuove.
@@ -62,6 +91,8 @@ APPLY_EPOCH=0
 #   5  aggiornamenti disponibili (solo --check)
 #   6  privilegi insufficienti e pkexec non disponibile
 #   7  controllo non riuscito (rete assente?): NON significa "aggiornato"
+#   8  aggiornamento installato ma verifica post-aggiornamento con
+#      problemi (servizi/desktop/snapshot): offerta azione «Ripristina»
 
 usage() {
     cat <<'EOF'
@@ -74,9 +105,16 @@ Modalità (una sola; senza modalità equivale a --check):
   --check           Controlla se ci sono aggiornamenti, senza applicarli.
                     Uscita: 0 = sistema aggiornato, 5 = aggiornamenti
                     disponibili, 7 = controllo non riuscito (rete?).
-  --apply           Applica gli aggiornamenti: snapshot Btrfs (se possibile),
-                    pacman -Syu completo, flatpak update (sistema e
-                    utente), snapshot finale.
+  --apply           Applica gli aggiornamenti (Smart Update): verifica
+                    preventiva (pacchetti critici kernel/Plasma/systemd,
+                    spazio disco, rete, lock pacman, snapshot disponibile),
+                    snapshot Btrfs automatico (se possibile), pacman -Syu
+                    completo (mai parziale), flatpak update (sistema e
+                    utente), verifica post-aggiornamento (servizi in
+                    errore, servizi chiave, coerenza Plasma, snapshot
+                    presente). Se la verifica trova problemi, esito in
+                    italiano con azione «Ripristina» (apre la GUI
+                    tushios-recovery, se installata) e uscita 8.
                     Richiede i privilegi di amministratore (pkexec se serve).
   --rollback-info   Mostra come tornare indietro con gli snapshot (GRUB/snapper).
   --rollback <n>    Ripristina davvero lo snapshot numero <n>: sostituisce il
@@ -186,6 +224,25 @@ run_as_invoking_user() {
     if [[ -d "/run/user/$uid" ]]; then
         env_args+=("XDG_RUNTIME_DIR=/run/user/$uid")
     fi
+    # Sessione grafica dell'utente: serve per aprire «Ripristina TushiOS»
+    # e per le notifiche con pulsante da root. Da pkexec l'ambiente di
+    # root non ha DISPLAY/WAYLAND_DISPLAY/DBUS dell'utente: li ricaviamo
+    # dai socket della sua sessione, senza indovinare oltre il reale.
+    if [[ -S "/run/user/$uid/bus" ]]; then
+        env_args+=("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus")
+    fi
+    if [[ -n "${DISPLAY:-}" ]]; then
+        env_args+=("DISPLAY=$DISPLAY")
+    elif [[ -S "/tmp/.X11-unix/X0" ]]; then
+        env_args+=("DISPLAY=:0")
+    fi
+    local wl
+    for wl in wayland-0 wayland-1; do
+        if [[ -S "/run/user/$uid/$wl" ]]; then
+            env_args+=("WAYLAND_DISPLAY=$wl")
+            break
+        fi
+    done
     runuser -u "$name" -- env "${env_args[@]}" "$@"
 }
 
@@ -216,6 +273,11 @@ notify_user() {
     # una notifica fallita non deve mai far fallire l'aggiornamento.
     local title="$1" body="$2" urgency="${3:-normal}"
     have notify-send || return 0
+    if [[ "$NOTIFY_DIRECT" == "1" ]]; then
+        # Solo test con mock su host senza sessione grafica.
+        notify-send -a "TushiOS" -u "$urgency" "$title" "$body" 2>/dev/null || true
+        return 0
+    fi
     if [[ "$EUID" -ne 0 ]]; then
         if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" || -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
             notify-send -a "TushiOS" -u "$urgency" "$title" "$body" 2>/dev/null || true
@@ -368,7 +430,8 @@ create_pre_snapshot() {
 }
 
 # Snapshot "post" (best effort: l'aggiornamento è già avvenuto).
-# $1 = esito da scrivere nella descrizione (riuscito|fallito|interrotto)
+# $1 = esito da scrivere nella descrizione
+#      (riuscito|fallito|interrotto|con-problemi)
 create_post_snapshot() {
     local esito="${1:-riuscito}"
     if [[ "$POST_SNAPSHOT_DONE" -eq 1 ]]; then
@@ -386,6 +449,7 @@ create_post_snapshot() {
     if num="$(snapper_create --type post \
             --pre-number "$PRE_SNAPSHOT" --cleanup-algorithm number \
             --description "TushiOS: dopo aggiornamento $esito $(date '+%Y-%m-%d %H:%M')")"; then
+        POST_SNAPSHOT_NUM="$num"
         info "Snapshot post-aggiornamento creato: numero $num (pre: $PRE_SNAPSHOT)."
     else
         warn "Snapshot post-aggiornamento non creato. Lo snapshot pre ($PRE_SNAPSHOT) resta disponibile per il ripristino."
@@ -457,7 +521,7 @@ detect_reboot_needed() {
         fi
     done
     # Kernel in esecuzione senza più i suoi moduli su disco = riavvio necessario.
-    if [[ ! -d "/usr/lib/modules/$(uname -r)" ]]; then
+    if [[ ! -d "$MODULES_DIR/$(uname -r)" ]]; then
         info "Il kernel in esecuzione ($(uname -r)) è stato sostituito."
         REBOOT_NEEDED=1
     fi
@@ -482,11 +546,498 @@ print_list_capped() {
     fi
 }
 
+
+# ---------------------------------------------------------------------------
+# Smart Update: verifica preventiva, verifica post-aggiornamento, Ripristina
+# ---------------------------------------------------------------------------
+
+# Pacchetti "critici": se si aggiornano, l'utente deve saperlo prima
+# (riavvio consigliato, copia di sicurezza importante). Segnalarli non
+# blocca nulla: bloccare kernel/Plasma su una rolling sarebbe peggio.
+is_critical_package() {
+    case "$1" in
+        linux|linux-*|systemd|systemd-*|plasma-*|kwin|kwin-*|sddm|libplasma)
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
+# $1 = elenco aggiornamenti ("pacchetto vecchia -> nuova" per riga).
+# Stampa solo le righe dei pacchetti critici.
+critical_updates() {
+    local line pkg
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        pkg="${line%% *}"
+        if is_critical_package "$pkg"; then
+            printf '%s\n' "$line"
+        fi
+    done <<<"${1:-}"
+    return 0
+}
+
+free_space_kb() {
+    df -Pk / 2>/dev/null | awk 'NR==2 {print $4}' || true
+}
+
+# Stato della copia di sicurezza PRIMA di partire: imposta
+# SNAPSHOT_AVAIL (0 non disponibile / 1 pronta / 2 configurata ma rotta)
+# e SNAPSHOT_AVAIL_TEXT in italiano semplice. Da utente normale non
+# chiamiamo "snapper list" (potrebbe non avere i permessi e dare un
+# falso allarme): la validazione vera avviene da root in --apply.
+snapshot_availability() {
+    local fstype
+    fstype="$(root_fstype)"
+    if [[ "$fstype" != "btrfs" ]]; then
+        SNAPSHOT_AVAIL=0
+        SNAPSHOT_AVAIL_TEXT="non disponibile (il disco di sistema non è Btrfs, è $fstype)"
+        return 0
+    fi
+    if ! snapper_configured; then
+        SNAPSHOT_AVAIL=0
+        SNAPSHOT_AVAIL_TEXT="non disponibile (snapper non è configurato)"
+        return 0
+    fi
+    if [[ "$EUID" -eq 0 ]] && ! snapper -c "$SNAPPER_CONFIG" list >/dev/null 2>&1; then
+        SNAPSHOT_AVAIL=2
+        SNAPSHOT_AVAIL_TEXT="configurata ma snapper non risponde"
+        return 0
+    fi
+    SNAPSHOT_AVAIL=1
+    if [[ -e "$SNAP_PAC_HOOK" ]]; then
+        SNAPSHOT_AVAIL_TEXT="pronta (creata in automatico durante l'aggiornamento)"
+    else
+        SNAPSHOT_AVAIL_TEXT="pronta (creata in automatico prima dell'aggiornamento)"
+    fi
+    return 0
+}
+
+# Verifica preventiva. $1 elenco pacchetti, $2 rete (ok|fallita|
+# non-verificata), $3 modo (check|apply), $4 elenco noto (1|0).
+# In --check è solo informativa (ritorna sempre 0, i codici di uscita
+# storici non cambiano); in --apply è un cancello: spazio sotto ~1 GiB
+# o snapshot configurato ma rotto annullano PRIMA di toccare il sistema
+# (ritorna 1). Lock pacman e rete irraggiungibile sono già cancelli in
+# do_apply (codici 3 e 7, compatibilità); qui vengono riportati.
+report_preflight() {
+    local list="${1:-}" network_state="${2:-non-verificata}"
+    local mode="${3:-check}" list_known="${4:-1}"
+    local gate_rc=0
+    info "Verifica preventiva:"
+    if [[ "$list_known" -eq 1 ]]; then
+        local crit=""
+        crit="$(critical_updates "$list")"
+        CRITICAL_COUNT="$(count_lines "$crit")"
+        if [[ "$CRITICAL_COUNT" -gt 0 ]]; then
+            warn "Aggiornamenti importanti: $CRITICAL_COUNT pacchetti di kernel,"
+            warn "ambiente grafico o componenti di base del sistema:"
+            print_list_capped "$crit"
+            warn "Dopo l'aggiornamento sarà consigliato riavviare. La copia di"
+            warn "sicurezza prima di iniziare è particolarmente importante."
+        else
+            info "Nessun aggiornamento di kernel, ambiente grafico o componenti di base."
+        fi
+    else
+        CRITICAL_COUNT=0
+        warn "Elenco pacchetti non verificato in anticipo: eventuali pacchetti"
+        warn "importanti (kernel/ambiente grafico) si vedranno durante"
+        warn "l'aggiornamento completo, che resta comunque tutto-o-niente."
+    fi
+    case "$network_state" in
+        ok)
+            info "Connessione ai repository: raggiunti." ;;
+        fallita)
+            warn "Connessione ai repository: NON riuscita (rete assente o mirror"
+            warn "irraggiungibile). L'elenco qui sopra potrebbe essere incompleto." ;;
+        *)
+            warn "Connessione ai repository: non verificata in anticipo." ;;
+    esac
+    if [[ -e "$PACMAN_DB_LOCK" ]]; then
+        warn "Un altro gestore di pacchetti sembra già in corso (lock pacman presente):"
+        warn "chiudi Discover o aspetta che finisca prima di aggiornare."
+    else
+        info "Nessun altro gestore di pacchetti in corso."
+    fi
+    local free_kb=""
+    free_kb="$(free_space_kb)"
+    if [[ "$free_kb" =~ ^[0-9]+$ ]]; then
+        local free_mib=$((free_kb / 1024))
+        if [[ "$free_kb" -lt 1048576 ]]; then
+            if [[ "$mode" == "apply" ]]; then
+                error "Spazio libero sul disco insufficiente (${free_mib} MiB):"
+                error "aggiornamento annullato prima di iniziare, sistema non toccato."
+                error "Libera spazio (cestino, vecchie copie di sicurezza) e riprova."
+                gate_rc=1
+            else
+                warn "Spazio libero sul disco insufficiente (${free_mib} MiB):"
+                warn "prima di aggiornare libera spazio (cestino, vecchie copie)."
+            fi
+        elif [[ "$free_kb" -lt 3145728 ]]; then
+            warn "Spazio libero sul disco basso (${free_mib} MiB):"
+            warn "l'aggiornamento potrebbe non avere spazio a sufficienza."
+        else
+            info "Spazio libero sul disco: ${free_mib} MiB, a sufficienza."
+        fi
+    else
+        warn "Spazio libero sul disco: non verificabile."
+    fi
+    snapshot_availability
+    case "$SNAPSHOT_AVAIL" in
+        1)
+            info "Copia di sicurezza del sistema (snapshot): $SNAPSHOT_AVAIL_TEXT." ;;
+        2)
+            if [[ "$mode" == "apply" ]]; then
+                error "Copia di sicurezza del sistema (snapshot): $SNAPSHOT_AVAIL_TEXT."
+                error "Aggiornamento annullato: senza copia funzionante non si parte."
+                error "Controlla lo spazio libero e la configurazione di snapper."
+                gate_rc=1
+            else
+                warn "Copia di sicurezza del sistema (snapshot): $SNAPSHOT_AVAIL_TEXT."
+                warn "L'aggiornamento verrebbe annullato finché non viene riparata."
+            fi ;;
+        *)
+            warn "Copia di sicurezza del sistema (snapshot): $SNAPSHOT_AVAIL_TEXT."
+            warn "Se l'aggiornamento va male, tornare indietro sarà più difficile." ;;
+    esac
+    return "$gate_rc"
+}
+
+run_systemctl() {
+    # Un systemctl appeso (dbus in difficoltà dopo l'aggiornamento) non
+    # deve bloccare per sempre la verifica: tetto di 15 secondi.
+    if have timeout; then
+        timeout 15 systemctl "$@"
+    else
+        systemctl "$@"
+    fi
+}
+
+# Unità in errore, una per riga. Ritorna 1 se il controllo non riesce:
+# "non verificabile" non è "tutto a posto".
+failed_units() {
+    local out=""
+    out="$(run_systemctl --failed --no-legend --plain 2>/dev/null)" || return 1
+    if [[ -n "$out" ]]; then
+        printf '%s\n' "$out" | awk 'NF {print $1}'
+    fi
+    return 0
+}
+
+# Numero snapshot più alto esistente (-1 se non determinabile): serve a
+# provare che snap-pac ne ha davvero creato uno nuovo durante pacman.
+snapper_max_number() {
+    if ! have snapper; then
+        echo -1
+        return 0
+    fi
+    local out=""
+    if ! out="$(snapper -c "$SNAPPER_CONFIG" list 2>/dev/null)"; then
+        echo -1
+        return 0
+    fi
+    printf '%s\n' "$out" | awk '$1 ~ /^[0-9]+$/ {if ($1+0 > m) m = $1+0}
+                                   END {print (m == "" ? -1 : m)}'
+}
+
+# Fotografia di partenza per la verifica finale: servizi già in errore
+# e servizi chiave già fermi PRIMA non vanno imputati all'aggiornamento
+# (altrimenti ogni macchina con un servizio rotto da mesi riceverebbe
+# un allarme «Ripristina» a ogni aggiornamento riuscito).
+capture_baseline_state() {
+    FAILED_BEFORE=()
+    SERVICE_BEFORE=()
+    FAILED_BEFORE_KNOWN=0
+    if have systemctl; then
+        local units="" u svc
+        if units="$(failed_units)"; then
+            FAILED_BEFORE_KNOWN=1
+            while IFS= read -r u; do
+                [[ -n "$u" ]] && FAILED_BEFORE["$u"]=1
+            done <<<"$units"
+        fi
+        for svc in "${KEY_SERVICES[@]}"; do
+            SERVICE_BEFORE["$svc"]="$(run_systemctl is-active "$svc" 2>/dev/null || true)"
+            [[ -n "${SERVICE_BEFORE[$svc]}" ]] || SERVICE_BEFORE["$svc"]="sconosciuto"
+        done
+    fi
+    SNAP_MAX_BEFORE="$(snapper_max_number)"
+    return 0
+}
+
+service_human() {
+    case "$1" in
+        sddm.service)           echo "schermata di accesso (sddm)" ;;
+        NetworkManager.service) echo "connessione di rete (NetworkManager)" ;;
+        polkit.service)         echo "richieste di password amministratore (polkit)" ;;
+        systemd-logind.service) echo "sessione utente (systemd-logind)" ;;
+        *)                      echo "$1" ;;
+    esac
+}
+
+# Verifica post-aggiornamento: riempie POST_PROBLEMS e ritorna 0 se è
+# tutto a posto, 1 se ci sono problemi da segnalare con «Ripristina».
+# Non ripara nulla da sola: su una rolling una riparazione automatica
+# indovinata (riavvii di servizi, reinstallazioni parziali) può fare
+# più danno dell'allarme chiaro con strada di ripristino.
+verify_post_update() {
+    POST_PROBLEMS=()
+    info "Verifica dopo l'aggiornamento (servizi, ambiente grafico, copia di sicurezza)..."
+    # 1. Servizi in errore (systemctl --failed), solo quelli NUOVI.
+    if ! have systemctl; then
+        warn "systemctl non trovato: controllo dei servizi saltato."
+    else
+        local units=""
+        if units="$(failed_units)"; then
+            local -a new_failed=() old_failed=()
+            local u
+            while IFS= read -r u; do
+                [[ -n "$u" ]] || continue
+                if [[ "$FAILED_BEFORE_KNOWN" -eq 1 && -v FAILED_BEFORE["$u"] ]]; then
+                    old_failed+=("$u")
+                else
+                    new_failed+=("$u")
+                fi
+            done <<<"$units"
+            if [[ "${#new_failed[@]}" -gt 0 ]]; then
+                POST_PROBLEMS+=("Servizi entrati in errore dopo l'aggiornamento: ${new_failed[*]}")
+            else
+                info "Nessun nuovo servizio in errore."
+            fi
+            if [[ "${#old_failed[@]}" -gt 0 ]]; then
+                warn "Servizi già in errore prima dell'aggiornamento (non causati da lui): ${old_failed[*]}"
+            fi
+        elif [[ "$FAILED_BEFORE_KNOWN" -eq 1 ]]; then
+            POST_PROBLEMS+=("Controllo dei servizi (systemctl --failed) non riuscito dopo l'aggiornamento")
+        else
+            warn "Controllo dei servizi non verificabile (systemctl non risponde)."
+        fi
+        # 2. Servizi chiave: peggiorati rispetto a prima dell'aggiornamento.
+        local svc enabled now before key_problems=0
+        for svc in "${KEY_SERVICES[@]}"; do
+            enabled="$(run_systemctl is-enabled "$svc" 2>/dev/null || true)"
+            case "$enabled" in
+                ""|not-found) continue ;;   # non installato: non è un problema
+            esac
+            now="$(run_systemctl is-active "$svc" 2>/dev/null || true)"
+            [[ -n "$now" ]] || now="sconosciuto"
+            before="${SERVICE_BEFORE[$svc]:-sconosciuto}"
+            if [[ "$now" == "failed" && "$before" != "failed" ]]; then
+                POST_PROBLEMS+=("Servizio importante in errore: $(service_human "$svc")")
+                key_problems=1
+            elif [[ "$before" == "active" && "$now" != "active" ]]; then
+                POST_PROBLEMS+=("Servizio importante non più attivo: $(service_human "$svc") (ora: $now)")
+                key_problems=1
+            fi
+        done
+        [[ "$key_problems" -eq 0 ]] && info "Servizi importanti (accesso, rete, sessione): a posto."
+    fi
+    # 3. Coerenza ambiente grafico Plasma: componenti presenti e allineati
+    #    alla stessa versione (un disallineamento è la firma di un
+    #    aggiornamento parziale o interrotto a metà).
+    if pacman -Q plasma-desktop >/dev/null 2>&1; then
+        local -A ver=()
+        local pkg out v
+        for pkg in plasma-desktop plasma-workspace kwin sddm; do
+            if out="$(pacman -Q "$pkg" 2>/dev/null)"; then
+                ver["$pkg"]="${out##* }"
+            else
+                POST_PROBLEMS+=("Componente dell'ambiente grafico mancante: $pkg")
+            fi
+        done
+        local base=""
+        if [[ -v ver[plasma-desktop] ]]; then
+            base="${ver[plasma-desktop]%%-*}"
+            base="${base##*:}"
+            local mismatch=0
+            for pkg in plasma-workspace kwin; do
+                if [[ -v ver["$pkg"] ]]; then
+                    v="${ver[$pkg]%%-*}"
+                    v="${v##*:}"
+                    if [[ "$v" != "$base" ]]; then
+                        mismatch=1
+                    fi
+                fi
+            done
+            if [[ "$mismatch" -eq 1 ]]; then
+                POST_PROBLEMS+=("Componenti dell'ambiente grafico non allineati (plasma-desktop ${ver[plasma-desktop]}, plasma-workspace ${ver[plasma-workspace]:-mancante}, kwin ${ver[kwin]:-mancante}): possibile aggiornamento parziale")
+            else
+                info "Ambiente grafico coerente (Plasma $base)."
+            fi
+        fi
+    else
+        info "Ambiente grafico Plasma non installato: controllo di coerenza saltato."
+    fi
+    # 4. Coerenza database pacchetti (dipendenze/conflitti): pacman -Dk.
+    local db_out="" db_rc=0
+    if have timeout; then
+        db_out="$(timeout 60 pacman -Dk 2>&1)" || db_rc=$?
+    else
+        db_out="$(pacman -Dk 2>&1)" || db_rc=$?
+    fi
+    if [[ "$db_rc" -ne 0 ]]; then
+        POST_PROBLEMS+=("Controllo di coerenza dei pacchetti non superato: $(printf '%s\n' "$db_out" | head -n 1)")
+    else
+        info "Coerenza dei pacchetti installati: a posto."
+    fi
+    # 5. Copia di sicurezza davvero presente (non solo promessa).
+    if [[ -n "$PRE_SNAPSHOT" ]]; then
+        if [[ -d "$SNAPSHOTS_DIR/$PRE_SNAPSHOT/snapshot" ]]; then
+            info "Copia di sicurezza di prima dell'aggiornamento presente (snapshot $PRE_SNAPSHOT)."
+        else
+            POST_PROBLEMS+=("Copia di sicurezza pre-aggiornamento (snapshot $PRE_SNAPSHOT) non trovata sul disco")
+        fi
+    elif [[ "$SNAP_PAC" -eq 1 ]]; then
+        local snap_max=""
+        snap_max="$(snapper_max_number)"
+        if [[ "$snap_max" =~ ^[0-9]+$ && "$snap_max" -gt "$SNAP_MAX_BEFORE" ]]; then
+            info "Copia di sicurezza creata durante l'aggiornamento presente (snapshot $snap_max)."
+        elif [[ "$snap_max" == "-1" ]]; then
+            POST_PROBLEMS+=("Copia di sicurezza non verificabile: snapper non risponde dopo l'aggiornamento")
+        else
+            POST_PROBLEMS+=("Nessuna nuova copia di sicurezza creata durante l'aggiornamento (hook snap-pac)")
+        fi
+    else
+        warn "Nessuna copia di sicurezza disponibile per questo aggiornamento (vedi verifica preventiva)."
+    fi
+    [[ "${#POST_PROBLEMS[@]}" -eq 0 ]]
+}
+
+# Binario «Ripristina TushiOS» (tushios-recovery), se installato.
+recovery_bin() {
+    if [[ -n "$RECOVERY_BIN_OVERRIDE" ]]; then
+        if [[ -x "$RECOVERY_BIN_OVERRIDE" ]]; then
+            printf '%s\n' "$RECOVERY_BIN_OVERRIDE"
+            return 0
+        fi
+        return 1
+    fi
+    command -v tushios-recovery 2>/dev/null
+}
+
+is_interactive() {
+    case "$INTERACTIVE_OVERRIDE" in
+        1) return 0 ;;
+        0) return 1 ;;
+    esac
+    [[ -t 0 && -t 1 ]]
+}
+
+# Apre «Ripristina TushiOS» come utente normale (la GUI si rifiuta da
+# root, giustamente) e in modo scollegato: il descrittore 9 del lock va
+# CHIUSO nel figlio, altrimenti la GUI eredita il flock e il suo
+# ripristino (tushios-update --rollback) troverebbe il lock occupato
+# proprio da noi. Per lo stesso motivo non aspettiamo che la GUI chiuda.
+launch_recovery() {
+    local bin=""
+    bin="$(recovery_bin)" || return 1
+    [[ -n "$bin" ]] || return 1
+    info "Apro «Ripristina TushiOS»: scegli la copia di sicurezza di prima"
+    info "dell'aggiornamento e conferma. I tuoi documenti non vengono toccati."
+    if [[ "$EUID" -eq 0 && -z "$RECOVERY_BIN_OVERRIDE" ]]; then
+        if [[ -z "$(invoking_user)" ]]; then
+            warn "Non so a quale utente aprire «Ripristina TushiOS» (aggiornamento"
+            warn "lanciato senza sessione grafica?): aprilo dal menu come utente normale."
+            return 1
+        fi
+        ( trap '' HUP; exec 9>&-; run_as_invoking_user "$bin" >/dev/null 2>&1 ) &
+    else
+        ( trap '' HUP; exec 9>&-; "$bin" >/dev/null 2>&1 ) &
+    fi
+    disown 2>/dev/null || true
+    return 0
+}
+
+# Notifica con pulsante «Ripristina»: un piccolo processo in attesa
+# (lock chiuso, vedi launch_recovery) che apre la recovery se l'utente
+# preme il pulsante entro qualche minuto. Se notify-send è troppo
+# vecchio per le azioni, fallisce in silenzio: restano prompt/menu.
+notify_recovery_action() {
+    local title="$1" body="$2"
+    [[ "$NOTIFY_ACTION_ENABLED" == "1" ]] || return 1
+    have notify-send || return 1
+    if [[ "$EUID" -eq 0 && "$NOTIFY_DIRECT" != "1" && -z "$RECOVERY_BIN_OVERRIDE" ]]; then
+        local uid="${PKEXEC_UID:-${SUDO_UID:-}}"
+        [[ "$uid" =~ ^[0-9]+$ && "$uid" -gt 0 && -S "/run/user/$uid/bus" ]] || return 1
+    fi
+    (
+        trap '' HUP
+        exec 9>&-
+        action=""
+        if [[ "$EUID" -eq 0 && "$NOTIFY_DIRECT" != "1" && -z "$RECOVERY_BIN_OVERRIDE" ]]; then
+            action="$(run_as_invoking_user notify-send -a "TushiOS" -u critical \
+                -t 300000 --action=ripristina=Ripristina "$title" "$body" \
+                2>/dev/null || true)"
+        else
+            action="$(notify-send -a "TushiOS" -u critical \
+                -t 300000 --action=ripristina=Ripristina "$title" "$body" \
+                2>/dev/null || true)"
+        fi
+        if [[ "$action" == "ripristina" ]]; then
+            launch_recovery
+        fi
+    ) >/dev/null 2>&1 &
+    disown 2>/dev/null || true
+    return 0
+}
+
+# Esito con azione «Ripristina» in caso di problemi. $1 titolo notifica,
+# $2 = 1 se si può chiedere in questa finestra (prompt), 0 se solo
+# notifica con pulsante (interruzione, finestra chiusa, automazione).
+offer_recovery() {
+    local title="$1" allow_prompt="${2:-1}"
+    local bin=""
+    bin="$(recovery_bin || true)"
+    if [[ -z "$bin" ]]; then
+        error "Azione «Ripristina»: «Ripristina TushiOS» non è installato su questo sistema."
+        error "Puoi comunque tornare indietro dal menu di avvio (GRUB, voce degli"
+        error "snapshot) oppure con le istruzioni: tushios-update --rollback-info"
+        notify_user "$title" \
+            "Problemi dopo l'aggiornamento: vedi la finestra «Aggiorna TushiOS» o il registro /var/log/tushios-update.log" \
+            critical
+        return 0
+    fi
+    error "Azione consigliata: «Ripristina» — torna alla copia di sicurezza di"
+    error "prima dell'aggiornamento con «Ripristina TushiOS». I tuoi documenti"
+    error "in /home non vengono toccati."
+    if [[ "$allow_prompt" -eq 1 && "$ASSUME_YES" -eq 0 ]] && is_interactive; then
+        notify_user "$title" \
+            "Problemi dopo l'aggiornamento: nella finestra «Aggiorna TushiOS» puoi scegliere «Ripristina»." \
+            critical
+        printf 'Vuoi aprire ora «Ripristina TushiOS»? Scrivi R e premi Invio, oppure premi solo Invio per non ripristinare: '
+        local answer=""
+        read -r answer || answer=""
+        case "${answer,,}" in
+            r|ripristina|s|si|sì)
+                if ! launch_recovery; then
+                    error "Non sono riuscito ad aprirlo: apri «Ripristina TushiOS» dal menu."
+                fi
+                ;;
+            *)
+                info "Nessun ripristino avviato. Puoi aprire «Ripristina TushiOS» dal menu quando vuoi."
+                ;;
+        esac
+        return 0
+    fi
+    if notify_recovery_action "$title" \
+            "Problemi dopo l'aggiornamento. Premi «Ripristina» per tornare alla copia di sicurezza di prima."; then
+        info "Ti ho inviato una notifica con il pulsante «Ripristina» (valido qualche minuto)."
+    else
+        notify_user "$title" \
+            "Problemi dopo l'aggiornamento: apri «Ripristina TushiOS» dal menu per tornare alla copia di sicurezza." \
+            critical
+    fi
+    info "Per ripristinare: pulsante «Ripristina» nella notifica, oppure apri"
+    info "«Ripristina TushiOS» dal menu come utente normale."
+    return 0
+}
+
 # Notifica "aggiornamenti disponibili" senza ripetere la stessa ogni 12 ore:
 # ricorda hash dell'elenco + istante; rinotifica solo se l'elenco cambia
 # o dopo 24 ore. Stato illeggibile/non scrivibile = notifica comunque.
 notify_updates_once() {
     local total="$1" pacman_count="$2" flatpak_count="$3" list_hash="$4"
+    local critical_count="${5:-0}"
     local state_file="$STATE_DIR/last-notify" now last_hash="" last_ts=0
     now="$(date +%s)"
     if [[ -r "$state_file" ]]; then
@@ -497,9 +1048,11 @@ notify_updates_once() {
             return 0
         fi
     fi
-    notify_user "Aggiornamenti TushiOS disponibili" \
-        "$total aggiornamenti pronti ($pacman_count sistema, $flatpak_count Flatpak). Apri «Aggiorna TushiOS» quando vuoi installarli." \
-        normal
+    local body="$total aggiornamenti pronti ($pacman_count sistema, $flatpak_count Flatpak). Apri «Aggiorna TushiOS» quando vuoi installarli."
+    if [[ "$critical_count" =~ ^[0-9]+$ && "$critical_count" -gt 0 ]]; then
+        body="$body Include $critical_count aggiornamenti importanti (kernel/ambiente grafico): copia di sicurezza automatica e riavvio consigliato dopo."
+    fi
+    notify_user "Aggiornamenti TushiOS disponibili" "$body" normal
     mkdir -p "$STATE_DIR" 2>/dev/null || true
     printf '%s %s\n' "$list_hash" "$now" > "$state_file" 2>/dev/null || true
     return 0
@@ -586,23 +1139,32 @@ do_check() {
     if [[ "$flatpak_count" -gt 0 ]]; then
         print_list_capped "$flatpak_list"
     fi
+    # Verifica preventiva informativa (critici/spazio/rete/lock/snapshot):
+    # in --check non blocca e non cambia i codici di uscita storici.
+    local network_state="ok"
+    [[ "$check_failed" -eq 1 ]] && network_state="fallita"
+    report_preflight "$pacman_list" "$network_state" check 1 || true
     info "Per installarli: apri «Aggiorna TushiOS» dal menu, oppure: tushios-update --apply"
     if [[ "$NOTIFY" -eq 1 ]]; then
         local list_hash
         list_hash="$(printf '%s\n%s\n' "$pacman_list" "$flatpak_list" | cksum | awk '{print $1"-"$2}')"
-        notify_updates_once "$total" "$pacman_count" "$flatpak_count" "$list_hash"
+        notify_updates_once "$total" "$pacman_count" "$flatpak_count" "$list_hash" "$CRITICAL_COUNT"
     fi
     return 5
 }
 
 print_apply_plan() {
     info "[dry-run] Piano di aggiornamento (nessuna modifica verrà fatta):"
-    info "[dry-run] 1. Controlli preliminari: nessun altro pacman in corso"
-    info "[dry-run]    ($PACMAN_DB_LOCK), spazio libero su /, aggiornamenti"
-    info "[dry-run]    davvero disponibili (checkupdates, database temporaneo)."
-    info "[dry-run] 2. Snapshot Btrfs pre-aggiornamento con snapper (config '$SNAPPER_CONFIG'),"
-    info "[dry-run]    se la radice è Btrfs e snapper è configurato; se snapper"
-    info "[dry-run]    è configurato ma lo snapshot fallisce, ci si ferma."
+    info "[dry-run] 1. Verifica preventiva: pacchetti critici (kernel/Plasma/"
+    info "[dry-run]    systemd) segnalati, spazio libero su /, rete/repository"
+    info "[dry-run]    (checkupdates, database temporaneo), nessun altro pacman"
+    info "[dry-run]    in corso ($PACMAN_DB_LOCK), snapshot disponibile."
+    info "[dry-run]    Spazio insufficiente o snapshot configurato ma rotto:"
+    info "[dry-run]    ci si ferma prima di toccare il sistema."
+    info "[dry-run] 2. Snapshot Btrfs automatico pre-aggiornamento con snapper"
+    info "[dry-run]    (config '$SNAPPER_CONFIG'), se la radice è Btrfs e snapper"
+    info "[dry-run]    è configurato; se è configurato ma lo snapshot fallisce,"
+    info "[dry-run]    ci si ferma."
     if [[ "$ASSUME_YES" -eq 1 ]]; then
         info "[dry-run] 3. pacman -Syu --noconfirm   (aggiornamento COMPLETO, mai parziale)"
     else
@@ -610,8 +1172,13 @@ print_apply_plan() {
     fi
     info "[dry-run] 4. flatpak update -y (sistema) + flatpak update --user -y"
     info "[dry-run]    come utente che ha lanciato l'aggiornamento (app per-utente)."
-    info "[dry-run] 5. Snapshot Btrfs post-aggiornamento."
-    info "[dry-run] 6. Avviso di riavvio se kernel, systemd o KDE sono stati aggiornati."
+    info "[dry-run] 5. Verifica post-aggiornamento: systemctl --failed (solo"
+    info "[dry-run]    servizi nuovi in errore), servizi chiave (accesso, rete,"
+    info "[dry-run]    sessione), coerenza Plasma e pacchetti, snapshot presente."
+    info "[dry-run] 6. Snapshot Btrfs post-aggiornamento (esito nella descrizione)."
+    info "[dry-run] 7. Esito in italiano: riavvio consigliato se kernel, systemd"
+    info "[dry-run]    o KDE sono stati aggiornati; se la verifica trova problemi,"
+    info "[dry-run]    azione «Ripristina» (tushios-recovery, se presente) e uscita 8."
     info "[dry-run] Registro: $LOG_FILE"
     have pacman  || warn "[dry-run] Nota: pacman non è presente su questa macchina (non è TushiOS/Arch)."
     have flatpak || warn "[dry-run] Nota: flatpak non è presente su questa macchina."
@@ -632,10 +1199,9 @@ on_interrupt() {
     if [[ -n "$PRE_SNAPSHOT" ]]; then
         error "Snapshot di sicurezza pre-aggiornamento: numero $PRE_SNAPSHOT."
     fi
-    error "Non spegnere il computer: riprova 'tushios-update --apply' per completare,"
-    error "oppure torna indietro con: tushios-update --rollback-info"
-    notify_user "Aggiornamento TushiOS interrotto" \
-        "Il sistema potrebbe essere aggiornato solo in parte. Riprova l'aggiornamento o usa il rollback." critical
+    error "Non spegnere il computer: riprova «Aggiorna TushiOS» per completare"
+    error "l'aggiornamento, oppure torna indietro con «Ripristina» qui sotto."
+    offer_recovery "Aggiornamento TushiOS interrotto" 0
     case "$sig" in
         INT) exit 130 ;;
         HUP) exit 129 ;;
@@ -715,33 +1281,18 @@ do_apply() {
         return 3
     fi
 
-    # Spazio disco: sotto ~1 GiB liberi su / l'aggiornamento rischia di
-    # morire a metà transazione (lo scenario peggiore): ci si ferma prima.
-    # Tra 1 e 3 GiB si avvisa soltanto (su Btrfs df è approssimativo:
-    # snapshot e compressione rendono lo spazio "vero" difficile da stimare).
-    local free_kb=""
-    free_kb="$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}' || true)"
-    if [[ "$free_kb" =~ ^[0-9]+$ ]]; then
-        if [[ "$free_kb" -lt 1048576 ]]; then
-            error "Spazio libero su / insufficiente ($((free_kb / 1024)) MiB): aggiornamento annullato."
-            error "Libera spazio (cestino, vecchi snapshot con Btrfs Assistant) e riprova."
-            error "Il sistema non è stato toccato."
-            notify_user "Aggiornamento TushiOS annullato" \
-                "Spazio su disco insufficiente: libera spazio e riprova." critical
-            return 1
-        elif [[ "$free_kb" -lt 3145728 ]]; then
-            warn "Spazio libero su / basso ($((free_kb / 1024)) MiB): l'aggiornamento potrebbe fallire."
-        fi
-    fi
-
     # Controllo preliminare (database temporaneo, sistema intatto):
     # - rete giù/mirror irraggiungibile: ci si ferma PRIMA dello snapshot,
     #   con la causa vera, invece di snapshot + pacman fallito + allarme
     #   rollback per un sistema in realtà non toccato;
     # - nessun aggiornamento (sistema e Flatpak): niente snapshot inutile
     #   a ogni click su «Aggiorna» (polluzione e spazio), esito pulito.
+    # Poi la verifica preventiva completa (report_preflight) fa da
+    # cancello su spazio e snapshot configurato ma rotto. --force salta
+    # solo l'elenco preliminare, mai lock/spazio/snapshot/verifiche.
+    local cu_list="" network_state="non-verificata" list_known=0
     if [[ "$FORCE" -eq 0 ]] && have checkupdates; then
-        local cu_list="" cu_rc=0
+        local cu_rc=0
         cu_list="$(checkupdates 2>/dev/null)" || cu_rc=$?
         if [[ "$cu_rc" -ne 0 && "$cu_rc" -ne 2 ]]; then
             error "Non riesco a contattare i repository (rete assente o mirror irraggiungibile?)."
@@ -777,8 +1328,19 @@ do_apply() {
         else
             info "Aggiornamenti di sistema disponibili: $(count_lines "$cu_list") pacchetti."
         fi
-    elif [[ "$FORCE" -eq 0 ]]; then
-        warn "checkupdates non installato: salto il controllo preliminare."
+        network_state="ok"
+        list_known=1
+    elif [[ "$FORCE" -eq 1 ]]; then
+        warn "Modalità --force: salto l'elenco preliminare degli aggiornamenti."
+    else
+        warn "checkupdates non installato: salto l'elenco preliminare."
+    fi
+
+    if ! report_preflight "$cu_list" "$network_state" apply "$list_known"; then
+        error "=== Aggiornamento annullato prima di iniziare: sistema non toccato ==="
+        notify_user "Aggiornamento TushiOS annullato" \
+            "Verifica preventiva non superata (spazio o copia di sicurezza): il sistema non è stato toccato." critical
+        return 1
     fi
 
     local snap_rc=0
@@ -800,6 +1362,7 @@ do_apply() {
     trap 'on_interrupt HUP' HUP
 
     capture_versions
+    capture_baseline_state
 
     local -a pacman_args=(-Syu)
     [[ "$ASSUME_YES" -eq 1 ]] && pacman_args+=(--noconfirm)
@@ -836,8 +1399,7 @@ do_apply() {
         error "Dettagli dell'errore qui sopra e in /var/log/pacman.log."
         error "Se l'errore parla di chiavi/firme o conflitti, controlla le news su"
         error "archlinux.org prima di riprovare: non forzare con --force/rimozione lock."
-        notify_user "Aggiornamento TushiOS fallito" \
-            "Il sistema potrebbe non essere aggiornato del tutto. Vedi /var/log/tushios-update.log" critical
+        offer_recovery "Aggiornamento TushiOS fallito" 1
         return 1
     fi
     info "Pacchetti di sistema aggiornati."
@@ -869,10 +1431,39 @@ do_apply() {
     fi
     report_pacnew
 
+    # Verifica post-aggiornamento PRIMA di dichiarare successo e prima
+    # dello snapshot post, così la sua descrizione dice la verità
+    # (riuscito / con-problemi). Le trap restano attive fino a qui:
+    # un'interruzione durante la verifica chiude comunque la coppia
+    # di snapshot con esito "interrotto".
+    local post_ok=1
+    verify_post_update || post_ok=0
     trap - INT TERM HUP
-    create_post_snapshot "riuscito"
+    if [[ "$post_ok" -eq 1 ]]; then
+        create_post_snapshot "riuscito"
+    else
+        create_post_snapshot "con-problemi"
+    fi
     check_grub_btrfsd
     detect_reboot_needed
+
+    if [[ "$post_ok" -eq 0 ]]; then
+        error "=== Aggiornamento installato, ma la verifica finale ha trovato problemi ==="
+        local problem
+        for problem in "${POST_PROBLEMS[@]}"; do
+            error " - $problem"
+        done
+        error "Il computer potrebbe non funzionare bene, anche al prossimo riavvio:"
+        error "non ignorare questo esito."
+        if [[ "$flatpak_failed" -eq 1 ]]; then
+            error "Inoltre alcune app Flatpak non si sono aggiornate."
+        fi
+        if [[ -n "$PRE_SNAPSHOT" ]]; then
+            error "Copia di sicurezza di prima dell'aggiornamento: snapshot $PRE_SNAPSHOT."
+        fi
+        offer_recovery "Problemi dopo l'aggiornamento TushiOS" 1
+        return 8
+    fi
 
     if [[ "$flatpak_failed" -eq 1 ]]; then
         # Esito parziale detto chiaramente anche nella notifica: prima

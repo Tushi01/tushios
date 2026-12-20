@@ -7,7 +7,11 @@
 > PASS 2/2 leva `glfinish,triple`; live TCG/llvmpipe kwin crash
 > loop, desktop visibile mai vinto da nessuna variabile — limite
 > emulatore TCG documentato, non dimostrato KVM/virgl/hardware.
-> Boot VM ISO10 e kit e2e Wine NON ancora dimostrati.** Se questo file e un altro documento si
+> Boot VM ISO10 e kit e2e Wine NON ancora dimostrati.
+> Sorgenti ISO10 RC pubblicate su https://github.com/Tushi01/tushios
+> commit `35a2d483787ff84967ac0d8cd1b39c5e70e32333` (snapshot 319 file,
+> verificato online; questa riga è successiva al push e andrà online
+> col prossimo snapshot).** Se questo file e un altro documento si
 > contraddicono, fa fede questo file insieme a
 > [`TEST-REPORT.md`](TEST-REPORT.md) (evidenze di test) e alle evidenze
 > in `docs/test-evidence/`. Regola di casa: qui si scrive solo ciò che è
@@ -73,6 +77,26 @@ bisezione (greeter/sessione su installato host-side) in
 [`test-evidence/boot-uefi-06/`](test-evidence/boot-uefi-06/) —
 **nessuno screenshot del desktop live ISO6** (mai raggiunto) e
 **nessuno screenshot ISO7** finora.
+
+## ISO11 I1-I5+S1+S2 (2026-12-20 sera, build completata)
+
+ISO11 buildata da HEAD `8993780` (integrazione `1457d7c`: gaming +
+emergency in `iso/packages.x86_64`, allowlist polkit live
+`org.tushios.emergency/.gaming/.recovery`, scheda welcome «Giochi:
+Steam e altro» solo su installato, welcome 0.3.0-2; fix lsb-release
+`0b1706e`/`8993780`). SHA256
+`0eb3722cf43ee865cbe29ed5a4e9dce93dd42e5ab566649a203dcd7ae1a904b4`,
+**3.795.337.216 byte (3,53 GiB, sopra target 2,5–3,5 GB per delta
+umu/lib32), 1184 pkg** (+81 vs ISO10), contenuto **45 PASS/0 FAIL** +
+squashfs reale, evidenze `test-evidence/build/rebuild-11/`. In ISO:
+Smart Update updater 0.2.0 (I1), reset KDE in recovery 0.2.0 (I2/S2),
+Assistant welcome 0.3.0 (I3), Emergenza 0.1.0 (I4), Gaming 0.1.0
+opt-in senza Steam/Heroic/Lutris/GameMode preinstallati (I5),
+windows-apps 0.3.0 + umu-launcher GE-Proton S1. Test: suite host
+verdi, welcome 49/49 in airootfs ISO11. **VM live TCG**: Plymouth a
+60 s, schermo nero 180/300 s = limite noto llvmpipe ISO9/10, desktop
+non dichiarato (`test-evidence/boot-uefi-11/`). Gate KVM/hardware
+aperto per I1-I5/S1/S2 e2e. Push GitHub non fatto (coordinatore).
 
 ## ISO10 Wine + igiene live (2026-12-20 sera, build completata)
 

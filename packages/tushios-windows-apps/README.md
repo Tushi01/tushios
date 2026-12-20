@@ -90,9 +90,26 @@ Nessun pannello di configurazione Wine è esposto, mai.
   (aggiornamento); il suffisso `<nome>-2` compare solo se resta una
   cartella ambiente orfana senza voce di registro.
 
+- **Supporto giochi avanzato (GE-Proton pinnato, S1)**: i giochi
+  riconosciuti (nome, ricetta dedicata, Direct3D 11/12) si installano
+  da soli in «modalità gioco»: GE-Proton11-19 (versione fissata e
+  verificata con checksum; la 11-18, ritirata dal manutentore, non
+  viene mai offerta né usata) scaricato una sola volta dal pulsante
+  nella finestra (~600 MB, non sta nell'ISO) e avviato tramite
+  `umu-launcher` dei repo ufficiali, nello stesso ambiente isolato
+  per-gioco. DXVK/VKD3D-Proton sono già dentro GE-Proton: nessuna
+  copia di sistema sopra. Se Steam è presente, la stessa copia viene
+  collegata in `compatibilitytools.d` ed è selezionabile nei giochi
+  Steam. Niente ProtonUp-Qt preinstallato (solo AUR/Flathub, scelte
+  tecniche esposte): chi lo vuole lo trova in Discover. La casella
+  nella finestra disattiva la modalità gioco per i nuovi giochi;
+  cambiarla a un gioco già installato richiede rimozione e
+  reinstallazione (ambienti con layout diverso, mai mescolati).
+
 Comandi (per assistenza/script; l'utente usa il doppio clic):
-`tushios-windows install <file.exe|.msi> [--yes]`, `launch <nome>`,
-`remove <nome> [--yes]`, `list [--json]`, `--check`, `--version`.
+`tushios-windows install <file.exe|.msi> [--yes] [--gioco|--normale]`,
+`launch <nome>`, `remove <nome> [--yes]`, `list [--json]`,
+`giochi stato|scarica|rimuovi`, `--check`, `--version`.
 `--yes` salta finestra e conferme (test automatici e kit VM). Con
 display disponibile, `install` apre la finestra di progresso e senza
 comando si apre la finestra «Programmi Windows». Import Qt pigro come
@@ -133,7 +150,7 @@ tecnico.
   stanno nel suo ambiente isolato e spariscono con la rimozione.
 - GUI verificata solo per compilazione in questo ambiente (PyQt6 non
   disponibile qui): screenshot e prova visiva da fare in VM.
-- Test con Wine finto (33 pass + 1 skip GUI senza PyQt6):
+- Test con Wine/umu finti (44 pass + 1 skip GUI senza PyQt6):
   `tests/test_windows_apps.py` — installazione .exe/.msi, prima
   preparazione, rilevamento (scorciatoia/Program Files/AppData/
   portatile), icone menu+desktop con azione Disinstalla, lancio,
@@ -146,7 +163,10 @@ tecnico.
   sintetici (import, .NET, firme installer, fallback su file rotti),
   azioni ricetta con consenso download e lista verbi chiusa,
   diagnosi log Wine e auto-guarigione con anti-loop e tetto
-  tentativi. Nessuna ricetta è `tested=true`: lo diventerà solo dopo
+  tentativi; `tests/test_giochi.py` — pin GE-Proton11-19 e 11-18 mai
+  offerta, download verificato con archivio finto, archivio corrotto/
+  con traversal/versione ritirata scartato, collegamento Steam,
+  installazione/avvio modalità gioco con umu finto, errori umani. Nessuna ricetta è `tested=true`: lo diventerà solo dopo
   verifica reale in VM.
   Prova con Wine vero e programmi reali: in VM, in integrazione.
 

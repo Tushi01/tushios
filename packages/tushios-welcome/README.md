@@ -34,8 +34,8 @@ invece di un traceback.
   **Installa TushiOS** (solo live) è la scheda primaria a gradiente, più
   grande delle altre.
 - Finestra 900×690 centrata: interamente visibile già a 1280×720, con le
-  azioni secondarie in griglia 2×2 in live e 4 righe sul sistema
-  installato (7 schede, «Aiuto e primi passi» a tutta larghezza)
+  azioni secondarie in griglia 3 righe in live e 5 righe sul sistema
+  installato (9 schede, «Aiuto e primi passi» a tutta larghezza)
   e un suggerimento in fondo; a
   dimensioni minori (minimo 720×560) le schede scorrono invece di
   schiacciarsi o tagliare il testo, e un tetto di 1024×790 evita che
@@ -100,6 +100,15 @@ invece di un traceback.
   comando guidato `sudo pacman -Syu nvidia-open-lts nvidia-utils`
   (kernel LTS predefinito) con pulsanti "Copia comando e apri Konsole"
   e "Guida Arch Wiki". **Non installa nulla da solo.**
+- **Configura il tuo PC** (Assistant leggero I3, entrambe le modalità,
+  da 0.3.0): finestra saltabile e richiamabile (`--assistant`), non un
+  wizard. Rilevamento solo in lettura (`lspci`/`lsusb`/`lpstat -p`,
+  timeout 2 s, fallback «sconosciuto») di GPU, Wi-Fi, stampanti CUPS e
+  periferiche USB; suggerimenti prudenti: driver NVIDIA/Broadcom solo
+  opt-in con avviso snapshot e comando da copiare a mano, stampanti
+  via modulo KDE/CUPS, app suggerite con un clic alla pagina Discover
+  (`appstream://`), backup kup e link aggiornamenti/ripristino
+  esistenti. Dettaglio e gate in `docs/ASSISTANT.md`.
 - **Aiuto e primi passi**: finestra "Primi passi in TushiOS" con la mappa
   Windows → TushiOS (Start, Esplora file/Dolphin, Store/Discover,
   Impostazioni, Wi-Fi, Windows Update/snapshot, programmi .exe,
@@ -128,6 +137,7 @@ Il pacchetto installa `/etc/xdg/autostart/tushios-welcome.desktop` con
 
 ```sh
 tushios-welcome            # finestra grafica
+tushios-welcome --assistant # apri subito «Configura il tuo PC»
 tushios-welcome --check    # diagnostica testuale, niente GUI
 tushios-welcome --version
 ```
@@ -135,7 +145,8 @@ tushios-welcome --version
 `--check` stampa modalità, kernel, RAM, presenza di PyQt6/display e dei
 programmi esterni (calamares, pkexec, tushios-update, konsole,
 plasma-discover, systemsettings, lspci, flatpak, kup-daemon, dolphin),
-più stato kup e Flathub (pronto / non-pronto / sconosciuto).
+più stato kup e Flathub (pronto / non-pronto / sconosciuto) e
+fotografia hardware Assistant con i titoli dei suggerimenti.
 
 ## Test
 

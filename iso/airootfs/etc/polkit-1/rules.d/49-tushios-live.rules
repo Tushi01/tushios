@@ -45,7 +45,18 @@ polkit.addRule(function(action, subject) {
         "io.calamares.calamares.pkexec.run",
         "com.github.calamares.calamares.pkexec.run",
         "com.ubuntu.pkexec.gufw",
-        "org.tushios.update"
+        "org.tushios.update",
+        // ISO11: helper propri con policy auth_admin_keep. Senza queste
+        // voci in live pkexec chiederebbe la password amministratore
+        // che non esiste (utente live password vuota): emergenza (I4,
+        // pensata per la live USB, docs/EMERGENCY-MODE.md), gaming
+        // (I5, installazioni opt-in) e recovery (S2) sarebbero
+        // irraggiungibili da GUI. Elenco chiuso di id esatti, niente
+        // prefisso org.tushios. generico. Sull'installato questa regola
+        // viene rimossa da postinstall: resta auth_admin_keep vero.
+        "org.tushios.emergency",
+        "org.tushios.gaming",
+        "org.tushios.recovery"
     ];
     if (allowedIds.indexOf(action.id) >= 0) {
         return polkit.Result.YES;

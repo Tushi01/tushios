@@ -345,6 +345,19 @@ calamares
 tushios-branding
 tushios-welcome
 tushios-updater
+# tushios-recovery (ISO11/v1.1, S2): GUI «Ripristina TushiOS», torna a
+# uno snapshot senza terminale; il ripristino vero resta
+# tushios-update --rollback via helper polkit (docs/UPDATE-ROLLBACK.md).
+tushios-recovery
+# tushios-emergency (ISO11, I4): «TushiOS Emergenza» dalla live USB
+# (rollback/GRUB/reset KDE di un'installazione che non si avvia,
+# docs/EMERGENCY-MODE.md). In live serve anche l'allowlist polkit
+# org.tushios.emergency (49-tushios-live.rules, rimossa sull'installato).
+tushios-emergency
+# tushios-gaming (ISO11, I5): finestra Gaming opt-in (Steam/Heroic/
+# Lutris/GameMode installati solo su clic esplicito, docs/GAMING.md);
+# nessuno dei quattro e' preinstallato ne' dipendenza del pacchetto.
+tushios-gaming
 tushios-calamares-config
 tushios-windows-apps
 
@@ -359,3 +372,9 @@ wine-gecko
 winetricks
 vkd3d
 icoutils
+# Supporto giochi avanzato (ISO11/v1.1, S1): umu-launcher (multilib,
+# ufficiale) fa girare GE-Proton pinnato fuori da Steam; GE-Proton NON
+# sta nell'ISO (~600 MB): lo scarica una volta tushios-windows, con
+# verifica checksum. umu tira lo stack lib32 (stile Steam): delta da
+# misurare in build, vedi docs/WINDOWS-APPS.md sezione gaming.
+umu-launcher

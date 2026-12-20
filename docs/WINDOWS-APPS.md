@@ -514,6 +514,102 @@ doppio click: sarebbe esattamente l'esperienza incasinata da
 evitare). Contributi futuri: una ricetta = una voce JSON con fonte e
 confidenza; `tested=true` solo con evidenza VM allegata.
 
+## Gaming: GE-Proton pinnato, niente ProtonUp-Qt preinstallato (S1, ISO11/v1.1)
+
+Spunto Feed scelto da Tushi (2026-12-20): GE-Proton + ProtonUp-Qt.
+Verifica reale 2026-12-20 (db sync locali `.build-env` core/extra/
+multilib, API GitHub/AUR/Flathub, nessun tarball scaricato):
+
+| Componente | Canale reale | Versione/peso | Licenza | Decisione |
+|---|---|---|---|---|
+| ProtonUp-Qt | **non nei repo Arch ufficiali**; AUR `protonup-qt`, Flathub `net.davidotek.pupgui2`, AppImage | AUR 2.16.0-1 (dipende da pyside6 e altri 9 pacchetti); Flathub 2.16.0, download ~65 MiB + runtime KDE | GPL-3.0(-or-later) | **Non preinstallato** (sotto) |
+| GE-Proton | **non nei repo Arch**; AUR `proton-ge-custom-bin`, tarball GitHub GloriousEggroll | **11-19** (2026-12-14, hotfix): tarball x86_64 **599.002.993 byte (~571 MiB)**, SHA512 `b50f3727…e71dc5`, SHA256 asset `84f8a906…877f9f`. **11-18 ritirata** dal manutentore (patch lsteamclient/umu-helper/steam-helper/Wayland overlay mancanti): mai usarla | mista (BSD/custom/LGPL/MIT/MPL/zlib, da AUR) | **Pinnato 11-19, scaricato on-demand** |
+| `umu-launcher` | **multilib ufficiale** | 1.4.4-1, 0,4 MiB download / 1,2 MiB installato, ma tira lo stack lib32 stile Steam (lib32-mesa 13,6 + lib32-llvm-libs 42,7 + lib32-gcc-libs 10,8 + lib32-icu 10,9 MiB download solo i maggiori): delta ISO stimato **100–180 MiB download, da misurare nella build ISO11** | GPL-3.0-only | **In `iso/packages.x86_64`** (runner) |
+| DXVK / VKD3D-Proton | non nei repo (AUR `dxvk-bin` 3.2.0-1 zlib/libpng, `vkd3d-proton-bin` 3.2-1 LGPL) | **già inclusi in GE-Proton11-19** (note di rilascio: DXVK v3.2.1-8, dxvk-nvapi, VKD3D-Proton) | — | Nessun pacchetto separato per la modalità gioco |
+
+Perché non ProtonUp-Qt preinstallato, pur essendo lo strumento
+«standard»: (1) AUR-only su Arch = fiducia in un PKGBUILD di terzi
+nella ISO, o Flatpak con runtime KDE a parte; (2) espone esattamente
+ciò che TushiOS nasconde: elenchi di versioni da scegliere (inclusa
+una ritirata come 11-18, se l'utente la seleziona), launcher
+Steam/Lutris/Heroic, cartelle `compatibilitytools.d`; (3) gestisce
+solo Steam/Lutris/Heroic, non i nostri ambienti per-app. Chi lo
+vuole lo installa da Discover (Flathub già attivo): resta una scelta
+da smanettoni, non il percorso di default. Stesso ragionamento per
+GE-Proton da AUR di sistema: niente AUR nella ISO.
+
+Architettura scelta — integrazione nativa nel layer esistente
+(`tushios-windows` 0.3.0), zero concetti nuovi per l'utente:
+
+- **«Supporto giochi avanzato»**, non «GE-Proton/ProtonUp-Qt»: nella
+  finestra Programmi Windows un pulsante «Scarica il supporto giochi
+  (circa 600 MB)» e una casella «Usa il supporto giochi avanzato per
+  i nuovi giochi» (default attiva). Nessuna lista di versioni, mai.
+- **Download pinnato e verificato**: solo GE-Proton11-19 dal repo
+  ufficiale GloriousEggroll, dimensione + SHA512 verificati prima
+  dell'estrazione, estrazione sicura (niente percorsi fuori dalla
+  cartella, archivio con traversal o della 11-18 scartato), in
+  `~/.local/share/tushios-windows/proton/GE-Proton11-19`. Non sta
+  nell'ISO (571 MiB download, estratto non misurato: non lo abbiamo
+  scaricato per verificarlo). Aggiornamento = nuovo pin nel
+  pacchetto dopo verifica nostra, mai «ultima versione» automatica:
+  è esattamente così che una 11-18 ritirata arriverebbe agli utenti.
+  Una 11-18 già presente su disco viene segnalata in `--check`/
+  `giochi stato` e **mai usata**.
+- **Motore per-app** nel registro (`engine`): `standard` (Wine,
+  default programmi) o `gioco` (GE-Proton via `umu-run`, ambiente
+  isolato suo con layout Proton `pfx/`). Automatico: gioco
+  riconosciuto da nome/ricetta dedicata (`gioco-directx-generico`
+  ora `engine: gioco`)/import Direct3D 11-12 → modalità gioco;
+  preferenza utente `auto|always|never` in `settings.json` (casella
+  GUI = auto/never); `--gioco|--normale` per assistenza/script.
+  Reinstallazione riusa il motore; cambiarlo richiede rimozione +
+  reinstallazione (layout ambiente diverso, mai mescolato) con
+  messaggio umano. Se umu manca o il download fallisce (offline) e
+  la modalità era automatica, il gioco si installa lo stesso in
+  modalità normale con avviso; esplicita = errore umano.
+- **Coerenza grafica**: in modalità gioco DXVK/VKD3D-Proton sono
+  quelli inclusi in GE-Proton; il wrapper **non** copia DXVK/VKD3D
+  di sistema nel prefix Proton e non applica verbi winetricks/
+  auto-guarigione lì dentro (solo variabili d'ambiente da ricetta).
+  In modalità standard resta tutto come prima (wined3d, `vkd3d`
+  extra, DXVK se un giorno pacchettizzato): il pacchetto DXVK
+  nostro pinnato previsto per v1.1 serve ormai solo alla modalità
+  standard, priorità da rivalutare.
+- **Steam**: se una cartella dati Steam esiste già, la stessa copia
+  viene collegata (symlink, mai sovrascrivendo cartelle vere) in
+  `compatibilitytools.d/GE-Proton11-19`: selezionabile in
+  Proprietà → Compatibilità dopo riavvio di Steam. Non creiamo
+  alberi Steam dal nulla e non tocchiamo la configurazione Steam.
+- **Primo avvio umu**: `umu-run` scarica anche lo Steam Linux
+  Runtime suo (dimensione non misurata da noi) in
+  `~/.local/share/umu`: altro download una tantum da dichiarare
+  (PRIVACY.md da aggiornare all'integrazione ISO11, insieme al
+  download GE-Proton da GitHub: nessun dato utente inviato, solo
+  GET del tarball).
+- CLI assistenza: `tushios-windows giochi stato|scarica|rimuovi`,
+  `--check` riporta stato supporto giochi e versioni ritirate.
+
+Verificato davvero (host, 2026-12-20): disponibilità/pesi/licenze
+sopra da db sync + API; metadati release 11-19 (dimensione, SHA512
+ufficiale, digest SHA256) senza scaricare i 571 MiB; test
+`tests/test_giochi.py` con archivio finto piccolo e umu finto: pin
+e 11-18 mai offerta, selezione motore, download verificato +
+collegamento Steam, archivio corrotto/traversal/11-18 scartato,
+11-18 su disco segnalata, rimozione, installazione+avvio modalità
+gioco (`PROTONPATH`/`GAMEID=umu-default`/layout `pfx/`), errore
+umano se supporto non scaricato, ripiego in modalità normale.
+Suite completa: **44 pass, 1 skip** (GUI, PyQt6 assente sull'host).
+
+**Gate pendente (hardware/KVM, non TCG)**: download vero 571 MiB +
+estrazione su disco reale, primo avvio umu con download Steam
+Runtime, installer+gioco Windows vero in modalità gioco su GPU
+Vulkan reale (prestazioni, controller, Wayland/XWayland), gioco a
+32 bit (stack lib32), selezione GE-Proton in Steam vero, screenshot
+GUI pulsante/casella, delta ISO reale di `umu-launcher` nella build
+ISO11. Finché il gate non passa: «implementato e testato in
+logica», non «giochi dimostrati funzionanti».
+
 ## Fallback: Windows vero in macchina virtuale (solo opzione documentata)
 
 Per le app rosse impossibili esiste una strada concettualmente

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>TushiOS</vendor>
+
+  <!-- Azione per pkexec /usr/lib/tushios-gaming/tushios-gaming-helper.
+       La GUI (tushios-gaming) gira sempre come utente normale; solo
+       l'helper diventa root, e sa fare una cosa: installare Steam,
+       Lutris o GameMode dai repo ufficiali (pacman -Syu completo,
+       allowlist chiusa). auth_admin_keep: password di amministratore
+       richiesta, ricordata per pochi minuti. Mai "yes": installare
+       software è sempre una scelta consapevole (opt-in, con conferma
+       di dimensione e fonte nella finestra prima di arrivare qui).
+       Niente allow_gui: l'helper non è un'app grafica. -->
+  <action id="org.tushios.gaming">
+    <description>Installare Steam, Lutris o la modalità Gaming</description>
+    <description xml:lang="it">Installare Steam, Lutris o la modalità Gaming</description>
+    <message>Per installare giochi e modalità Gaming serve la password di amministratore</message>
+    <message xml:lang="it">Per installare giochi e modalità Gaming serve la password di amministratore</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/tushios-gaming/tushios-gaming-helper</annotate>
+  </action>
+</policyconfig>

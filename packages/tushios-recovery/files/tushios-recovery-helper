@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Helper privilegiato di «Ripristina TushiOS» (tushios-recovery).
+
+È l'UNICO pezzo che gira come root, e solo tramite pkexec (policy
+org.tushios.recovery, auth_admin_keep): la finestra grafica gira sempre
+come utente normale. Superficie volutamente minima, niente shell:
+
+  tushios-recovery-helper list        -> JSON con gli snapshot snapper
+  tushios-recovery-helper restore <n> -> delega a
+        tushios-update --rollback <n> --yes
+     che è il meccanismo già collaudato dell'updater: snapshot di
+     sicurezza del sistema attuale, sostituzione del subvolume @,
+     vecchio @ conservato come @.pre-rollback-<data>, /home intatta.
+     Qui NON si duplica quella logica.
+
+Perché un helper anche per `list`: /.snapshots è leggibile solo da root,
+quindi l'utente normale non può elencare gli snapshot da solo. Con
+auth_admin_keep la password chiesta per l'elenco vale pochi minuti e
+copre anche il ripristino subito dopo: una sola password per tutto il
+flusso.
+
+Codici di uscita: 0 ok · 2 uso errato · 4 copie non disponibili su
+questo sistema (snapper/config assenti) · 6 non root · altrimenti il
+codice di tushios-update (restore) o 1 (list fallita).
+Gli errori di `list` escono come JSON {"error": ..., "message": ...}
+su stdout, così la GUI li traduce in italiano semplice senza parsare
+stderr di snapper.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+
+VERSION = "0.1.0"
+SNAPPER_CONFIG = "root"
+SNAPPER_CONFIG_FILE = "/etc/snapper/configs/root"
+UPDATE_BIN = "/usr/bin/tushios-update"
+
+
+def _test_overrides() -> dict:
+    """Override per i test automatici (mock di snapper/tushios-update).
+
+    Onorati SOLO fuori da pkexec: se PKEXEC_UID è presente siamo nel
+    percorso vero e l'ambiente non deve poter dirottare i binari che
+    girano come root. Stesso spirito delle variabili TUSHIOS_UPDATE_*
+    dell'updater, con la guardia in più perché qui c'è pkexec di mezzo.
+    """
+    if "PKEXEC_UID" in os.environ or os.environ.get("TUSHIOS_RECOVERY_TEST") != "1":
+        return {}
+    return {
+        "snapper": os.environ.get("TUSHIOS_RECOVERY_SNAPPER", "snapper"),
+        "config_file": os.environ.get(
+            "TUSHIOS_RECOVERY_SNAPPER_CONFIG", SNAPPER_CONFIG_FILE),
+        "update": os.environ.get("TUSHIOS_RECOVERY_UPDATE", UPDATE_BIN),
+        "allow_nonroot": True,
+    }
+
+
+def _fail(code: str, message: str, rc: int) -> int:
+    print(json.dumps({"error": code, "message": message}))
+    return rc
+
+
+def _normalize(raw: object) -> list[dict]:
+    """Normalizza l'output --jsonout di snapper in una lista piatta.
+
+    Formato snapper: {"root": [{"number": 1, "type": "pre",
+    "pre-number": 0, "date": "2026-12-20 10:00:00",
+    "description": "...", "cleanup": "number", "userdata": {...}}]}.
+    Tollerante: accetta anche una lista nuda e campi mancanti.
+    """
+    if isinstance(raw, dict):
+        items = raw.get(SNAPPER_CONFIG) or next(
+            (v for v in raw.values() if isinstance(v, list)), [])
+    elif isinstance(raw, list):
+        items = raw
+    else:
+        items = []
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        try:
+            number = int(it.get("number", 0))
+        except (TypeError, ValueError):
+            continue
+        out.append({
+            "number": number,
+            "type": str(it.get("type", "")),
+            "pre_number": it.get("pre-number", it.get("pre_number", 0)),
+            "date": it.get("date", ""),
+            "description": str(it.get("description", "")),
+            "cleanup": str(it.get("cleanup", "")),
+        })
+    return out
+
+
+def _parse_csv(text: str) -> list[dict]:
+    """Ripiego: `snapper --machine-readable csv ... list`.
+
+    Colonne richieste esplicitamente (number,type,pre-number,date,
+    description,cleanup); la descrizione può contenere virgole, quindi
+    si usa il modulo csv vero, non uno split.
+    """
+    import csv
+    import io
+
+    out = []
+    for row in csv.DictReader(io.StringIO(text)):
+        try:
+            number = int((row.get("number") or "").strip())
+        except ValueError:
+            continue
+        out.append({
+            "number": number,
+            "type": (row.get("type") or "").strip(),
+            "pre_number": (row.get("pre-number") or "0").strip(),
+            "date": (row.get("date") or "").strip(),
+            "description": (row.get("description") or "").strip(),
+            "cleanup": (row.get("cleanup") or "").strip(),
+        })
+    return out
+
+
+def cmd_list(ov: dict) -> int:
+    snapper = ov.get("snapper", "snapper")
+    config_file = ov.get("config_file", SNAPPER_CONFIG_FILE)
+    if not os.path.isfile(config_file):
+        return _fail(
+            "no-config",
+            "Su questo computer le copie di sicurezza automatiche non "
+            "sono attive (manca la configurazione di snapper).", 4)
+    # Prima --jsonout (snapper moderno), poi CSV machine-readable.
+    attempts = (
+        [snapper, "--jsonout", "-c", SNAPPER_CONFIG, "list"],
+        [snapper, "--machine-readable", "csv", "-c", SNAPPER_CONFIG,
+         "list", "--columns",
+         "number,type,pre-number,date,description,cleanup"],
+    )
+    last_err = ""
+    for argv in attempts:
+        try:
+            proc = subprocess.run(argv, capture_output=True, text=True,
+                                  timeout=60)
+        except FileNotFoundError:
+            return _fail(
+                "no-snapper",
+                "Il programma delle copie di sicurezza (snapper) non è "
+                "installato su questo computer.", 4)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            last_err = str(exc)
+            continue
+        if proc.returncode != 0:
+            last_err = (proc.stderr or proc.stdout).strip()
+            continue
+        try:
+            if "--jsonout" in argv:
+                snapshots = _normalize(json.loads(proc.stdout))
+            else:
+                snapshots = _parse_csv(proc.stdout)
+        except (ValueError, TypeError) as exc:
+            last_err = str(exc)
+            continue
+        print(json.dumps({"snapshots": snapshots}))
+        return 0
+    return _fail(
+        "snapper-failed",
+        "Non riesco a leggere l'elenco delle copie di sicurezza. "
+        f"Dettaglio tecnico: {last_err or 'nessun messaggio'}", 1)
+
+
+def cmd_restore(number_text: str, ov: dict) -> int:
+    # Validazione stretta: solo un intero positivo, niente altro può
+    # raggiungere tushios-update. Niente shell, argv separati.
+    if not number_text.isdigit() or not (1 <= int(number_text) <= 999999):
+        print("Numero di copia non valido.", file=sys.stderr)
+        return 2
+    update = ov.get("update", UPDATE_BIN)
+    try:
+        proc = subprocess.run(
+            [update, "--rollback", str(int(number_text)), "--yes"])
+    except FileNotFoundError:
+        print("tushios-update non trovato: ripristino non possibile.",
+              file=sys.stderr)
+        return 4
+    except OSError as exc:
+        print(f"Impossibile avviare il ripristino: {exc}", file=sys.stderr)
+        return 1
+    return proc.returncode
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["--version"]:
+        print(f"tushios-recovery-helper {VERSION}")
+        return 0
+    ov = _test_overrides()
+    if os.geteuid() != 0 and not ov.get("allow_nonroot"):
+        return _fail(
+            "not-root",
+            "Questo componente deve essere avviato dal sistema con la "
+            "password di amministratore (pkexec).", 6)
+    if argv == ["list"]:
+        return cmd_list(ov)
+    if len(argv) == 2 and argv[0] == "restore":
+        return cmd_restore(argv[1], ov)
+    print("Uso: tushios-recovery-helper list | restore <numero>",
+          file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

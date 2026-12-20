@@ -13,7 +13,7 @@
 # Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
 pkgname=tushios-calamares-config
 pkgver=0.1.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Configurazione installer Calamares per TushiOS (branding, moduli, post-install)"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -73,7 +73,7 @@ sha256sums=('20fe9d3654a952c2798be283bbb999eeeee8d4260d56135735ed98dd4433666e'
             'eadd9411de14a84af653f9a4e86ea79c2481231e443711eb278e9cc21fb9c42b'
             '3b9cbce636c8f2d832024074dbf028bd0ab8dc4684f3c6eb0fcb91d7c17c3dc6'
             '9378a2077919f82e0a0b2545d9111cdee5a950d5313b2226df70297bda7dfe6d'
-            'a3796e0f6c72cc668fa261820e6816e18fa0b1588343264d3c52aa472a08c927'
+            'c908368d4812fe59a69f068d25159f8f4207ca746a7bbfca59a6a35f407f7585'
             '87cbe403849ade397a0e68ae08fb3e5fb10422afca7539491dc05f7081bad04c'
             'a806bad7a30a67ac92fcd7a93642f540a22d149ed71df7adbe25efcd91355260'
             '0eeab1977091faef463898f188753f5d96efdfdfd9746f7af403c321b1c34798'

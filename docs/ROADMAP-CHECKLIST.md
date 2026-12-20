@@ -152,3 +152,33 @@ bottiglia ora è il boot test ISO4 e la prima installazione completa
    partizionamento automatico con generazione luks1 pinnata perché GRUB
    deve sbloccare la root che contiene `/boot` (`docs/LUKS.md`); da
    dichiarare supportata solo dopo installazione cifrata riuscita.
+
+## Spunti dal Feed (like di Tushi, 20 dic 2026 sera)
+
+Tre post piaciuti a Tushi nel Feed, registrati come spunti concreti
+post-RC ISO10. Tushi ha scelto S1 e S2: implementate in repo per ISO11/v1.1
+(commit feb8e8e S1, e15560a S2), senza rebuild ISO10 e senza push
+GitHub finché non verificate su KVM/hardware. S3 resta da monitorare.
+
+| ID | Spunto | Stato | Azione concreta / criterio di verifica |
+|---|---|---|---|
+| S1 | **GE-Proton 11-19 / ProtonUp-Qt** | 🟡 in ISO11 buildata (umu 1.4.4-1, delta misurato: ISO 3,53 GiB/1184 pkg), gate KVM/hardware | Valutare preinstallazione di ProtonUp-Qt o integrazione nel layer Programmi Windows, così le build GE-Proton si installano/aggiornano da GUI senza toccare cartelle a mano. Va insieme a DXVK/VKD3D-Proton già in roadmap v1.1 gaming. Nota: la build **11-18 è stata ritirata, la 11-19 è quella buona** — pinnare/verificare la versione proposta all'utente, mai offrire build ritirate. Gate: utente installa GE-Proton e lo seleziona per un gioco senza terminale né file manager. **Implementato:** niente ProtonUp-Qt preinstallato (AUR/Flathub, espone versioni inclusa ritirata); integrazione nativa "Supporto giochi avanzato" in Programmi Windows, GE-Proton11-19 pinnato download on-demand verificato SHA, 11-18 in blocklist, umu-launcher ufficiale in ISO, DXVK/VKD3D-Proton inclusi in GE-Proton. Test logica 44 pass/1 skip. Gate residuo: download vero + gioco vero su GPU Vulkan/KVM, delta ISO umu (stimato 100-180 MiB) da misurare in build ISO11. |
+| S2 | **cachyos-recovery di default su CachyOS** | 🟡 in ISO11 buildata (recovery 0.2.0), gate KVM/hardware | Test UX del ripristino snapshot pensato per ex-utenti Windows: niente terminale, niente shell. Valutare una GUI di recovery TushiOS oltre al rollback da GRUB (voci snapshot già presenti), ispirata a cachyos-recovery. Gate esplicito: **un utente Windows riesce a tornare indietro da solo** da un aggiornamento andato male, senza assistenza e senza riga di comando; test da eseguire e registrare, non solo progettare. **Implementato:** pacchetto tushios-recovery, GUI italiana con titoli umani snapshot, conferma chiara, helper pkexec privilegi minimi che delega a tushios-update --rollback (snapshot pre-ripristino, /home intatta). Test: 26 unittest OK + smoke GUI PyQt6 con screenshot demo. Gate residuo: ripristino e2e su sistema installato Btrfs KVM/hardware. |
+| S3 | **KWin Plasma 6.9 multi-GPU** | 🔄 da monitorare | Monitorare Plasma 6.9 per i portatili ibridi (iGPU+dGPU): rendering per-schermo con la GPU corretta. Quando Plasma 6.9 arriva nei repo Arch, rivalidare il desktop TushiOS (live + installato, screenshot e soak come da gate) prima di dichiararlo supportato; attenzione a non regredire le leve grafiche condizionali per renderer software introdotte per il crash-loop llvmpipe. |
+
+## Idee valutate (proposte di Tushi, 20 dic 2026 21:08)
+
+Cinque idee proposte da Tushi e valutate con priorità, motivo e gate.
+Ordine consigliato: **Smart Update + reset KDE** (rapidi, costruiscono
+fiducia), poi **Assistant leggero**, **modalità emergenza**, **Gaming
+opt-in**. **Aggiornamento 2026-12-20 sera: I1-I5 implementate e
+buildate in ISO11** (contenuto 45 PASS, VM TCG limite noto, gate
+KVM/hardware aperto per ciascuna: vedi STATUS.md «ISO11»).
+
+| ID | Idea | Priorità | Valutazione / gate |
+|---|---|---|---|
+| I1 | **Smart Update** 🟡 in ISO11 (updater 0.2.0), gate installato (evoluzione `tushios-updater`: verifica preventiva pacchetti, controllo spazio, snapshot automatico, aggiornamento, verifica post-aggiornamento, ripristino assistito, mai aggiornamenti parziali) | **ALTA** | Evoluzione naturale dell'updater esistente: gran parte è già presente (snapshot pre-update, controllo spazio, verifica preventiva). Da aggiungere: verifica post-aggiornamento di servizi/desktop e ripristino assistito collegato alla recovery GUI S2. "Mai partial upgrade" è già regola Arch, da rendere esplicita e garantita nel flusso. Gate: aggiornamento reale con verifica post e ripristino assistito dimostrato su sistema installato. |
+| I2 | **Ripristino configurazione KDE** | **ALTA/MEDIA** | Economico e ad alto valore: reset del layout Windows 11 da `/etc/skel` con backup preventivo della config utente, pulsante in recovery/welcome. Risolve il desktop rotto/sconfigurato senza ricorrere allo snapshot di sistema. Gate: layout ripristinato con backup recuperabile, file e impostazioni non-KDE intatti. |
+| I3 | **TushiOS Assistant** (procedura guidata primo avvio: rileva hardware, suggerisce driver, configura stampanti/periferiche, suggerisce app, aiuta backup/aggiornamenti) | **MEDIA** | Evoluzione di welcome/firstboot esistenti, **non** un'app separata. Suggerimenti app e aiuto backup/aggiornamenti: facili. Driver NVIDIA/Wi-Fi e stampanti: pezzi difficili e rischiosi, da trattare con suggerimenti prudenti e opt-in. Evitare un wizard lungo che blocca il primo avvio: leggero, saltabile, richiamabile. Gate: primo avvio non bloccato, ogni passo saltabile e reversibile. |
+| I4 | **Modalità emergenza** per sistemi che non si avviano | **MEDIA/ALTA strategica** | Voce GRUB recovery + tool su live USB che rileva l'installazione, la monta e offre rollback snapshot / riparazione bootloader / reset KDE. Strategica per la promessa "si ripara da solo", ma è più lavoro e richiede gate hardware (boot rotto vero, LUKS, dual-boot). Gate: sistema non avviabile recuperato da live USB senza terminale. |
+| I5 | **TushiOS Gaming** (Steam, Proton, Heroic, Lutris, rilevamento GPU, modalità Gaming che riduce processi in background) | **MEDIA** | S1 GE-Proton è già fatto. Steam/Heroic/Lutris: installazione opt-in a 1 click, **non** preinstallati (peso ISO, licenze, account). Rilevamento GPU utile e riusabile dall'Assistant. Modalità Gaming = gamemode e ottimizzazioni trasparenti, mai processi killati a sorpresa. Limite onesto invariato: anti-cheat kernel/driver Windows impossibili via Wine. Gate: installazione 1-click e gioco vero su GPU Vulkan/hardware. |

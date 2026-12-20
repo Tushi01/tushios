@@ -12,30 +12,23 @@ build-env, segreti), directory sorgente snapshot
 (fuori repo, **da non modificare a mano**: lo aggiorna solo il push
 riuscito) e lista path NUL `~/workspace/tushios-github-snapshot.paths`.
 
-**Prossimo push: alla milestone ISO9 validata** (leva kwin
-`glfinish,triple` PASS 2/2 su installato ISO8, build ISO9 RC lanciata,
-validazione live pendente — `docs/STATUS.md`, `docs/TEST-REPORT.md`
-Run 08 cont./Run 09). Nessun push prima del gate, su via libera del
-coordinatore. Preparazione già fatta: README/STATUS/TEST-REPORT
-allineati allo stato reale (RC ISO9, Wine fuori ISO9 dentro ISO10),
-password di test VM **rimossa dai docs** (segnaposto
-`<password-di-test>` in `INSTALL-TEST-PLAN.md` e
-`ISO5-VM-CHECKLIST.md`; il valore storico resta nella storia GitHub
-già pubblicata: password usa-e-getta da VM, considerata bruciata, mai
-riusare), secret scan altrimenti pulito.
-
-**Rigenerazione snapshot**: `scripts/github-snapshot.sh` (mai push,
-mai tocca il record di sync). Parte dal manifest esistente, aggiunge
-nuovi file secondo le regole di selezione (tracciati/non ignorati,
-non symlink, UTF-8; `docs/test-evidence/` solo `*.md`), ricopia da
-sorgente, rigenera manifest (`_PUSH-MANIFEST.txt` nello snapshot) e
-paths NUL (fuori sorgente), verifica conteggio/dimensione/UTF-8/
-assenza symlink e fa secret scan. `--dry-run` per la sola anteprima
-delta. Checklist al gate ISO9: 1) validazione live ISO9 registrata;
-2) `scripts/github-snapshot.sh --dry-run`, revisione delta;
-3) `scripts/github-snapshot.sh`; 4) push snapshot via connettore
-GitHub con la lista paths; 5) verifica post-push (README, conteggio,
-ultimo commit) e aggiornamento record di sync da parte del push.
+**Push ISO10 RC eseguito e verificato (2026-12-20 sera):** commit
+`35a2d483787ff84967ac0d8cd1b39c5e70e32333` su
+https://github.com/Tushi01/tushios (messaggio «TushiOS RC ISO10:
+Wine/Windows Apps, fix KWin, documentazione»), selezione **319 file,
+2.100.552 byte (2,00 MiB)**, secret scan completo zero hit, verifica
+online head + blob SHA di README/LICENSE/STATUS/WINDOWS-APPS/handler/
+PKGBUILD identici ai locali. Delta vs snapshot precedente: +11 file
+(evidenze ISO9/ISO10 `*.md`, 2 drop-in drkonqi), −2
+(`tushios-exe-info` + `.desktop` rimossi localmente: lo snapshot del
+connettore non cancella, le copie restano su GitHub finché non si fa
+un push con storia o una cancellazione esplicita). ISO10: Wine
+integrato, handler 4 MIME, welcome Windows, 1103 pkg, SHA256
+`eaad029786d4ac2ba2a8646948b11966c9de2dfd3a9c577b85a32492af5d4aeb`;
+live TCG limite documentato, installato PASS — dettaglio in
+`docs/STATUS.md`. **Nota:** questo aggiornamento documentale è
+successivo al push `35a2d48` e sarà nello snapshot solo dal prossimo
+push.
 
 Il resto del documento è la preparazione originale delle ~14:10 CET
 (inventario, opzioni, hosting ISO): dove contraddice questo stato

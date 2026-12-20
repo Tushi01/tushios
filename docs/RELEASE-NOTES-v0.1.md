@@ -45,6 +45,11 @@ evidenze in `test-evidence/build/rebuild-7/`; ISO6 preservata in
 `b15e649f24c13597306bebd359e0600ef0decbab8d9e2a90beffe058735177f8`).
 Lo SHA256 della ISO di rilascio va
 ripubblicato insieme alla ISO: se la ISO cambia, cambia anche lui.
+**ISO11 interna (2026-12-20 sera, non pubblicata):** I1-I5+S1+S2
+(Smart Update, reset KDE, Assistant, Emergenza live, Gaming opt-in,
+GE-Proton, recovery GUI), SHA256 `0eb3722c…04b4`, 3,53 GiB, 1184 pkg,
+contenuto 45 PASS; desktop live in TCG non dimostrato (limite noto),
+gate KVM/hardware aperto. Vedi STATUS.md.
 **Firma GPG:** **assente.** Nessuna chiave TushiOS è stata ancora
 generata (decisione/custodia umana): pacchetti locali e ISO di sviluppo
 non sono firmati. TODO: generare la chiave, firmare, pubblicare il

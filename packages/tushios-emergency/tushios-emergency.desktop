@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=TushiOS Emergenza
+Name[en]=TushiOS Emergency
+GenericName=Ripara un'installazione che non si avvia
+GenericName[en]=Repair an installation that does not boot
+Comment=Dalla live USB: torna a una copia di sicurezza, ripara l'avvio o reimposta il desktop
+Comment[en]=From the live USB: restore a safety copy, repair boot or reset the desktop
+Exec=tushios-emergency
+Icon=system-reboot
+Terminal=false
+Categories=System;Settings;
+Keywords=emergenza;emergency;riparazione;recovery;non si avvia;boot;grub;rollback;snapshot;desktop rotto;
+StartupNotify=true
+StartupWMClass=tushios-emergency

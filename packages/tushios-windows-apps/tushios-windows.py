@@ -30,11 +30,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import unicodedata
+import urllib.error
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 APP_NAME = "Programmi Windows"
 
 # Palette ufficiale TushiOS (come tushios-welcome).
@@ -85,6 +88,31 @@ WINETRICKS_ALLOWLIST = frozenset({
     "corefonts", "msxml6", "riched20", "mfc42",
 })
 TRAFFIC_LIGHTS = ("green", "yellow", "red")
+
+# ------------------------------------------------- supporto giochi (S1)
+# GE-Proton pinnato, MAI "ultima versione" a sorpresa: la 11-18 è stata
+# ritirata dal manutentore (patch mancanti), la 11-19 è l'hotfix buono.
+# Aggiornare il pin = una riga qui + checksum nuovi, dopo verifica.
+# Il tarball (~600 MB) NON sta nell'ISO: si scarica una volta sola, al
+# primo gioco o dal pulsante nella finestra, dal repo ufficiale
+# GloriousEggroll/proton-ge-custom, con verifica dimensione+SHA512.
+# Niente ProtonUp-Qt preinstallato: è solo AUR/Flathub, espone scelte
+# tecniche (incluse versioni ritirate) e gestisce solo Steam; chi lo
+# vuole lo trova in Discover. Qui: un pulsante, una versione buona.
+GE_PROTON_VERSION = "GE-Proton11-19"
+GE_PROTON_URL = ("https://github.com/GloriousEggroll/proton-ge-custom/"
+                 "releases/download/GE-Proton11-19/"
+                 "GE-Proton11-19-x86_64.tar.gz")
+GE_PROTON_SIZE = 599002993            # byte, metadati release 2026-12-14
+GE_PROTON_SHA512 = ("b50f3727df97500a25964e17325383498a9aab774851197cb"
+                    "08f78b3c4dd91a05b40b299b33816eb5dfbadabe8bb8ac988"
+                    "a1cd9890c9aef3c5c2eee596e71dc5")
+GE_PROTON_SHA256 = ("84f8a906b3bf0597489050ddc709f205ba13668debeb412e"
+                    "26c921675b877f9f")   # digest asset GitHub
+# Versioni mai da offrire/installare/selezionare, anche se trovate su disco.
+GE_PROTON_BLOCKED = frozenset({"GE-Proton11-18"})
+ENGINES = ("standard", "gioco")       # Wine di sistema | GE-Proton+umu
+GAME_MODES = ("auto", "always", "never")
 
 
 class FriendlyError(Exception):
@@ -149,6 +177,28 @@ def translate_error(kind: str, detail: str = "") -> FriendlyError:
             "Riprova una volta. Se succede ancora, rimuovilo e "
             "reinstallalo dal file originale: alcuni programmi Windows "
             "non sono compatibili con TushiOS.")
+    if kind == "proton-download-failed":
+        return FriendlyError(
+            "Non sono riuscito a scaricare il supporto giochi avanzato.",
+            "Controlla la connessione a internet e riprova: il download "
+            "è grande (circa 600 MB) e serve una sola volta.")
+    if kind == "proton-verify-failed":
+        return FriendlyError(
+            "Il supporto giochi scaricato non è integro, l'ho scartato.",
+            "Riprova il download: se succede ancora, chiedi assistenza "
+            "prima di usarlo.")
+    if kind == "proton-missing":
+        return FriendlyError(
+            "Per questo gioco serve il supporto giochi avanzato, che "
+            "non è ancora scaricato.",
+            "Apri «Programmi Windows» dal menu e premi il pulsante per "
+            "scaricarlo (circa 600 MB, una sola volta), poi riprova.")
+    if kind == "umu-missing":
+        return FriendlyError(
+            "Il supporto giochi avanzato non è ancora pronto su questo "
+            "computer.",
+            "Aggiorna TushiOS e riprova: se il problema resta, chiedi "
+            "assistenza a chi ti ha installato il sistema.")
     if kind == "unknown-app":
         return FriendlyError(
             "Questo programma non è nell'elenco.",
@@ -169,7 +219,8 @@ class Paths:
                  vkd3d_dirs: tuple = VKD3D_DIRS,
                  mono_dirs: tuple = MONO_DIRS,
                  gecko_dirs: tuple = GECKO_DIRS,
-                 recipes_file: Path | None = None):
+                 recipes_file: Path | None = None,
+                 steam_dirs: tuple = ()):
         self.base = base                    # ~/.local/share/tushios-windows
         self.applications_dir = applications_dir
         self.desktop_dir = desktop_dir      # ~/Desktop (o Scrivania)
@@ -179,6 +230,9 @@ class Paths:
         self.mono_dirs = mono_dirs
         self.gecko_dirs = gecko_dirs
         self.recipes_file = recipes_file  # None: sistema o accanto script
+        # Cartelle dati Steam esistenti: GE-Proton viene collegato anche
+        # lì (compatibilitytools.d), così è selezionabile nei giochi Steam.
+        self.steam_dirs = steam_dirs
 
     @property
     def prefixes_dir(self) -> Path:
@@ -203,6 +257,18 @@ class Paths:
     @property
     def prepared_file(self) -> Path:
         return self.base / "prepared"
+
+    @property
+    def proton_dir(self) -> Path:
+        return self.base / "proton"
+
+    @property
+    def ge_proton_dir(self) -> Path:
+        return self.proton_dir / GE_PROTON_VERSION
+
+    @property
+    def settings_file(self) -> Path:
+        return self.base / "settings.json"
 
 
 def _xdg_data_home(env: dict, home: Path) -> Path:
@@ -232,9 +298,13 @@ def default_paths(env: dict | None = None, home: Path | None = None) -> Paths:
     env = os.environ if env is None else env
     home = Path.home() if home is None else home
     data = _xdg_data_home(env, home)
+    steam_dirs = tuple(d for d in (data / "Steam", home / ".steam" / "root",
+                                   home / ".steam" / "steam")
+                       if d.is_dir())
     return Paths(base=data / "tushios-windows",
                  applications_dir=data / "applications",
-                 desktop_dir=resolve_desktop_dir(env, home))
+                 desktop_dir=resolve_desktop_dir(env, home),
+                 steam_dirs=steam_dirs)
 
 
 # ------------------------------------------------------------------ nomi
@@ -409,6 +479,240 @@ def _run_logged(paths: Paths, slug: str, cmd: list[str], env: dict,
     _log(paths, slug,
          f"codice di uscita {result.returncode}\n{detail}".rstrip())
     return result
+
+
+# ------------------------------------------ supporto giochi GE-Proton
+def load_settings(paths: Paths) -> dict:
+    """Impostazioni utente semplici; file assente/corrotto = default."""
+    settings = {"game_mode": "auto"}
+    try:
+        data = json.loads(paths.settings_file.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("game_mode") in GAME_MODES:
+            settings["game_mode"] = data["game_mode"]
+    except (OSError, ValueError):
+        pass
+    return settings
+
+
+def save_settings(paths: Paths, settings: dict) -> None:
+    paths.base.mkdir(parents=True, exist_ok=True)
+    tmp = paths.base / f".settings.json.tmp-{os.getpid()}"
+    tmp.write_text(json.dumps(settings, ensure_ascii=False, indent=2),
+                   encoding="utf-8")
+    os.replace(tmp, paths.settings_file)
+
+
+def is_game_like(name: str, recipe: dict | None = None,
+                 analysis: dict | None = None) -> bool:
+    """Segnali da gioco: ricetta dedicata, nome, Direct3D 11/12 importato."""
+    if recipe and recipe.get("engine") == "gioco":
+        return True
+    if guess_categories(name) == "Game;":
+        return True
+    imports = (analysis or {}).get("imports", [])
+    return any(d in imports for d in ("d3d11.dll", "d3d12.dll"))
+
+
+def resolve_engine(explicit: str | None, existing: dict | None,
+                   recipe: dict | None, name: str,
+                   analysis: dict | None, settings: dict) -> str:
+    """Motore per un'installazione: scelta esplicita > motore già usato
+    da questo programma (reinstallazione) > ricetta > preferenza utente
+    (always/never) > automatico (gioco riconosciuto -> GE-Proton)."""
+    if explicit in ENGINES:
+        return explicit
+    if existing and existing.get("engine") in ENGINES:
+        return existing["engine"]
+    if recipe and recipe.get("engine") in ENGINES:
+        return recipe["engine"]
+    mode = settings.get("game_mode", "auto")
+    if mode == "always":
+        return "gioco"
+    if mode == "never":
+        return "standard"
+    return "gioco" if is_game_like(name, recipe, analysis) else "standard"
+
+
+def ge_proton_installed(paths: Paths) -> bool:
+    """Solo la versione pinnata e integra: eseguibile proton presente.
+    Una 11-18 trovata su disco non conta mai come pronta."""
+    return (paths.ge_proton_dir / "proton").is_file()
+
+
+def proton_status(paths: Paths, which=shutil.which) -> dict:
+    blocked = [name for name in sorted(GE_PROTON_BLOCKED)
+               if (paths.proton_dir / name).exists()
+               or any((d / "compatibilitytools.d" / name).exists()
+                      for d in paths.steam_dirs)]
+    return {"version": GE_PROTON_VERSION, "installed": ge_proton_installed(paths),
+            "download_bytes": GE_PROTON_SIZE, "blocked_found": blocked,
+            "runner_ready": bool(which("umu-run")),
+            "steam_linked": any(
+                (d / "compatibilitytools.d" / GE_PROTON_VERSION).exists()
+                for d in paths.steam_dirs)}
+
+
+def _link_into_steam(paths: Paths) -> list[Path]:
+    """Collega GE-Proton in Steam (se Steam esiste già): selezionabile
+    in Proprietà > Compatibilità di ogni gioco, dopo riavvio di Steam.
+    Non crea alberi Steam dal nulla, non sovrascrive cartelle vere."""
+    linked = []
+    for steam_dir in paths.steam_dirs:
+        tools = steam_dir / "compatibilitytools.d"
+        target = tools / GE_PROTON_VERSION
+        try:
+            tools.mkdir(parents=True, exist_ok=True)
+            if target.is_symlink():
+                if target.resolve() == paths.ge_proton_dir.resolve():
+                    linked.append(target)
+                    continue
+                target.unlink()
+            elif target.exists():
+                _log(paths, "giochi",
+                     f"{target} esiste già (non nostro): non tocco")
+                continue
+            target.symlink_to(paths.ge_proton_dir, target_is_directory=True)
+            linked.append(target)
+        except OSError as exc:
+            _log(paths, "giochi", f"collegamento Steam fallito: {exc}")
+    return linked
+
+
+def _safe_extract_proton(archive: Path, dest_parent: Path) -> Path:
+    """Estrae solo GE-Proton11-19/... : niente percorsi assoluti, niente
+    .., niente link che escono dalla cartella. Archivio ostile = scarto."""
+    tmp = dest_parent / f".{GE_PROTON_VERSION}.extract-{os.getpid()}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            for member in tar.getmembers():
+                name = member.name
+                parts = Path(name).parts
+                if Path(name).is_absolute() or ".." in parts \
+                        or not parts or parts[0] != GE_PROTON_VERSION:
+                    raise translate_error("proton-verify-failed", name)
+                if member.issym() or member.islnk():
+                    link = Path(member.linkname)
+                    resolved = (tmp / name).parent.joinpath(link) \
+                        if not link.is_absolute() else link
+                    if ".." in link.parts and GE_PROTON_VERSION \
+                            not in resolved.parts:
+                        raise translate_error("proton-verify-failed", name)
+            tar.extractall(tmp, filter="data")
+    except FriendlyError:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise translate_error("proton-verify-failed", str(exc)) from exc
+    extracted = tmp / GE_PROTON_VERSION
+    if not (extracted / "proton").is_file():
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise translate_error("proton-verify-failed", "proton assente")
+    return extracted
+
+
+def ensure_ge_proton(paths: Paths, progress=None,
+                     opener=urllib.request.urlopen) -> Path:
+    """Scarica (una volta) e installa GE-Proton pinnato, verificato.
+
+    Già presente = ritorno immediato. Download in .part con avanzamento
+    in italiano, verifica dimensione+SHA512 prima di estrarre, cartella
+    finale sostituita in modo atomico. La 11-18 non è mai scaricata né
+    selezionata: l'URL è fisso sulla 11-19."""
+    if ge_proton_installed(paths):
+        _link_into_steam(paths)
+        return paths.ge_proton_dir
+
+    def say(message: str) -> None:
+        if progress:
+            progress(message)
+
+    paths.proton_dir.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(paths.proton_dir).free
+    if free < GE_PROTON_SIZE * 3:      # tarball + estratto + margine
+        raise translate_error("disk-full", f"liberi {free}")
+    archive = paths.proton_dir / f".{GE_PROTON_VERSION}.tar.gz.part"
+    say("Scarico il supporto giochi avanzato (circa 600 MB, "
+        "una sola volta)…")
+    digest = hashlib.sha512()
+    downloaded = 0
+    last_pct = -10
+    try:
+        request = urllib.request.Request(
+            GE_PROTON_URL, headers={"User-Agent": "tushios-windows"})
+        with opener(request, timeout=60) as response, \
+                archive.open("wb") as out:
+            while chunk := response.read(1024 * 1024):
+                out.write(chunk)
+                digest.update(chunk)
+                downloaded += len(chunk)
+                pct = downloaded * 100 // GE_PROTON_SIZE
+                if pct >= last_pct + 10:
+                    last_pct = pct
+                    say(f"Scarico il supporto giochi avanzato… {pct}%")
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        archive.unlink(missing_ok=True)
+        _log(paths, "giochi", f"download GE-Proton fallito: {exc}")
+        kind = "disk-full" if getattr(exc, "errno", None) == errno.ENOSPC \
+            else "proton-download-failed"
+        raise translate_error(kind, str(exc)) from exc
+    if downloaded != GE_PROTON_SIZE or digest.hexdigest() != GE_PROTON_SHA512:
+        archive.unlink(missing_ok=True)
+        _log(paths, "giochi",
+             f"verifica GE-Proton fallita: {downloaded} byte, "
+             f"sha512 {digest.hexdigest()}")
+        raise translate_error("proton-verify-failed")
+    say("Quasi fatto: preparo il supporto giochi…")
+    extracted = _safe_extract_proton(archive, paths.proton_dir)
+    archive.unlink(missing_ok=True)
+    (extracted / ".tushios-proton.json").write_text(json.dumps(
+        {"version": GE_PROTON_VERSION, "sha512": GE_PROTON_SHA512,
+         "installed_at": datetime.now().isoformat(timespec="seconds")},
+        indent=2), encoding="utf-8")
+    shutil.rmtree(paths.ge_proton_dir, ignore_errors=True)
+    os.replace(extracted, paths.ge_proton_dir)
+    shutil.rmtree(extracted.parent, ignore_errors=True)
+    _link_into_steam(paths)
+    _log(paths, "giochi", f"{GE_PROTON_VERSION} installato e verificato")
+    say("Supporto giochi avanzato pronto.")
+    return paths.ge_proton_dir
+
+
+def remove_ge_proton(paths: Paths) -> bool:
+    """Rimuove il nostro GE-Proton e il collegamento Steam. I giochi
+    installati restano, ma non partiranno finché non lo riscarichi."""
+    removed = paths.ge_proton_dir.exists()
+    for steam_dir in paths.steam_dirs:
+        target = steam_dir / "compatibilitytools.d" / GE_PROTON_VERSION
+        if target.is_symlink() and target.resolve() \
+                == paths.ge_proton_dir.resolve():
+            target.unlink(missing_ok=True)
+    shutil.rmtree(paths.ge_proton_dir, ignore_errors=True)
+    _log(paths, "giochi", f"{GE_PROTON_VERSION} rimosso")
+    return removed
+
+
+def _umu_env(paths: Paths, prefix: Path, slug: str,
+             extra_env: dict | None = None) -> dict:
+    """Ambiente per umu-run: Proton fuori da Steam, stesso ambiente
+    isolato per-app. DXVK/VKD3D-Proton sono già dentro GE-Proton:
+    mai copie di sistema sopra (versioni incoerenti)."""
+    env = dict(os.environ)
+    if extra_env:
+        env.update({str(k): str(v) for k, v in extra_env.items()})
+    env["WINEPREFIX"] = str(prefix)
+    env["PROTONPATH"] = str(paths.ge_proton_dir)
+    env["GAMEID"] = "umu-default"      # nessuna correzione a sorpresa
+    env["PROTON_VERB"] = "waitforexitandrun"
+    env["WINEDEBUG"] = "-all"
+    return env
+
+
+def prefix_root(prefix: Path, engine: str) -> Path:
+    """Dove vive drive_c: Proton (via umu) usa <ambiente>/pfx."""
+    return prefix / "pfx" if engine == "gioco" else prefix
 
 
 # ------------------------------------------------- preparazione silenziosa
@@ -1171,6 +1475,7 @@ def trust_acknowledged(paths: Paths) -> bool:
 def install_app(source: Path, paths: Paths, progress=None,
                 confirm_trust=None, confirm_compat=None,
                 allow_network_recipes: bool = False,
+                engine: str | None = None, ensure_proton=None,
                 run=subprocess.run, which=shutil.which) -> dict:
     """Installa un .exe/.msi dall'inizio alla fine, senza domande tecniche.
 
@@ -1183,6 +1488,9 @@ def install_app(source: Path, paths: Paths, progress=None,
     allow_network_recipes: consenso a scaricare componenti gratuiti
     ufficiali per ricette/analisi/auto-guarigione (l'avviso di fiducia
     una tantum lo copre già: vedi TRUST_TEXT).
+    engine: "gioco" (GE-Proton pinnato via umu) o "standard" (Wine);
+    None = automatico (vedi resolve_engine). ensure_proton iniettabile
+    nei test: default ensure_ge_proton (download verificato, una volta).
     """
     def say(message: str) -> None:
         if progress:
@@ -1194,9 +1502,6 @@ def install_app(source: Path, paths: Paths, progress=None,
     if not source.is_file():
         raise translate_error("file-missing")
     wine = which("wine")
-    if not wine:
-        raise translate_error("wine-missing")
-
     name = human_name(source.name)
     registry = load_registry(paths)
     base_slug = slugify(name)
@@ -1221,6 +1526,28 @@ def install_app(source: Path, paths: Paths, progress=None,
          f"semaforo={assessment['light']} specifico="
          f"{assessment['specific']} ricetta="
          f"{(assessment['recipe'] or {}).get('id')} analisi={analysis}")
+    explicit_engine = engine in ENGINES
+    engine = resolve_engine(engine, existing, assessment["recipe"],
+                            name, analysis, load_settings(paths))
+    _log(paths, slug, f"motore={engine}")
+    if existing and existing.get("engine", "standard") != engine:
+        # Ambiente creato con l'altro motore: layout diverso, non si
+        # mescola. Cambiare = rimuovere e reinstallare (dati interni
+        # del programma persi, documenti nelle cartelle personali no).
+        raise FriendlyError(
+            "Questo programma è già installato con l'altra modalità.",
+            "Per cambiarla, rimuovilo da «Programmi Windows» e "
+            "installalo di nuovo: i documenti nelle tue cartelle "
+            "restano dove sono.")
+    if engine == "standard" and not wine:
+        raise translate_error("wine-missing")
+    if engine == "gioco" and not which("umu-run"):
+        if explicit_engine:
+            raise translate_error("umu-missing")
+        _log(paths, slug, "umu-run assente: gioco in modalità normale")
+        engine = "standard"
+        if not wine:
+            raise translate_error("wine-missing")
     if assessment["specific"] and assessment["light"] in ("yellow", "red") \
             and confirm_compat is not None:
         title, text = compat_dialog_text(name, assessment)
@@ -1240,7 +1567,28 @@ def install_app(source: Path, paths: Paths, progress=None,
         + (" La prima volta può richiedere qualche minuto."
            if first_time else ""))
     try:
-        prepare_prefix(paths, prefix, slug, run=run, which=which)
+        if engine == "gioco":
+            # GE-Proton include già DXVK/VKD3D-Proton/font/codec: niente
+            # preparazione Wine, niente copie grafiche di sistema sopra.
+            try:
+                (ensure_proton or ensure_ge_proton)(paths, progress=say)
+            except FriendlyError:
+                if explicit_engine:
+                    raise
+                # Offline/download fallito: il gioco si installa lo
+                # stesso in modalità normale, con avviso umano.
+                _log(paths, slug, "supporto giochi non scaricato: "
+                                  "ripiego in modalità normale")
+                say("Supporto giochi non disponibile ora: installo "
+                    "in modalità normale.")
+                engine = "standard"
+                if not wine:
+                    raise translate_error("wine-missing")
+                prepare_prefix(paths, prefix, slug, run=run, which=which)
+            else:
+                prefix.mkdir(parents=True, exist_ok=True)
+        else:
+            prepare_prefix(paths, prefix, slug, run=run, which=which)
         paths.base.mkdir(parents=True, exist_ok=True)
         paths.prepared_file.touch()
         # Strati in ordine: ricetta curata (eccezione) + dipendenze
@@ -1249,40 +1597,67 @@ def install_app(source: Path, paths: Paths, progress=None,
         # silenzio, con log; i download sono coperti dall'avviso di
         # fiducia una tantum o dall'avviso compatibilità accettato.
         allow_network = allow_network_recipes or trust_acknowledged(paths)
-        env = _wine_env(paths, prefix,
-                        (existing or {}).get("env") if reinstall else None)
-        recipe_env = apply_recipe(
-            paths, prefix, slug, assessment["recipe"], env,
-            allow_network=allow_network, run=run, which=which)
         learned_fixes = list((existing or {}).get("learned_fixes", [])) \
             if reinstall else []
-        extra_actions = analysis_actions(analysis) + learned_fixes
-        if extra_actions:
-            apply_recipe(paths, prefix, slug,
-                         {"id": "analisi-e-apprendimento",
-                          "actions": extra_actions},
-                         env, allow_network=allow_network,
-                         run=run, which=which)
-        env = _wine_env(paths, prefix, recipe_env)
+        if engine == "gioco":
+            # Solo variabili d'ambiente dalla ricetta: winetricks/DLL di
+            # sistema non si mescolano col prefix Proton.
+            recipe_env = {}
+            for action in (assessment["recipe"] or {}).get("actions", []):
+                if action.get("type") == "env":
+                    recipe_env.update(
+                        {str(k): str(v) for k, v in
+                         action.get("vars", {}).items()
+                         if re.fullmatch(r"[A-Z_][A-Z0-9_]*", str(k))})
+            _log(paths, slug, "gioco: ricetta limitata a env "
+                              f"{recipe_env}; DXVK/VKD3D inclusi in "
+                              "GE-Proton, nessuna copia di sistema")
+            env = _umu_env(paths, prefix, slug, recipe_env)
+        else:
+            env = _wine_env(paths, prefix,
+                            (existing or {}).get("env")
+                            if reinstall else None)
+            recipe_env = apply_recipe(
+                paths, prefix, slug, assessment["recipe"], env,
+                allow_network=allow_network, run=run, which=which)
+            extra_actions = analysis_actions(analysis) + learned_fixes
+            if extra_actions:
+                apply_recipe(paths, prefix, slug,
+                             {"id": "analisi-e-apprendimento",
+                              "actions": extra_actions},
+                             env, allow_network=allow_network,
+                             run=run, which=which)
+            env = _wine_env(paths, prefix, recipe_env)
 
         say(f"Sto installando {name}… Segui le indicazioni del "
             "programma, se compaiono.")
-        if source.suffix.lower() == ".msi":
+        if engine == "gioco":
+            cmd = [which("umu-run"), str(source)]
+            # Niente auto-guarigione winetricks nel prefix Proton.
+            result = _run_logged(paths, slug, cmd, env, run=run)
+            healed = []
+        elif source.suffix.lower() == ".msi":
             msiexec = which("msiexec")
             cmd = [msiexec, "/i", str(source)] if msiexec \
                 else [wine, "msiexec", "/i", str(source)]
+            result, healed = run_with_self_healing(
+                paths, prefix, slug, cmd, env,
+                allow_network=allow_network, progress=say, run=run,
+                which=which)
         else:
             cmd = [wine, str(source)]
-        result, healed = run_with_self_healing(
-            paths, prefix, slug, cmd, env, allow_network=allow_network,
-            progress=say, run=run, which=which)
+            result, healed = run_with_self_healing(
+                paths, prefix, slug, cmd, env,
+                allow_network=allow_network, progress=say, run=run,
+                which=which)
         for fix in healed:
             if fix not in learned_fixes:
                 learned_fixes.append(fix)
 
         say("Quasi fatto: sto creando l'icona nel menu e sul desktop…")
-        detected = detect_installed_app(prefix, name)
-        if detected is None:
+        root = prefix_root(prefix, engine)
+        detected = detect_installed_app(root, name)
+        if detected is None and engine == "standard":
             # Alcuni installer avviano un processo figlio e si chiudono
             # subito: aspetta che l'ambiente si quieti e riprova, senza
             # penalizzare chi lascia il programma già aperto (in quel
@@ -1294,12 +1669,12 @@ def install_app(source: Path, paths: Paths, progress=None,
                         text=True, timeout=60, check=False)
                 except (OSError, subprocess.TimeoutExpired):
                     pass
-                detected = detect_installed_app(prefix, name)
+                detected = detect_installed_app(root, name)
         if detected is None and result.returncode == 0 \
                 and source.suffix.lower() == ".exe":
             # Nessun installer vero: è un programma "portatile" che si
             # avvia così com'è. Lo copiamo nel suo ambiente e via.
-            portable_dir = prefix / "drive_c" / "TushiOS"
+            portable_dir = root / "drive_c" / "TushiOS"
             portable_dir.mkdir(parents=True, exist_ok=True)
             portable = portable_dir / source.name
             shutil.copy2(source, portable)
@@ -1347,6 +1722,7 @@ def install_app(source: Path, paths: Paths, progress=None,
                    "tested": assessment["tested"],
                    "recipe": (assessment["recipe"] or {}).get("id")},
         "env": recipe_env,
+        "engine": engine,
         "learned_fixes": learned_fixes,
         "analysis": analysis,
     }
@@ -1380,6 +1756,26 @@ def launch_app(slug_or_name: str, paths: Paths, run=subprocess.run,
     if not exe.is_file() or not prefix.is_dir():
         _log(paths, slug, f"avvio impossibile: exe={exe} prefix={prefix}")
         raise translate_error("app-missing")
+    engine = entry.get("engine", "standard")
+    if engine == "gioco":
+        if not which("umu-run"):
+            raise translate_error("umu-missing")
+        if not ge_proton_installed(paths):
+            # Niente download silenzioso da 600 MB al clic sull'icona.
+            raise translate_error("proton-missing")
+        env = _umu_env(paths, prefix, slug, entry.get("env"))
+        try:
+            result = _run_logged(paths, slug,
+                                 [which("umu-run"), str(exe)], env,
+                                 run=run)
+            healed = []
+        except OSError as exc:
+            _log(paths, slug, f"avvio gioco fallito: {exc}")
+            raise translate_error("launch-failed", str(exc)) from exc
+        if result.returncode != 0:
+            detail = (result.stdout or "") + (result.stderr or "")
+            raise translate_error("launch-failed", detail)
+        return entry
     wine = which("wine")
     if not wine:
         raise translate_error("wine-missing")
@@ -1421,7 +1817,8 @@ def remove_app(slug_or_name: str, paths: Paths, run=subprocess.run,
     # Se il programma è ancora aperto, chiudi il suo ambiente prima di
     # cancellarlo: niente file bloccati né processi orfani.
     wineserver = which("wineserver")
-    if wineserver and entry.get("prefix"):
+    if wineserver and entry.get("prefix") \
+            and entry.get("engine", "standard") == "standard":
         try:
             run([wineserver, "-k"],
                 env=_wine_env(paths, Path(entry["prefix"])),
@@ -1454,6 +1851,16 @@ def check_report(paths: Paths, which=shutil.which) -> list[str]:
     lines.append("Sincronizzazione veloce (ntsync): "
                  + ("attiva" if Path("/dev/ntsync").exists()
                     else "non attiva su questo computer"))
+    status = proton_status(paths, which=which)
+    lines.append("Supporto giochi avanzato: "
+                 + (f"pronto ({GE_PROTON_VERSION})" if status["installed"]
+                    else "da scaricare (circa 600 MB, una sola volta) "
+                         "dalla finestra Programmi Windows"))
+    if status["blocked_found"]:
+        lines.append("Attenzione: trovata una versione del supporto "
+                     "giochi ritirata e non sicura ("
+                     + ", ".join(status["blocked_found"])
+                     + "): non verrà usata.")
     lines.append(f"Ricette di compatibilità: {len(load_recipes(paths))}")
     lines.append(f"Programmi installati: {len(list_apps(paths))}")
     lines.append(f"Dati: {paths.base}")
@@ -1525,7 +1932,7 @@ def run_gui_install(source: Path, paths: Paths) -> int:
     QtCore, _QtGui, QtWidgets = qt
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
     if source.suffix.lower() not in SUPPORTED_EXT or not source.is_file() \
-            or not shutil.which("wine"):
+            or not (shutil.which("wine") or shutil.which("umu-run")):
         kind = "unsupported" if source.suffix.lower() not in SUPPORTED_EXT \
             else "file-missing" if not source.is_file() else "wine-missing"
         _show_friendly_error(QtWidgets, translate_error(kind))
@@ -1639,6 +2046,83 @@ def run_gui(paths: Paths) -> int:
     empty.setStyleSheet(f"color: {TEXT_MUTED}; padding: 12px;")
     layout.addWidget(empty)
 
+    # Supporto giochi avanzato (GE-Proton pinnato): un pulsante, niente
+    # scelte tecniche né versioni da scegliere (la ritirata non esiste).
+    games_label = QtWidgets.QLabel()
+    games_label.setWordWrap(True)
+    games_label.setStyleSheet(f"color: {TEXT_MUTED}; padding: 6px 2px;")
+    layout.addWidget(games_label)
+    games_row = QtWidgets.QHBoxLayout()
+    games_btn = QtWidgets.QPushButton()
+    games_check = QtWidgets.QCheckBox(
+        "Usa il supporto giochi avanzato per i nuovi giochi")
+    games_row.addWidget(games_btn)
+    games_row.addWidget(games_check)
+    layout.addLayout(games_row)
+
+    def refresh_games() -> None:
+        status = proton_status(paths)
+        games_check.setChecked(
+            load_settings(paths)["game_mode"] != "never")
+        if status["installed"]:
+            games_label.setText(
+                "Supporto giochi avanzato: pronto. I nuovi giochi lo "
+                "usano da soli; è disponibile anche per i giochi Steam "
+                "(Proprietà del gioco → Compatibilità, dopo aver "
+                "riavviato Steam).")
+            games_btn.setText("Supporto giochi pronto")
+            games_btn.setEnabled(False)
+        else:
+            games_label.setText(
+                "Giochi Windows impegnativi? Il supporto giochi "
+                "avanzato li fa girare meglio. Si scarica una sola "
+                "volta (circa 600 MB) e poi pensiamo noi a tutto.")
+            games_btn.setText("Scarica il supporto giochi (circa 600 MB)")
+            games_btn.setEnabled(True)
+        if status["blocked_found"]:
+            games_label.setText(games_label.text() + " Nota: sul "
+                                "computer c'è una vecchia versione "
+                                "ritirata del supporto giochi: non "
+                                "verrà usata.")
+
+    def on_games_check(checked: bool) -> None:
+        settings = load_settings(paths)
+        settings["game_mode"] = "auto" if checked else "never"
+        save_settings(paths, settings)
+
+    def on_games_download() -> None:
+        dialog = QtWidgets.QProgressDialog(
+            "Scarico il supporto giochi avanzato…", None, 0, 0, window)
+        dialog.setWindowTitle(APP_NAME)
+        dialog.setCancelButton(None)
+        dialog.setMinimumWidth(420)
+        dialog.show()
+
+        class GamesWorker(QtCore.QThread):
+            progress = QtCore.pyqtSignal(str)
+            failed = QtCore.pyqtSignal(object)
+
+            def run(self):  # noqa: N802
+                try:
+                    ensure_ge_proton(paths, progress=self.progress.emit)
+                except FriendlyError as exc:
+                    self.failed.emit(exc)
+
+        worker = GamesWorker()
+        worker.progress.connect(dialog.setLabelText)
+        worker.failed.connect(
+            lambda exc: (dialog.close(),
+                         _show_friendly_error(QtWidgets, exc),
+                         refresh_games()))
+        worker.finished.connect(
+            lambda: (dialog.close(), refresh_games()))
+        worker.start()
+        window._games_worker = worker   # niente GC durante il download
+
+    games_btn.clicked.connect(on_games_download)
+    games_check.toggled.connect(on_games_check)
+    refresh_games()
+
     buttons = QtWidgets.QHBoxLayout()
     install_btn = QtWidgets.QPushButton("Installa un programma Windows…")
     launch_btn = QtWidgets.QPushButton("Avvia")
@@ -1662,7 +2146,9 @@ def run_gui(paths: Paths) -> int:
                 qicon,
                 f"{entry.get('name', '')}\n"
                 f"Installato il {format_date(entry.get('installed_at',''))}"
-                f"  ·  {format_size(entry.get('size_bytes', 0))}")
+                f"  ·  {format_size(entry.get('size_bytes', 0))}"
+                + ("  ·  Modalità gioco"
+                   if entry.get("engine") == "gioco" else ""))
             item.setData(QtCore.Qt.ItemDataRole.UserRole, entry)
             listing.addItem(item)
         empty.setVisible(not apps)
@@ -1738,6 +2224,11 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command")
     p_install = sub.add_parser("install", help="installa un .exe/.msi")
     p_install.add_argument("file")
+    p_install.add_argument("--gioco", action="store_true",
+                           help="installa in modalità gioco (supporto "
+                                "giochi avanzato)")
+    p_install.add_argument("--normale", action="store_true",
+                           help="installa in modalità normale")
     p_install.add_argument("--yes", action="store_true",
                            help="niente finestra né avviso di fiducia "
                                 "(script e test automatici)")
@@ -1749,6 +2240,12 @@ def main(argv: list[str] | None = None) -> int:
                           help="niente conferma (script e test automatici)")
     p_list = sub.add_parser("list", help="elenco dei programmi installati")
     p_list.add_argument("--json", action="store_true")
+    p_giochi = sub.add_parser(
+        "giochi", help="supporto giochi avanzato (GE-Proton pinnato)")
+    p_giochi.add_argument("azione",
+                          choices=("stato", "scarica", "rimuovi"))
+    p_giochi.add_argument("--yes", action="store_true",
+                          help="niente conferma (script e test)")
     args = parser.parse_args(argv)
     paths = default_paths()
 
@@ -1776,9 +2273,11 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{title}\n{text}")
                     return input("Provo comunque? [s/N] ") \
                         .strip().lower() in ("s", "si", "sì", "y", "yes")
-            entry = install_app(source, paths, progress=print,
-                                confirm_trust=confirm,
-                                confirm_compat=confirm_compat)
+            entry = install_app(
+                source, paths, progress=print, confirm_trust=confirm,
+                confirm_compat=confirm_compat,
+                engine="gioco" if args.gioco else
+                "standard" if args.normale else None)
             print(f"Fatto: {entry['name']} è nel menu e sul desktop.")
             return 0
         if args.command == "launch":
@@ -1811,6 +2310,35 @@ def main(argv: list[str] | None = None) -> int:
                     return 1
             removed = remove_app(args.app, paths)
             print(f"{removed['name']} rimosso.")
+            return 0
+        if args.command == "giochi":
+            if args.azione == "stato":
+                status = proton_status(paths)
+                print(f"Supporto giochi avanzato: "
+                      f"{GE_PROTON_VERSION} "
+                      + ("pronto" if status["installed"] else
+                         "da scaricare (circa 600 MB, una sola volta)"))
+                print("Collegato a Steam: "
+                      + ("sì" if status["steam_linked"] else "no"))
+                if status["blocked_found"]:
+                    print("Versione ritirata trovata e ignorata: "
+                          + ", ".join(status["blocked_found"]))
+                return 0
+            if args.azione == "scarica":
+                ensure_ge_proton(paths, progress=print)
+                print("Fatto: i nuovi giochi useranno il supporto "
+                      "giochi avanzato.")
+                return 0
+            if not args.yes and sys.stdin.isatty():
+                answer = input("Rimuovere il supporto giochi avanzato? "
+                               "I giochi installati restano, ma non "
+                               "partiranno finché non lo riscarichi. "
+                               "[s/N] ")
+                if answer.strip().lower() not in ("s", "si", "sì", "y"):
+                    print("Nessuna modifica.")
+                    return 1
+            print("Supporto giochi rimosso." if remove_ge_proton(paths)
+                  else "Il supporto giochi non era scaricato.")
             return 0
         if args.command == "list":
             apps = list_apps(paths)

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>TushiOS</vendor>
+
+  <!-- Azione per pkexec /usr/lib/tushios-emergency/tushios-emergency-helper.
+       La GUI (tushios-emergency) gira sempre come utente normale; solo
+       l'helper diventa root, per rilevare le installazioni sui dischi
+       e ripararle dalla live USB (rollback snapshot, GRUB, reset KDE).
+       auth_admin_keep: password di amministratore richiesta, ricordata
+       per pochi minuti, così ricerca + riparazione chiedono una
+       password sola. Mai "yes": riparare un disco è sempre una scelta
+       consapevole (in live serve l'allowlist polkit dedicata, vedi
+       docs/EMERGENCY-MODE.md). Niente allow_gui: l'helper non è
+       un'app grafica. -->
+  <action id="org.tushios.emergency">
+    <description>Riparare un'installazione TushiOS dalla live USB</description>
+    <description xml:lang="it">Riparare un'installazione TushiOS dalla live USB</description>
+    <message>Per cercare e riparare le installazioni sui dischi serve la password di amministratore</message>
+    <message xml:lang="it">Per cercare e riparare le installazioni sui dischi serve la password di amministratore</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/tushios-emergency/tushios-emergency-helper</annotate>
+  </action>
+</policyconfig>

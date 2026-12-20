@@ -11,11 +11,19 @@
 # via scripts/repo.sh (copia temporanea) per non sporcare il working tree.
 pkgname=tushios-branding
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc='Identità visiva TushiOS (0.1-alpha): os-release, logo, wallpaper, temi SDDM e Plymouth'
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
 license=('GPL-3.0-or-later')
+# ISO11: umu-launcher -> zenity dipende da lsb-release (Arch), che
+# installa /etc/lsb-release "Arch" e confliggeva col file airootfs
+# TushiOS (pacstrap falliva). Branding fornisce/sostituisce quel
+# pacchetto: /etc/lsb-release TushiOS + /usr/bin/lsb_release minimale
+# che legge da li'. customize_airootfs.sh non e' un'alternativa su
+# questo host di build (chroot mount vietato, vedi BUILD-ENV.md).
+provides=('lsb-release')
+conflicts=('lsb-release')
 optdepends=(
   'sddm: tema di login TushiOS (/usr/share/sddm/themes/tushios)'
   'plasma-desktop: wallpaper TushiOS nel selettore di Plasma'
@@ -24,6 +32,7 @@ optdepends=(
 source=(
   "os-release::file://$startdir/assets/os-release"
   "lsb-release::file://$startdir/assets/lsb-release"
+  "lsb_release::file://$startdir/assets/lsb_release"
   "tushios.svg::file://$startdir/assets/tushios.svg"
   "tushios.png::file://$startdir/assets/tushios.png"
   "wallpaper.svg::file://$startdir/assets/wallpaper.svg"
@@ -52,6 +61,7 @@ source=(
 )
 sha256sums=('e60e23e8608dc933efe7febbf148877282f0b25451237d5428ff3afef5007801'
             '8a60b23a122d1874475358ff03431a45b81580c44901e2cb999010a8d2e77338'
+            '60ef28de4bf11f6becd6e9b5fe938716913373bc974d98c67c536d565909e266'
             '8bd9cc324d4a7eaa09919746495c4ddb1f4df8f2f84a2393ed30359989e50442'
             'dd124c9ab9d68ad630fd741cb0a7846336d581e14a576e59f74233ae07d7f7c7'
             'ea5a78d1be804abcea9dbef32debe5a852f25cea1ddec2b44e11c7801dccc190'
@@ -81,12 +91,17 @@ sha256sums=('e60e23e8608dc933efe7febbf148877282f0b25451237d5428ff3afef5007801'
 package() {
   # Identità del sistema: copie canoniche in /usr/share/tushios/.
   # NON installiamo /usr/lib/os-release (di 'filesystem') né
-  # /etc/lsb-release (di 'lsb-release'): pacman rifiuterebbe il pacchetto
-  # per conflitto di file. Il piazzamento finale lo fanno l'overlay
-  # airootfs (live: /etc/os-release + /etc/lsb-release) e il postinstall
-  # Calamares (sistema installato), copiando da qui. Vedi README.md.
+  # /usr/lib/os-release (di 'filesystem'): conflitto di file. Per
+  # /etc/lsb-release invece forniamo noi il pacchetto lsb-release
+  # (provides/conflicts sopra, ISO11). os-release finale: overlay
+  # airootfs (live) e postinstall Calamares (installato).
   install -Dm644 "$srcdir/os-release"  "$pkgdir/usr/share/tushios/os-release"
   install -Dm644 "$srcdir/lsb-release" "$pkgdir/usr/share/tushios/lsb-release"
+  # Fornitore lsb-release (vedi provides/conflicts sopra): il file
+  # vero in /etc e il comando lsb_release, cosi' zenity e chiunque
+  # legga l'identita' LSB vede TushiOS in live e sull'installato.
+  install -Dm644 "$srcdir/lsb-release" "$pkgdir/etc/lsb-release"
+  install -Dm755 "$srcdir/lsb_release" "$pkgdir/usr/bin/lsb_release"
 
   # Logo (SVG canonico + PNG 512 per pixmaps/Plymouth/Calamares).
   install -Dm644 "$srcdir/tushios.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/tushios.svg"

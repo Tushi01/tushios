@@ -1,0 +1,666 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Helper privilegiato di «TushiOS Emergenza» (live USB).
+
+È l'UNICO pezzo che gira come root, e solo tramite pkexec (policy
+org.tushios.emergency, auth_admin_keep): la finestra grafica gira
+sempre come utente normale. Serve dalla live USB quando il sistema
+installato non si avvia più: rileva le installazioni TushiOS sui
+dischi e offre tre riparazioni, ognuna con conferma esplicita:
+
+  scan                          -> JSON: installazioni + dischi cifrati
+  snapshots <device>            -> JSON: copie di sicurezza (snapper)
+  rollback <device> <n> --confirm RIPRISTINA
+                                -> chroot + tushios-update --rollback
+                                   (meccanismo esistente, non duplicato)
+  grub-repair <device> --confirm RIPARA
+                                -> chroot: grub-install + grub-mkconfig
+  kde-reset <device> <utente> --confirm REIMPOSTA
+                                -> sposta le config KDE in un backup
+                                   nella home e ricopia quelle di
+                                   /etc/skel dell'installazione
+  unlock <device>               -> sblocca un volume LUKS; la
+                                   passphrase arriva da stdin, mai argv
+  ... --dry-run                 -> stampa il piano JSON, non modifica
+                                   nulla (mount solo in lettura per
+                                   leggere fstab/os-release)
+
+Sicurezza:
+- niente shell, mai: solo argv separati costruiti da emergency_core;
+- <device> deve avere forma pulita E comparire nell'elenco lsblk
+  corrente come candidato root (o volume LUKS per unlock): un device
+  inventato o con metacaratteri viene rifiutato prima di tutto;
+- il disco della live (root corrente) è escluso dal rilevamento;
+- se il device risulta già montato altrove, le operazioni che
+  scrivono si rifiutano (niente doppie scritture);
+- mount temporanei sotto /run/tushios-emergency/target-<pid>,
+  smontati in ordine inverso in ogni caso (finally);
+- gli override di test (TUSHIOS_EMERGENCY_TEST=1 + binari mock) sono
+  ignorati quando PKEXEC_UID è presente, cioè nel percorso vero.
+
+Codici di uscita: 0 ok · 2 uso/conferma errati · 4 funzione non
+disponibile su questa installazione · 6 non root · 1 altro errore.
+Gli errori escono come JSON {"error", "message"} su stdout per scan/
+snapshots/dry-run, come testo italiano su stderr per le operazioni.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+
+# emergency_core sta accanto all'helper da installato
+# (/usr/lib/tushios-emergency/) e nella radice del pacchetto nel repo.
+for _candidate in (os.path.dirname(os.path.abspath(__file__)),
+                   os.path.join(os.path.dirname(
+                       os.path.abspath(__file__)), ".."),
+                   "/usr/lib/tushios-emergency"):
+    if os.path.isfile(os.path.join(_candidate, "emergency_core.py")):
+        sys.path.insert(0, os.path.normpath(_candidate))
+        break
+
+import emergency_core as core  # noqa: E402
+
+VERSION = core.VERSION
+LSBLK_COLUMNS = ("NAME,PATH,TYPE,FSTYPE,LABEL,UUID,SIZE,MOUNTPOINTS,"
+                 "PKNAME")
+
+
+def _test_overrides() -> dict:
+    """Override per i test automatici (mock di lsblk/mount/chroot...).
+
+    Onorati SOLO fuori da pkexec, come in tushios-recovery: se
+    PKEXEC_UID è presente siamo nel percorso vero e l'ambiente non
+    deve poter dirottare i binari che girano come root.
+    """
+    if ("PKEXEC_UID" in os.environ
+            or os.environ.get("TUSHIOS_EMERGENCY_TEST") != "1"):
+        return {}
+    env = os.environ
+    return {
+        "lsblk": env.get("TUSHIOS_EMERGENCY_LSBLK", "lsblk"),
+        "mount": env.get("TUSHIOS_EMERGENCY_MOUNT", "mount"),
+        "umount": env.get("TUSHIOS_EMERGENCY_UMOUNT", "umount"),
+        "arch_chroot": env.get("TUSHIOS_EMERGENCY_ARCH_CHROOT",
+                               "arch-chroot"),
+        "cryptsetup": env.get("TUSHIOS_EMERGENCY_CRYPTSETUP",
+                              "cryptsetup"),
+        "root_device": env.get("TUSHIOS_EMERGENCY_ROOT_DEVICE", ""),
+        "efi_dir": env.get("TUSHIOS_EMERGENCY_EFI_DIR",
+                           "/sys/firmware/efi"),
+        "mount_base": env.get("TUSHIOS_EMERGENCY_MOUNT_BASE",
+                              core.MOUNT_BASE),
+        "allow_nonroot": True,
+    }
+
+
+class Helper:
+    def __init__(self, ov: dict):
+        self.ov = ov
+        self.lsblk = ov.get("lsblk", "lsblk")
+        self.mount_bin = ov.get("mount", "mount")
+        self.umount_bin = ov.get("umount", "umount")
+        self.arch_chroot = ov.get("arch_chroot", "arch-chroot")
+        self.cryptsetup = ov.get("cryptsetup", "cryptsetup")
+        self.efi_dir = ov.get("efi_dir", "/sys/firmware/efi")
+        self.mount_base = ov.get("mount_base", core.MOUNT_BASE)
+
+    # ---------------------------------------------------------- esecuzione
+    def run(self, argv: list[str], *, capture: bool = False,
+            input_text: str | None = None,
+            timeout: int = 900) -> subprocess.CompletedProcess:
+        # argv[0] logico -> binario (mock nei test). Mai shell.
+        binary = {"mount": self.mount_bin, "umount": self.umount_bin,
+                  "arch-chroot": self.arch_chroot,
+                  "cryptsetup": self.cryptsetup,
+                  "lsblk": self.lsblk}.get(argv[0], argv[0])
+        return subprocess.run([binary, *argv[1:]],
+                              capture_output=capture, text=True,
+                              input=input_text, timeout=timeout)
+
+    def devices(self) -> list[dict]:
+        try:
+            proc = self.run(["lsblk", "-J", "-o", LSBLK_COLUMNS],
+                            capture=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise core.EmergencyError(
+                "lsblk-failed",
+                core.human_error("lsblk-failed", str(exc)))
+        if proc.returncode != 0:
+            raise core.EmergencyError(
+                "lsblk-failed",
+                "Non riesco a leggere l'elenco dei dischi. Dettaglio "
+                f"tecnico: {(proc.stderr or '').strip()}")
+        return core.parse_lsblk_json(proc.stdout)
+
+    def live_root_device(self) -> str:
+        if self.ov.get("root_device"):
+            return self.ov["root_device"]
+        try:
+            proc = subprocess.run(
+                ["findmnt", "-no", "SOURCE", "/"],
+                capture_output=True, text=True, timeout=30)
+            source = proc.stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        return source.split("[")[0]  # /dev/vda2[/@] -> /dev/vda2
+
+    # ------------------------------------------------------------ mount
+    def _temp_mountpoint(self) -> str:
+        os.makedirs(self.mount_base, exist_ok=True)
+        path = os.path.join(self.mount_base, f"target-{os.getpid()}")
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def _mount_one(self, device: str, target: str, fstype: str,
+                   options: list[str]) -> None:
+        os.makedirs(target, exist_ok=True)
+        argv = ["mount", "-t", fstype, "-o", ",".join(options),
+                device, target]
+        proc = self.run(argv, capture=True, timeout=120)
+        if proc.returncode != 0:
+            raise core.EmergencyError(
+                "mount-failed",
+                f"Non riesco ad aprire il disco {device} in sicurezza. "
+                "Potrebbe essere danneggiato o in uso da un altro "
+                f"programma. Dettaglio tecnico: "
+                f"{(proc.stderr or proc.stdout).strip()}")
+
+    def _umount_all(self, targets: list[str]) -> list[str]:
+        """Smonta in ordine inverso; ritorna i target rimasti montati."""
+        stuck = []
+        for target in reversed(targets):
+            proc = self.run(["umount", target], capture=True,
+                            timeout=120)
+            if proc.returncode != 0:
+                stuck.append(target)
+        return stuck
+
+    def mount_install(self, install: dict, devices: list[dict],
+                      writable: bool) -> tuple[str, list[str]]:
+        """Monta l'installazione secondo il piano; (radice, target)."""
+        root = self._temp_mountpoint()
+        steps = core.plan_mounts(install, devices, writable)
+        mounted: list[str] = []
+        try:
+            for step in steps:
+                target = (os.path.join(root, step["target"])
+                          if step["target"] else root)
+                self._mount_one(step["device"], target,
+                                step["fstype"], step["options"])
+                mounted.append(target)
+        except BaseException:
+            self._umount_all(mounted)
+            raise
+        return root, mounted
+
+    def release(self, root: str, mounted: list[str]) -> None:
+        stuck = self._umount_all(mounted)
+        if stuck:
+            print("Attenzione: non sono riuscito a chiudere "
+                  + ", ".join(stuck)
+                  + ". Non scollegare il disco: riavvia il computer "
+                    "per chiuderlo in sicurezza.", file=sys.stderr)
+        try:
+            os.rmdir(root)
+        except OSError:
+            pass
+
+    # --------------------------------------------------------- rilevamento
+    def _read_text(self, path: str) -> str:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                return fh.read(256 * 1024)
+        except OSError:
+            return ""
+
+    def _inspect_mounted(self, root: str, device_info: dict) -> dict | None:
+        """Legge os-release/fstab/passwd da una root già montata."""
+        for prefix in ("", "@"):
+            base = os.path.join(root, prefix) if prefix else root
+            osr = core.parse_os_release(
+                self._read_text(os.path.join(base, "etc/os-release")))
+            if osr and core.is_tushios(osr):
+                fstab = core.parse_fstab(
+                    self._read_text(os.path.join(base, "etc/fstab")))
+                users = core.parse_passwd_users(
+                    self._read_text(os.path.join(base, "etc/passwd")))
+                hostname = self._read_text(
+                    os.path.join(base, "etc/hostname")).strip()
+                return {
+                    "device": device_info["path"],
+                    "fstype": device_info["fstype"],
+                    "label": device_info["label"],
+                    "uuid": device_info["uuid"],
+                    "size": device_info["size"],
+                    "pretty_name": osr.get("PRETTY_NAME", "TushiOS"),
+                    "version_id": osr.get("VERSION_ID", ""),
+                    "hostname": hostname,
+                    "users": users,
+                    "fstab": fstab,
+                    "has_snapshots": device_info["fstype"] == "btrfs",
+                }
+        return None
+
+    def inspect_candidate(self, device_info: dict) -> dict | None:
+        """Monta in sola lettura e verifica che sia TushiOS."""
+        root = self._temp_mountpoint()
+        fstype = device_info["fstype"]
+        attempts = []
+        if fstype == "btrfs":
+            attempts = [["ro", "nosuid", "nodev", "noexec",
+                         "subvol=@"],
+                        ["ro", "nosuid", "nodev", "noexec"]]
+        else:
+            attempts = [["ro", "nosuid", "nodev", "noexec"]]
+        last_error: Exception | None = None
+        for options in attempts:
+            try:
+                self._mount_one(device_info["path"], root, fstype,
+                                options)
+            except core.EmergencyError as exc:
+                last_error = exc
+                continue
+            try:
+                return self._inspect_mounted(root, device_info)
+            finally:
+                self.release(root, [root])
+        if last_error is not None:
+            raise last_error
+        return None
+
+    def scan(self) -> dict:
+        devices = self.devices()
+        exclude = {self.live_root_device()} - {""}
+        installs, errors = [], []
+        for candidate in core.candidate_roots(devices, exclude):
+            if candidate["mountpoints"]:
+                # Già montata (es. dall'installer o a mano): leggi
+                # senza rimontare, ma solo se è davvero TushiOS.
+                found = None
+                for mp in candidate["mountpoints"]:
+                    found = self._inspect_mounted(mp, candidate)
+                    if found:
+                        break
+                if found:
+                    found["already_mounted"] = candidate["mountpoints"]
+                    installs.append(found)
+                continue
+            try:
+                found = self.inspect_candidate(candidate)
+            except core.EmergencyError as exc:
+                errors.append({"device": candidate["path"],
+                               "message": exc.message})
+                continue
+            if found:
+                found["already_mounted"] = []
+                installs.append(found)
+        locked = [{"device": d["path"], "uuid": d["uuid"],
+                   "size": d["size"], "label": d["label"]}
+                  for d in core.locked_volumes(devices)
+                  if d["path"] not in exclude]
+        return {"installs": installs, "locked": locked,
+                "errors": errors}
+
+    def require_install(self, device: str,
+                        writable: bool) -> tuple[dict, list[dict]]:
+        """Valida device + installazione prima di qualunque scrittura."""
+        if not core.valid_device_path(device):
+            raise core.EmergencyError(
+                "bad-device",
+                "Disco non valido: operazione annullata per "
+                "sicurezza.", rc=2)
+        devices = self.devices()
+        exclude = {self.live_root_device()} - {""}
+        candidates = {d["path"]: d
+                      for d in core.candidate_roots(devices, exclude)}
+        info = candidates.get(device)
+        if info is None:
+            raise core.EmergencyError(
+                "not-tushios", core.human_error("not-tushios"), rc=4)
+        if info["mountpoints"]:
+            raise core.EmergencyError(
+                "already-mounted",
+                core.human_error("already-mounted"), rc=4)
+        install = self.inspect_candidate(info)
+        if install is None:
+            raise core.EmergencyError(
+                "not-tushios", core.human_error("not-tushios"), rc=4)
+        return install, devices
+
+    # ------------------------------------------------------------ snapshot
+    def snapshots(self, device: str) -> dict:
+        install, devices = self.require_install(device, writable=False)
+        if install["fstype"] != "btrfs":
+            raise core.EmergencyError(
+                "no-snapshots", core.human_error("no-snapshots"), rc=4)
+        root, mounted = self.mount_install(install, devices,
+                                           writable=False)
+        try:
+            snap_dir = os.path.join(root, ".snapshots")
+            result = []
+            try:
+                names = sorted(os.listdir(snap_dir),
+                               key=lambda n: int(n) if n.isdigit() else -1)
+            except OSError:
+                names = []
+            for name in names:
+                if not name.isdigit() or int(name) == 0:
+                    continue
+                info = core.parse_snapper_info(self._read_text(
+                    os.path.join(snap_dir, name, "info.xml")))
+                if info and os.path.isdir(
+                        os.path.join(snap_dir, name, "snapshot")):
+                    result.append(info)
+            return {"install": _public_install(install),
+                    "snapshots": result}
+        finally:
+            self.release(root, mounted)
+
+    # ------------------------------------------------------------- azioni
+    def rollback(self, device: str, number_text: str, confirm: str,
+                 dry_run: bool) -> int:
+        if not dry_run:
+            core.require_confirm("rollback", confirm)
+        num = core.valid_snapshot_number(number_text)
+        if num is None:
+            raise core.EmergencyError(
+                "bad-snapshot",
+                "Numero di copia di sicurezza non valido.", rc=2)
+        install, devices = self.require_install(device, writable=True)
+        if install["fstype"] != "btrfs":
+            raise core.EmergencyError(
+                "no-snapshots", core.human_error("no-snapshots"), rc=4)
+        mountpoint = os.path.join(self.mount_base,
+                                  f"target-{os.getpid()}")
+        command = core.build_rollback_command(mountpoint, num)
+        if dry_run:
+            print(json.dumps({
+                "dry_run": True, "action": "rollback",
+                "install": _public_install(install),
+                "mounts": core.plan_mounts(install, devices, True),
+                "commands": [command],
+                "note": "Nessuna modifica: piano soltanto."}))
+            return 0
+        root, mounted = self.mount_install(install, devices,
+                                           writable=True)
+        try:
+            snap_path = os.path.join(root, ".snapshots", str(num),
+                                     "snapshot")
+            if not os.path.isdir(snap_path):
+                raise core.EmergencyError(
+                    "no-snapshots",
+                    f"La copia di sicurezza numero {num} non esiste "
+                    "su questa installazione.", rc=4)
+            if not os.path.isfile(os.path.join(
+                    root, "usr/bin/tushios-update")):
+                raise core.EmergencyError(
+                    "no-updater", core.human_error("no-updater"), rc=4)
+            print(f"Ripristino la copia numero {num} su {device}. "
+                  "Non spegnere il computer…", flush=True)
+            proc = self.run(command)
+            if proc.returncode != 0:
+                print("Il ripristino non è riuscito: il sistema "
+                      "installato non è stato sostituito. Dettagli "
+                      "qui sopra.", file=sys.stderr)
+                return proc.returncode or 1
+            print("Ripristino preparato. Togli la chiavetta USB e "
+                  "riavvia: partirà la copia ripristinata.")
+            return 0
+        finally:
+            self.release(root, mounted)
+
+    def grub_repair(self, device: str, confirm: str,
+                    dry_run: bool) -> int:
+        if not dry_run:
+            core.require_confirm("grub-repair", confirm)
+        install, devices = self.require_install(device, writable=True)
+        uefi = os.path.isdir(self.efi_dir)
+        steps = core.plan_mounts(install, devices, True)
+        roles = {s["role"] for s in steps}
+        if uefi and "esp" not in roles and "boot" not in roles:
+            raise core.EmergencyError(
+                "no-esp", core.human_error("no-esp"), rc=4)
+        bios_disk = ""
+        if not uefi:
+            bios_disk = core.parent_disk(device, devices)
+            if not bios_disk:
+                raise core.EmergencyError(
+                    "bad-disk",
+                    "Non riesco a capire su quale disco reinstallare "
+                    "l'avvio BIOS: riparazione annullata per "
+                    "sicurezza.", rc=4)
+        esp_dir = "/boot/efi" if "esp" in roles else "/boot"
+        mountpoint = os.path.join(self.mount_base,
+                                  f"target-{os.getpid()}")
+        commands = core.build_grub_repair_commands(
+            mountpoint, uefi=uefi, bios_disk=bios_disk,
+            esp_dir=esp_dir)
+        if dry_run:
+            print(json.dumps({
+                "dry_run": True, "action": "grub-repair",
+                "install": _public_install(install), "uefi": uefi,
+                "mounts": steps, "commands": commands,
+                "note": "Nessuna modifica: piano soltanto."}))
+            return 0
+        root, mounted = self.mount_install(install, devices,
+                                           writable=True)
+        try:
+            if uefi:
+                esp_path = os.path.join(root, esp_dir.lstrip("/"))
+                if not os.path.isdir(esp_path):
+                    raise core.EmergencyError(
+                        "no-esp", core.human_error("no-esp"), rc=4)
+            print("Reinstallo l'avvio (GRUB) e rigenero il menu. "
+                  "Non spegnere il computer…", flush=True)
+            for command in commands:
+                proc = self.run(command)
+                if proc.returncode != 0:
+                    print("La riparazione dell'avvio non è riuscita "
+                          f"(passo: {' '.join(command[2:4])}). "
+                          "File e programmi non sono stati toccati.",
+                          file=sys.stderr)
+                    return proc.returncode or 1
+            print("Avvio riparato. Togli la chiavetta USB e riavvia: "
+                  "dovrebbe comparire il menu di TushiOS.")
+            return 0
+        finally:
+            self.release(root, mounted)
+
+    def kde_reset(self, device: str, username: str, confirm: str,
+                  dry_run: bool) -> int:
+        if not dry_run:
+            core.require_confirm("kde-reset", confirm)
+        if not core.valid_username(username):
+            raise core.EmergencyError(
+                "bad-user", "Nome utente non valido.", rc=2)
+        install, devices = self.require_install(device, writable=True)
+        user = next((u for u in install["users"]
+                     if u["name"] == username), None)
+        if user is None:
+            raise core.EmergencyError(
+                "bad-user",
+                f"Sull'installazione scelta non c'è un utente "
+                f"«{username}».", rc=4)
+        steps = core.plan_mounts(install, devices, True)
+        if dry_run:
+            print(json.dumps({
+                "dry_run": True, "action": "kde-reset",
+                "install": _public_install(install),
+                "user": username, "mounts": steps,
+                "config_files": list(core.KDE_CONFIG_FILES),
+                "note": "Le config presenti vengono spostate in "
+                        "~/.config/tushios-emergency-backup-<data>/ "
+                        "e quelle di /etc/skel ricopiate. Nessuna "
+                        "modifica in dry-run."}))
+            return 0
+        root, mounted = self.mount_install(install, devices,
+                                           writable=True)
+        try:
+            home = os.path.join(root, "home", username)
+            config_dir = os.path.join(home, ".config")
+            if not os.path.isdir(home):
+                raise core.EmergencyError(
+                    "bad-user",
+                    f"La cartella personale di «{username}» non si "
+                    "trova su questa installazione.", rc=4)
+            os.makedirs(config_dir, exist_ok=True)
+            existing = [name for name in core.KDE_CONFIG_FILES
+                        if os.path.lexists(os.path.join(config_dir,
+                                                        name))]
+            skel_dir = os.path.join(root, "etc/skel/.config")
+            skel = [name for name in core.KDE_CONFIG_FILES
+                    if os.path.isfile(os.path.join(skel_dir, name))]
+            plan = core.plan_kde_reset(existing, skel)
+            if not plan["move"]:
+                print("Non ho trovato impostazioni del desktop da "
+                      "reimpostare: è già come appena installato.")
+                return 0
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup_name = f"tushios-emergency-backup-{stamp}"
+            backup_dir = os.path.join(config_dir, backup_name)
+            suffix = 1
+            while os.path.lexists(backup_dir):
+                suffix += 1
+                backup_dir = os.path.join(
+                    config_dir, f"{backup_name}-{suffix}")
+            os.makedirs(backup_dir)
+            moved, skipped = [], []
+            for name in plan["move"]:
+                src = os.path.join(config_dir, name)
+                if os.path.islink(src) or not os.path.isfile(src):
+                    skipped.append(name)  # mai seguire symlink
+                    continue
+                shutil.move(src, os.path.join(backup_dir, name))
+                moved.append(name)
+            restored = []
+            for name in plan["restore_from_skel"]:
+                if name not in moved:
+                    continue
+                dst = os.path.join(config_dir, name)
+                shutil.copyfile(os.path.join(skel_dir, name), dst)
+                restored.append(name)
+            # Proprietà all'utente installato, non a root della live.
+            for path in [backup_dir, config_dir] + [
+                    os.path.join(backup_dir, n) for n in moved] + [
+                    os.path.join(config_dir, n) for n in restored]:
+                try:
+                    os.chown(path, user["uid"], user["gid"])
+                except OSError:
+                    pass
+            print(f"Desktop di «{username}» reimpostato. "
+                  f"Impostazioni precedenti conservate in "
+                  f"~/.config/{os.path.basename(backup_dir)}/ "
+                  f"({len(moved)} file spostati, {len(restored)} "
+                  "ripristinati come da installazione nuova"
+                  + (f", {len(skipped)} saltati per sicurezza"
+                     if skipped else "")
+                  + "). Riavvia senza chiavetta per vederlo.")
+            return 0
+        finally:
+            self.release(root, mounted)
+
+    def unlock(self, device: str) -> int:
+        if not core.valid_device_path(device):
+            raise core.EmergencyError(
+                "bad-device",
+                "Disco non valido: operazione annullata per "
+                "sicurezza.", rc=2)
+        devices = self.devices()
+        info = next((d for d in core.locked_volumes(devices)
+                     if d["path"] == device), None)
+        if info is None:
+            raise core.EmergencyError(
+                "not-luks",
+                "Quel disco non risulta cifrato (LUKS) o è già "
+                "sbloccato.", rc=4)
+        mapper = core.mapper_name_for_uuid(info["uuid"])
+        passphrase = sys.stdin.readline().rstrip("\n")
+        if not passphrase:
+            raise core.EmergencyError(
+                "unlock-failed",
+                "Passphrase vuota: sblocco annullato.", rc=2)
+        command = core.build_unlock_command(device, mapper)
+        proc = self.run(command, capture=True,
+                        input_text=passphrase + "\n", timeout=120)
+        passphrase = ""  # non conservarla oltre l'uso
+        if proc.returncode != 0:
+            raise core.EmergencyError(
+                "unlock-failed",
+                core.human_error("unlock-failed",
+                                 (proc.stderr or "").strip()))
+        print(json.dumps({"unlocked": f"/dev/mapper/{mapper}"}))
+        return 0
+
+
+def _public_install(install: dict) -> dict:
+    """Installazione senza fstab grezza (la GUI non ne ha bisogno)."""
+    return {k: v for k, v in install.items() if k != "fstab"}
+
+
+def _fail_json(exc: core.EmergencyError) -> int:
+    print(json.dumps({"error": exc.code, "message": exc.message}))
+    return exc.rc
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["--version"]:
+        print(f"tushios-emergency-helper {VERSION}")
+        return 0
+    ov = _test_overrides()
+    if os.geteuid() != 0 and not ov.get("allow_nonroot"):
+        return _fail_json(core.EmergencyError(
+            "not-root", core.human_error("not-root"), rc=6))
+    helper = Helper(ov)
+    dry_run = "--dry-run" in argv
+    argv = [a for a in argv if a != "--dry-run"]
+    confirm = ""
+    if "--confirm" in argv:
+        idx = argv.index("--confirm")
+        if idx + 1 >= len(argv):
+            print("Manca la parola di conferma dopo --confirm.",
+                  file=sys.stderr)
+            return 2
+        confirm = argv[idx + 1]
+        argv = argv[:idx] + argv[idx + 2:]
+    json_actions = ("scan", "snapshots", "unlock")
+    try:
+        if argv == ["scan"]:
+            result = helper.scan()
+            result["installs"] = [_public_install(i)
+                                  for i in result["installs"]]
+            print(json.dumps(result))
+            return 0
+        if len(argv) == 2 and argv[0] == "snapshots":
+            print(json.dumps(helper.snapshots(argv[1])))
+            return 0
+        if len(argv) == 3 and argv[0] == "rollback":
+            return helper.rollback(argv[1], argv[2], confirm, dry_run)
+        if len(argv) == 2 and argv[0] == "grub-repair":
+            return helper.grub_repair(argv[1], confirm, dry_run)
+        if len(argv) == 3 and argv[0] == "kde-reset":
+            return helper.kde_reset(argv[1], argv[2], confirm, dry_run)
+        if len(argv) == 2 and argv[0] == "unlock":
+            return helper.unlock(argv[1])
+    except core.EmergencyError as exc:
+        if dry_run or (argv and argv[0] in json_actions):
+            return _fail_json(exc)
+        print(exc.message, file=sys.stderr)
+        return exc.rc
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"Operazione interrotta: {exc}", file=sys.stderr)
+        return 1
+    print("Uso: tushios-emergency-helper scan | snapshots <device> | "
+          "rollback <device> <n> --confirm RIPRISTINA | "
+          "grub-repair <device> --confirm RIPARA | "
+          "kde-reset <device> <utente> --confirm REIMPOSTA | "
+          "unlock <device>  [--dry-run]", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

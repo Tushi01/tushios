@@ -3,8 +3,8 @@
 # sha256 reali. Costruzione: scripts/repo.sh dalla root, oppure qui
 # `makepkg -f --nodeps`.
 pkgname=tushios-welcome
-pkgver=0.2.0
-pkgrel=8
+pkgver=0.3.0
+pkgrel=2
 pkgdesc="Finestra di benvenuto di TushiOS: prime azioni senza terminale"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -19,9 +19,16 @@ optdepends=(
   'kup: modulo Backup KDE (scheda Proteggi i tuoi file)'
   'flatpak: controllo salute Flathub (avviso app non pronte)'
   'dolphin: copia manuale dei file se kup manca'
-  'pciutils: rilevamento scheda NVIDIA via lspci'
+  'pciutils: rilevamento GPU/Wi-Fi via lspci (Assistant)'
+  'usbutils: rilevamento periferiche USB via lsusb (Assistant)'
+  'cups: rilevamento stampanti via lpstat (Assistant)'
+  'print-manager: modulo Stampanti KDE (Assistant)'
+  'system-config-printer: fallback gestione stampanti (Assistant)'
+  'tushios-recovery: pulsante Ripristino e snapshot (Assistant)'
+  'btrfs-assistant: fallback ripristino snapshot (Assistant)'
   'tushios-branding: icona e tema TushiOS'
   'tushios-windows-apps: scheda Hai un programma Windows? (Programmi Windows)'
+  'tushios-gaming: scheda Giochi: Steam e altro (finestra Gaming opt-in)'
 )
 source=(
   'tushios-welcome.py'
@@ -29,10 +36,10 @@ source=(
   'tushios-welcome-autostart.desktop'
   'README.md'
 )
-sha256sums=('7deb849b5d751fbc9ec1d54fb14acab0a7805561dba036370932142f099561a9'
+sha256sums=('edbbd740b07673a40e75ec356e2b1d6498e7ff908762c3ecd5ac9d6b41ef7d3c'
             '65d46a7ba750912fac4f99161ba4316c4ba7cba1221eec3edeaf1322be2ab583'
             '56c9c8640c3b477096c331c1b09f1ee6757d15999098ed335925d87977f68d39'
-            'c829774b9a1375d805ed2484b2aea91231a8340a0a94d0609e3bc3540356d011')
+            '05edfd99bb9351b0d6bc3033e06e3bed003bdc60faf6bdff5506409116d2e8cf')
 
 package() {
   install -Dm755 "$srcdir/tushios-welcome.py" \

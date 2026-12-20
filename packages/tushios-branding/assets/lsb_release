@@ -1,0 +1,36 @@
+#!/bin/sh
+# lsb_release minimale TushiOS (tushios-branding fornisce lsb-release:
+# il pacchetto Arch omonimo installerebbe /etc/lsb-release "Arch" e
+# confliggeva con l'identita' TushiOS, vedi PKGBUILD). Legge i valori
+# da /etc/lsb-release, niente valori hardcoded qui.
+# Opzioni: -a -i -r -c -d -v, -s (solo valore), combinabili (es. -si).
+LSB_VERSION="" DISTRIB_ID="" DISTRIB_RELEASE="" DISTRIB_CODENAME="" DISTRIB_DESCRIPTION=""
+# shellcheck disable=SC1091
+[ -r /etc/lsb-release ] && . /etc/lsb-release
+short=0; fields=""
+for arg in "$@"; do
+    case "$arg" in
+        -s|--short) short=1 ;;
+        -a|--all) fields="vidrc" ;;
+        -v|--version) fields="${fields}v" ;;
+        -i|--id) fields="${fields}i" ;;
+        -r|--release) fields="${fields}r" ;;
+        -c|--codename) fields="${fields}c" ;;
+        -d|--description) fields="${fields}d" ;;
+        -*) # combinate tipo -si, -sr
+            rest=$(printf '%s' "$arg" | tr -d '-')
+            case "$rest" in *s*) short=1 ;; esac
+            for f in v i r c d a; do
+                case "$rest" in *"$f"*) [ "$f" = a ] && fields="vidrc" || fields="${fields}$f" ;; esac
+            done ;;
+    esac
+done
+[ -n "$fields" ] || fields="d"
+out() { # etichetta valore
+    if [ "$short" = 1 ]; then printf '%s\n' "$2"; else printf '%s:\t%s\n' "$1" "$2"; fi
+}
+case "$fields" in *v*) out "LSB Version" "${LSB_VERSION:-n/a}" ;; esac
+case "$fields" in *i*) out "Distributor ID" "${DISTRIB_ID:-n/a}" ;; esac
+case "$fields" in *d*) out "Description" "${DISTRIB_DESCRIPTION:-n/a}" ;; esac
+case "$fields" in *r*) out "Release" "${DISTRIB_RELEASE:-n/a}" ;; esac
+case "$fields" in *c*) out "Codename" "${DISTRIB_CODENAME:-n/a}" ;; esac

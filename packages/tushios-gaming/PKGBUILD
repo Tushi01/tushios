@@ -1,0 +1,60 @@
+# Maintainer: TushiOS contributors
+# Pacchetto locale del monorepo: sorgenti elencati in source=() con
+# sha256 reali; helper e policy stanno in ./files/ (MAI ./src/: è la
+# $srcdir di makepkg, che la svuota a ogni build).
+# Costruzione: scripts/repo.sh dalla root, oppure qui
+# `makepkg -f --nodeps`.
+pkgname=tushios-gaming
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="TushiOS Gaming: scheda grafica, Steam/Heroic/Lutris opt-in e modalità Gaming senza terminale"
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+depends=(
+  'python'
+  'python-pyqt6'    # GUI (come tushios-welcome)
+  'polkit'          # pkexec verso l'helper privilegiato
+  'pacman'          # verifica disponibilità/stime e installazioni
+  'pciutils'        # rilevamento scheda grafica via lspci
+)
+# Steam/Heroic/Lutris/GameMode NON sono dipendenze né optdepends da
+# preinstallare: sono l'opt-in che la finestra propone dopo verifica
+# nei repo e conferma dell'utente (docs/GAMING.md). Qui solo gli
+# strumenti che la finestra usa se presenti.
+optdepends=(
+  'flatpak: Heroic da Flathub e verifica disponibilità'
+  'tushios-windows-apps: supporto giochi GE-Proton (stato e gestione)'
+  'tushios-branding: icona e tema TushiOS'
+)
+source=(
+  'tushios-gaming.py'
+  'tushios-gaming.desktop'
+  "tushios-gaming-helper::file://$startdir/files/tushios-gaming-helper"
+  "org.tushios.gaming.policy::file://$startdir/files/org.tushios.gaming.policy"
+  'README.md'
+)
+sha256sums=('d7356c0c5fcb56fa5795e63c83ef70f6ace15a24756fee39f1367cc46ae268c7'
+            '26d3cd61c7a1ca705b8714f4ebe9f0d3db772ee0b83752e2edd4d246488df2bf'
+            '752fbda474698e963dc07d0c096a90cfeeac3bd4022c822eb5fbf8df9003609c'
+            'af68a9f8ca3472ba513db2228dc6aa4f8c548d71c11564f52abf82ca8c29eb85'
+            '758090b012faa4cfe5c3d79239a6b192d3b89ebaed162eb4f7d50154f9426260')
+
+package() {
+  # GUI/CLI: gira sempre come utente normale, mai root.
+  install -Dm755 "$srcdir/tushios-gaming.py" \
+    "$pkgdir/usr/bin/tushios-gaming"
+  install -Dm644 "$srcdir/tushios-gaming.desktop" \
+    "$pkgdir/usr/share/applications/tushios-gaming.desktop"
+
+  # Helper privilegiato: fuori dal PATH, lo invoca solo la GUI via
+  # pkexec (policy org.tushios.gaming, auth_admin_keep). Installa
+  # solo steam/lutris/gamemode dai repo ufficiali (allowlist).
+  install -Dm755 "$srcdir/tushios-gaming-helper" \
+    "$pkgdir/usr/lib/tushios-gaming/tushios-gaming-helper"
+  install -Dm644 "$srcdir/org.tushios.gaming.policy" \
+    "$pkgdir/usr/share/polkit-1/actions/org.tushios.gaming.policy"
+
+  install -Dm644 "$srcdir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

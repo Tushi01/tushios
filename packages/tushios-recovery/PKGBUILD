@@ -1,0 +1,60 @@
+# Maintainer: TushiOS contributors
+# Pacchetto locale del monorepo: sorgenti elencati in source=() con
+# sha256 reali; helper e policy stanno in ./files/ (MAI ./src/: è la
+# $srcdir di makepkg, che la svuota a ogni build).
+# Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
+pkgname=tushios-recovery
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Ripristina TushiOS: copia di sicurezza del sistema e ripristino del desktop KDE senza terminale"
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+depends=(
+  'python'
+  'python-pyqt6'    # GUI (come tushios-welcome)
+  'polkit'          # pkexec verso l'helper privilegiato
+  'tushios-updater' # il ripristino vero è tushios-update --rollback
+  'snapper'         # elenco delle copie di sicurezza
+)
+optdepends=(
+  'grub-btrfs: copie di sicurezza anche nel menu di avvio GRUB'
+  'tushios-branding: icona e tema TushiOS'
+)
+source=(
+  'tushios-recovery.py'
+  'tushios_kde_reset.py'
+  'tushios-recovery.desktop'
+  "tushios-recovery-helper::file://$startdir/files/tushios-recovery-helper"
+  "org.tushios.recovery.policy::file://$startdir/files/org.tushios.recovery.policy"
+  'README.md'
+)
+sha256sums=('9f3a0ea2fbeb365ae9b27b5ff3da96820a3835b125ca501d829c9a8fc1c72934'
+            '7df0d6b0d350a50889d4241ab3234578732412c30907aba918c3861a17bce587'
+            'a799c8f27743e946ac6d3af44abc3eb2fc073106cb587d6b19843546c6e713bc'
+            '5c49666f0ff565f8af21ccac3622a42305037dd2512184008b60440c1704642e'
+            '4f739f0b064c7bbc8acd8b00bda044ebdcd66a5eb33d7f4ac8d865eb71142a70'
+            'eabb783f1e42719ecd39dd23d46877da6e244b372736c96aacab075d26aeedcf')
+
+package() {
+  # GUI: gira sempre come utente normale, mai root.
+  install -Dm755 "$srcdir/tushios-recovery.py" \
+    "$pkgdir/usr/bin/tushios-recovery"
+  install -Dm644 "$srcdir/tushios-recovery.desktop" \
+    "$pkgdir/usr/share/applications/tushios-recovery.desktop"
+
+  # Logica reset desktop: libreria della GUI, gira da utente normale
+  # (mai root/pkexec: sono configurazioni dell'utente).
+  install -Dm644 "$srcdir/tushios_kde_reset.py" \
+    "$pkgdir/usr/lib/tushios-recovery/tushios_kde_reset.py"
+
+  # Helper privilegiato: fuori dal PATH, lo invoca solo la GUI via
+  # pkexec (policy org.tushios.recovery, auth_admin_keep).
+  install -Dm755 "$srcdir/tushios-recovery-helper" \
+    "$pkgdir/usr/lib/tushios-recovery/tushios-recovery-helper"
+  install -Dm644 "$srcdir/org.tushios.recovery.policy" \
+    "$pkgdir/usr/share/polkit-1/actions/org.tushios.recovery.policy"
+
+  install -Dm644 "$srcdir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

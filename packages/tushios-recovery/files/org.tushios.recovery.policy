@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>TushiOS</vendor>
+
+  <!-- Azione per pkexec /usr/lib/tushios-recovery/tushios-recovery-helper.
+       La GUI (tushios-recovery) gira sempre come utente normale; solo
+       l'helper diventa root, e sa fare due cose: elencare gli snapshot
+       e delegare il ripristino a tushios-update (rollback).
+       auth_admin_keep: password di amministratore richiesta, ricordata
+       per pochi minuti, così elenco + ripristino chiedono una password
+       sola. Mai "yes": tornare indietro è sempre una scelta consapevole.
+       Niente allow_gui: l'helper non è un'app grafica. -->
+  <action id="org.tushios.recovery">
+    <description>Ripristinare TushiOS da una copia di sicurezza</description>
+    <description xml:lang="it">Ripristinare TushiOS da una copia di sicurezza</description>
+    <message>Per vedere e ripristinare le copie di sicurezza serve la password di amministratore</message>
+    <message xml:lang="it">Per vedere e ripristinare le copie di sicurezza serve la password di amministratore</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/tushios-recovery/tushios-recovery-helper</annotate>
+  </action>
+</policyconfig>

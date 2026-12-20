@@ -516,3 +516,91 @@ Discover lo fa) risulta aggiornata dopo apply e non dichiara «già
 aggiornato» se è l'unica indietro; chiusura Konsole a metà download
 (clone) → notifica critica + snapshot `interrotto`; `tushios-update
 --version` = 0.1.3.
+
+## S2 Recovery GUI «Ripristina TushiOS» (2026-12-20, per ISO11/v1.1)
+
+Nuovo pacchetto `packages/tushios-recovery` (in `iso/packages.x86_64`,
+blocco repo locale): finestra grafica per tornare a una copia di
+sicurezza senza terminale — l'equivalente del «Ripristino
+configurazione di sistema» di Windows. Prima il rollback grafico era
+Btrfs Assistant (potente ma in inglese e tecnico) o il terminale
+(`tushios-update --rollback <n>`); ora la strada normale è menu Start →
+**«Ripristina TushiOS»**.
+
+### Architettura: riuso, niente logica duplicata
+
+| Pezzo | Dove | Ruolo |
+|---|---|---|
+| GUI `tushios-recovery` | `/usr/bin/`, PyQt6 | gira **sempre come utente normale** (da root si rifiuta, rc 6); elenco, conferma, avanzamento, esito |
+| Helper `tushios-recovery-helper` | `/usr/lib/tushios-recovery/` | unico pezzo root, solo via `pkexec`: `list` (JSON) e `restore <n>` |
+| Policy `org.tushios.recovery` | polkit | `auth_admin_keep` in sessione attiva, mai `yes`, niente `allow_gui` |
+| `.desktop` «Ripristina TushiOS» | `Categories=System;Settings;` | menu Start e ricerca Impostazioni KDE |
+
+- `restore <n>` **delega a `tushios-update --rollback <n> --yes`**: il
+  meccanismo esistente fa già snapshot di sicurezza pre-ripristino,
+  sostituzione di `@`, conservazione di `@.pre-rollback-<data>`,
+  `/home` intatta (vedi gate `subvol=@` sopra). La GUI non reimplementa
+  nulla di privilegiato; l'helper valida `<n>` (intero positivo) e non
+  invoca mai una shell. Gli override di test dell'helper sono ignorati
+  sotto pkexec (`PKEXEC_UID` presente).
+- `list` è privilegiato perché `/.snapshots` è leggibile solo da root;
+  con `auth_admin_keep` una sola password copre elenco + ripristino.
+  Elenco via `snapper --jsonout -c root list`, ripiego
+  `--machine-readable csv` (snapper vecchi).
+- Titoli umani dalle descrizioni reali: «Prima dell'aggiornamento del
+  20 dicembre» (updater), traduzione dei comandi snap-pac
+  (`pacman -Syu` → «Prima di un aggiornamento»), «Copia automatica
+  giornaliera» (timeline), descrizioni libere mostrate com'erano.
+  ★ e preselezione sulla copia «pre» più recente; la n. 0 (sistema
+  attuale) non è mostrata.
+- Conferma esplicita prima di tutto (pulsante predefinito «Annulla»):
+  programmi/impostazioni tornano indietro, file personali non toccati,
+  copia automatica del sistema attuale, riavvio alla fine. Errori in
+  italiano semplice (password annullata 126/127, copie non attive su
+  non-Btrfs, lock rc 3, non supportato rc 4); dettagli tecnici nel
+  riquadro in finestra, mai una shell esposta. A fine ripristino:
+  «Riavvia ora» (logind, da utente) o «Riavvia più tardi».
+- Integrazione welcome/updater: **non applicata** in questo delta per
+  non toccare pacchetti in lavorazione parallela; follow-up documentato
+  nel README del pacchetto (scheda welcome «Ripristina il sistema» →
+  `tushios-recovery`; rimando da `--rollback-info`).
+
+### Test (2026-12-20, host di sviluppo)
+
+- `packages/tushios-recovery/tests/test_recovery.py`: **26 test OK**
+  (unittest, niente PyQt6/root/snapper veri): titoli umani per tutte le
+  descrizioni reali (updater pre/post riuscito/fallito, pre-rollback,
+  snap-pac -Syu/-S/-R, timeline, libere), date italiane
+  oggi/ieri/giorno+mese/anno, esclusione n. 0, ★ solo sulla pre più
+  recente, parsing output helper, testo di conferma completo, errori
+  umani e mapping rc; helper vero con mock: list JSON e fallback CSV
+  (virgola nella descrizione), config assente rc 4, snapper rotto rc 1
+  con dettaglio, restore delega `--rollback 42 --yes`, numeri invalidi
+  (`0`, `-1`, `42;rm`, …) rc 2 senza mai eseguire, rc propagato,
+  override di test ignorati sotto `PKEXEC_UID`, uso errato; packaging
+  (desktop italiano `Terminal=false`, policy `auth_admin_keep` senza
+  `yes`, GUI mai root/`shell=True` assente).
+- GUI smoke con PyQt6 reale (venv in `/tmp`, `QT_QPA_PLATFORM=offscreen`,
+  modalità `--demo`): finestra aperta, 4 copie elencate con titoli/data,
+  consigliata preselezionata, click «Ripristina» apre la conferma con
+  il testo completo, ricarica elenco ok. Screenshot:
+  `docs/screenshots/recovery-main.png`,
+  `docs/screenshots/recovery-confirm.png` (dati demo, dichiarati in
+  finestra).
+- `bash -n PKGBUILD`, sha256 di `source=()` verificati, policy XML
+  ben formata (corretta una `--` illegale in commento XML beccata in
+  verifica). `makepkg` non disponibile sull'host: build pacchetto da
+  verificare con `scripts/repo.sh` alla prossima build ISO11.
+
+### Gate KVM/hardware (non ancora provato, onesto)
+
+Il ripristino vero end-to-end resta gate VM su sistema installato
+Btrfs (stessa VM del piano U1/R1 sopra): installare il pacchetto,
+aprire «Ripristina TushiOS» dal menu, password polkit una volta sola,
+elenco con le copie reali di snapper (verificare formato `--jsonout`
+della versione snapper in ISO), ripristino della copia pre-update,
+riavvio, marker/dummy tornato indietro, `/home` intatta, copia
+pre-ripristino presente nell'elenco al secondo giro; annullo password
+→ messaggio pulito; sistema ext4 → «copie automatiche non attive».
+Finché quel gate non passa, S2 è «implementata e testata con mock +
+smoke GUI», non «validata su sistema vero».

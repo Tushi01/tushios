@@ -4,8 +4,8 @@ Name=Aggiorna TushiOS
 Name[en]=Update TushiOS
 GenericName=Aggiornamento del sistema
 GenericName[en]=System update
-Comment=Controlla e installa gli aggiornamenti con snapshot di sicurezza
-Comment[en]=Check and install updates with a safety snapshot
+Comment=Controlla e installa gli aggiornamenti con verifica e copia di sicurezza
+Comment[en]=Check and install updates with verification and a safety snapshot
 # Niente pkexec qui fuori: tushios-update si eleva da solo con pkexec
 # (policy org.tushios.update) e inoltra --pause. Con pkexec come processo
 # esterno, se l'utente annulla o sbaglia la password la finestra si
@@ -17,7 +17,7 @@ Exec=/usr/bin/tushios-update --apply --pause
 Icon=system-software-update
 Terminal=true
 Categories=System;Settings;
-Keywords=aggiornamenti;update;pacman;flatpak;snapshot;
+Keywords=aggiornamenti;update;pacman;flatpak;snapshot;ripristina;
 StartupNotify=true
 Actions=Check;
 

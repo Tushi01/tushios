@@ -959,3 +959,14 @@ live (welcome after=panel+ritardo, drkonqi mascherato in live
 per storm load 11–18 osservato), validazione KVM/virgl o
 hardware reale per Calamares GUI. **Live ISO9 desktop: FAIL
 in TCG, installato PASS invariato.**
+
+## Run ISO11 (2026-12-20 sera)
+
+Build HEAD `8993780`, ISO SHA256 `0eb3722c…04b4`, 3.795.337.216 byte,
+1184 pkg, contenuto 45 PASS/0 FAIL
+(`test-evidence/build/rebuild-11/`). Suite: updater 18, recovery 43,
+emergency 22/1 skip, gaming 26, windows-apps 45/1 skip, welcome 49/49
+in airootfs ISO11. Boot live UEFI TCG 4 GiB (`boot-uefi-11/`):
+Plymouth 60 s PASS, desktop nero 180/300 s = limite noto llvmpipe
+ISO9/10, autotest BLOCCATO (desktop non raggiungibile in TCG).
+Gate KVM/hardware: I1-I5/S1/S2 e2e non dimostrati.

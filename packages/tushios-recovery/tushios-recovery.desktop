@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Ripristina TushiOS
+Name[en]=Restore TushiOS
+GenericName=Ripristino da copia di sicurezza
+GenericName[en]=Restore from a safety copy
+Comment=Torna a com'era il computer prima di un aggiornamento, senza terminale
+Comment[en]=Go back to how the computer was before an update, no terminal needed
+Exec=tushios-recovery
+Icon=edit-undo
+Terminal=false
+Categories=System;Settings;
+Keywords=ripristino;ripristina;recovery;snapshot;backup;rollback;copia di sicurezza;torna indietro;aggiornamento andato male;
+StartupNotify=true
+StartupWMClass=tushios-recovery

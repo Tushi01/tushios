@@ -176,6 +176,132 @@ class TestFlathub(unittest.TestCase):
                 "sconosciuto")
 
 
+LSPCI_NVIDIA_BROADCOM = (
+    "00:02.0 VGA compatible controller: Intel Corporation UHD Graphics\n"
+    "01:00.0 3D controller: NVIDIA Corporation GA107M [GeForce RTX 3050]\n"
+    "01:00.1 Audio device: NVIDIA Corporation GA107 HD Audio\n"
+    "02:00.0 Network controller: Broadcom Inc. BCM4360 802.11ac\n"
+    "03:00.0 Ethernet controller: Realtek RTL8111\n")
+LSPCI_AMD_INTEL_WIFI = (
+    "05:00.0 VGA compatible controller: Advanced Micro Devices, Inc. "
+    "[AMD/ATI] Renoir\n"
+    "06:00.0 Network controller: Intel Corporation Wi-Fi 6 AX200\n")
+LSUSB = (
+    "Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub\n"
+    "Bus 001 Device 002: ID 046d:c52b Logitech, Inc. Unifying Receiver\n"
+    "Bus 001 Device 003: ID 04f2:b6d9 Chicony Electronics Webcam\n")
+LPSTAT_OK = "printer HP_LaserJet is idle.  enabled since Mon 01 Jan\n"
+LPSTAT_VUOTO = "lpstat: No destinations added.\n"
+
+
+def _hw(lspci=LSPCI_NVIDIA_BROADCOM, lsusb=LSUSB, lpstat=(0, LPSTAT_OK, "")):
+    esiti = {"lspci": (0, lspci, ""), "lsusb": (0, lsusb, ""),
+             "lpstat": lpstat}
+
+    def run(argv, **kw):
+        assert kw.get("timeout", 99) <= 2
+        rc, out, err = esiti[argv[0].rsplit("/", 1)[-1]]
+        return mock.Mock(returncode=rc, stdout=out, stderr=err)
+
+    return welcome.detect_hardware(
+        which=lambda n: f"/usr/bin/{n}", run=run)
+
+
+class TestAssistantParse(unittest.TestCase):
+    def test_lspci_gpu_e_wifi_non_ethernet_ne_audio(self):
+        hw = _hw()
+        self.assertEqual([g["vendor"] for g in hw["gpu"]],
+                         ["intel", "nvidia"])
+        self.assertEqual([w["vendor"] for w in hw["wifi"]], ["broadcom"])
+        self.assertEqual(hw["gpu_stato"], "ok")
+        self.assertEqual(hw["stampanti"], ["HP_LaserJet"])
+        self.assertEqual(hw["usb"], ["Logitech, Inc. Unifying Receiver",
+                                     "Chicony Electronics Webcam"])
+
+    def test_lpstat_nessuna_stampante(self):
+        hw = _hw(lpstat=(1, "", LPSTAT_VUOTO))
+        self.assertEqual(hw["stampanti_stato"], "nessuna")
+        self.assertEqual(hw["stampanti"], [])
+
+    def test_strumenti_assenti_sconosciuto_non_assente(self):
+        hw = welcome.detect_hardware(which=lambda n: None)
+        for chiave in ("gpu_stato", "wifi_stato", "stampanti_stato",
+                       "usb_stato"):
+            self.assertEqual(hw[chiave], "sconosciuto", chiave)
+
+    def test_timeout_e_errore_sconosciuto(self):
+        import subprocess as sp
+        lento = mock.Mock(side_effect=sp.TimeoutExpired("lspci", 2))
+        hw = welcome.detect_hardware(
+            which=lambda n: f"/usr/bin/{n}", run=lento)
+        self.assertEqual(hw["gpu_stato"], "sconosciuto")
+        hw = _hw(lspci="", lpstat=(1, "", "lpstat: server error"))
+        # lspci ok ma vuoto = nessuna; lpstat in errore = sconosciuto.
+        self.assertEqual(hw["gpu_stato"], "nessuna")
+        self.assertEqual(hw["stampanti_stato"], "sconosciuto")
+
+    def test_run_readonly_mai_shell(self):
+        src = SRC.read_text(encoding="utf-8")
+        self.assertNotIn("shell=True", src)
+
+
+class TestAssistantSuggestions(unittest.TestCase):
+    def _by_id(self, hw, **kw):
+        kw.setdefault("live", False)
+        kw.setdefault("kup", True)
+        kw.setdefault("discover", True)
+        return {s["id"]: s for s in welcome.assistant_suggestions(hw, **kw)}
+
+    def test_nvidia_e_broadcom_solo_opt_in(self):
+        s = self._by_id(_hw())
+        self.assertEqual(s["gpu"]["stato"], "attenzione")
+        self.assertTrue(s["gpu"]["opt_in"])
+        self.assertEqual(s["gpu"]["azione"], "nvidia")
+        self.assertIn("snapshot", s["gpu"]["testo"])
+        self.assertTrue(s["wifi"]["opt_in"])
+        self.assertEqual(s["wifi"]["azione"], "broadcom")
+        self.assertIn("non fare nulla", s["wifi"]["testo"])
+        self.assertEqual(s["stampanti"]["stato"], "ok")
+        for voce in s.values():
+            if voce["azione"] in ("nvidia", "broadcom"):
+                self.assertTrue(voce["opt_in"])
+
+    def test_amd_intel_nessun_driver_da_installare(self):
+        s = self._by_id(_hw(lspci=LSPCI_AMD_INTEL_WIFI,
+                            lpstat=(1, "", LPSTAT_VUOTO)))
+        self.assertEqual(s["gpu"]["stato"], "ok")
+        self.assertIsNone(s["gpu"]["azione"])
+        self.assertEqual(s["wifi"]["stato"], "ok")
+        self.assertEqual(s["stampanti"]["azione"], "stampanti")
+
+    def test_live_niente_driver_backup_aggiornamenti(self):
+        s = self._by_id(_hw(), live=True)
+        self.assertIsNone(s["gpu"]["azione"])
+        self.assertIn("dopo l'installazione", s["gpu"]["testo"])
+        self.assertNotIn("aggiornamenti", s)
+        self.assertIsNone(s["backup"]["azione"])
+        # In live Broadcom non propone il driver proprietario.
+        self.assertFalse(s["wifi"]["opt_in"])
+
+    def test_sconosciuto_nessun_suggerimento_rischioso(self):
+        hw = welcome.detect_hardware(which=lambda n: None)
+        s = self._by_id(hw, kup=False, discover=False)
+        self.assertFalse(any(v["opt_in"] for v in s.values()))
+        self.assertEqual(s["backup"]["stato"], "attenzione")
+        self.assertIn("aggiornamenti", s)
+        self.assertIn("app", s)
+
+    def test_comandi_proprietari_solo_nei_dialog_opt_in(self):
+        # I comandi sudo esistono come costanti da copiare a mano:
+        # mai passati a launch/Popen (niente installazioni silenziose).
+        src = SRC.read_text(encoding="utf-8")
+        self.assertIn("BROADCOM_COMMAND", src)
+        for riga in src.splitlines():
+            if "launch(" in riga or "Popen" in riga or "avvia(" in riga:
+                self.assertNotIn("COMMAND", riga)
+                self.assertNotIn("pacman", riga)
+
+
 class TestStylesheet(unittest.TestCase):
     def test_scala_uno_identico(self):
         self.assertEqual(welcome.scaled_stylesheet(welcome.STYLESHEET, 1.0),
@@ -206,10 +332,12 @@ def run_welcome(live: bool, autostart: bool = False,
     if True:
         from PyQt6.QtCore import QTimer
         from PyQt6.QtWidgets import (
-            QLabel, QMessageBox, QPushButton, QWidget)
+            QDialog, QLabel, QMessageBox, QPushButton, QWidget)
 
         launched: list[list[str]] = []
         dialogs: list[str] = []
+        dialog_labels: list[str] = []
+        dialog_buttons: list[str] = []
 
         def fake_launch(argv):
             launched.append(argv)
@@ -255,7 +383,12 @@ def run_welcome(live: bool, autostart: bool = False,
                  "lspci": "/usr/bin/lspci", "xdg-open": "/usr/bin/xdg-open",
                  "flatpak": "/usr/bin/flatpak",
                  "kup-daemon": "/usr/bin/kup-daemon",
-                 "dolphin": "/usr/bin/dolphin"}
+                 "dolphin": "/usr/bin/dolphin",
+                 "tushios-windows": "/usr/bin/tushios-windows",
+                 "lsusb": "/usr/bin/lsusb", "lpstat": "/usr/bin/lpstat",
+                 "system-config-printer": "/usr/bin/system-config-printer",
+                 "btrfs-assistant": "/usr/bin/btrfs-assistant",
+                 "tushios-recovery": "/usr/bin/tushios-recovery"}
         with tempfile.TemporaryDirectory() as d:
             done = Path(d) / "tushios" / "welcome-done"
             with mock.patch.object(welcome, "is_live", return_value=live), \
@@ -278,10 +411,25 @@ def run_welcome(live: bool, autostart: bool = False,
                  mock.patch.object(
                      QMessageBox, "exec",
                      lambda self: dialogs.append(self.windowTitle()) or 0), \
+                 mock.patch.object(
+                     welcome, "detect_hardware",
+                     return_value=_hw()), \
+                 mock.patch.object(
+                     QDialog, "exec",
+                     lambda self: (
+                         dialogs.append(self.windowTitle()),
+                         dialog_labels.extend(
+                             lbl.text() for lbl in
+                             self.findChildren(QLabel)),
+                         dialog_buttons.extend(
+                             b.text() for b in
+                             self.findChildren(QPushButton))) and 0), \
                  mock.patch.object(QWidget, "show", show):
                 rc = welcome.run_gui(autostart=autostart)
             state["done_exists"] = done.exists()
-        state.update(rc=rc, launched=launched, dialogs=dialogs)
+        state.update(rc=rc, launched=launched, dialogs=dialogs,
+                     dialog_labels=dialog_labels,
+                     dialog_buttons=dialog_buttons)
         state.pop("win", None)
         return state
 
@@ -321,6 +469,8 @@ SCENARIOS = {
     "flathub-ok": dict(live=False, flathub="pronto", wait_ms=900),
     "flathub-live": dict(live=True, flathub="non-pronto", wait_ms=900),
     "small-800x600": dict(live=False, size=(800, 600)),
+    "assistant": dict(live=False, clicks=["Configura il tuo PC"]),
+    "assistant-live": dict(live=True, clicks=["Configura il tuo PC"]),
 }
 
 
@@ -338,20 +488,25 @@ class TestGui(unittest.TestCase):
         s = self.run_welcome("live")
         self.assertEqual(s["rc"], 0)
         self.assertIn("Installa TushiOS", s["cards"])
+        self.assertIn("Configura il tuo PC", s["cards"])
         self.assertIn("Wi-Fi e rete", s["cards"])
         self.assertIn("Hai un programma Windows?", s["cards"])
         # In live niente driver NVIDIA: sparirebbe al riavvio.
         self.assertNotIn("Driver NVIDIA opzionali", s["cards"])
         # In live niente backup: i file spariscono al riavvio.
         self.assertNotIn("Proteggi i tuoi file", s["cards"])
+        # In live niente scheda Gaming: installazioni effimere.
+        self.assertNotIn("Giochi: Steam e altro", s["cards"])
         self.assertFalse(s["done_exists"])
 
     def test_schede_installato_e_autostart_una_volta(self):
         s = self.run_welcome("installed-autostart")
         self.assertNotIn("Installa TushiOS", s["cards"])
-        for name in ("Aggiorna il sistema", "Installa app", "Wi-Fi e rete",
+        for name in ("Configura il tuo PC",
+                     "Aggiorna il sistema", "Installa app", "Wi-Fi e rete",
                      "Impostazioni", "Proteggi i tuoi file",
-                     "Driver NVIDIA opzionali", "Hai un programma Windows?",
+                     "Driver NVIDIA opzionali", "Giochi: Steam e altro",
+                     "Hai un programma Windows?",
                      "Aiuto e primi passi"):
             self.assertIn(name, s["cards"])
         # Primo avvio installato: segnata come mostrata.
@@ -399,7 +554,7 @@ class TestGui(unittest.TestCase):
     def test_griglia_800x600_niente_sovrapposizioni(self):
         s = self.run_welcome("small-800x600")
         rects = s["card_rects"]
-        self.assertEqual(len(rects), 8)
+        self.assertEqual(len(rects), 10)
         for x, y, w, h in rects:
             self.assertGreater(w, 0)
             self.assertGreater(h, 0)
@@ -412,6 +567,28 @@ class TestGui(unittest.TestCase):
     def test_scheda_windows_dialogo(self):
         s = self.run_welcome("windows")
         self.assertIn("Hai un programma Windows?", s["dialogs"])
+
+    def test_assistant_saltabile_niente_installazioni(self):
+        s = self.run_welcome("assistant")
+        self.assertIn("Configura il tuo PC", s["dialogs"])
+        # Doppio clic sulla scheda: dialog una volta sola? La guardia
+        # anti-doppio-clic è sulle azioni avvia(); qui il dialog è
+        # modale, il secondo clic non arriva all'utente vero.
+        testi = " ".join(s["dialog_labels"])
+        self.assertIn("Scheda NVIDIA: driver opzionali", testi)
+        self.assertIn("Wi-Fi Broadcom", testi)
+        self.assertIn("Stampanti configurate", testi)
+        self.assertIn("Salta per ora", s["dialog_buttons"])
+        self.assertIn("Thunderbird", s["dialog_buttons"])
+        # Aprire l'Assistant non installa/avvia nulla da solo.
+        self.assertEqual(s["launched"], [])
+
+    def test_assistant_live(self):
+        s = self.run_welcome("assistant-live")
+        self.assertIn("Configura il tuo PC", s["dialogs"])
+        testi = " ".join(s["dialog_labels"])
+        self.assertIn("dopo l'installazione", testi)
+        self.assertEqual(s["launched"], [])
 
     def test_wifi_apre_impostazioni_rete(self):
         s = self.run_welcome("wifi")
