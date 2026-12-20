@@ -1,0 +1,18 @@
+# TushiOS: attivita' predefinita pre-seedata con UUID stabile
+# (bug B-01, seconda causa). Senza questo file kactivitymanagerd
+# crea al primo avvio un'attivita' con UUID casuale; il containment
+# desktop in plasma-org.kde.plasma.desktop-appletsrc dichiara lo
+# stesso UUID qui sotto come activityId, cosi' Plasma lo riconosce
+# come il desktop dell'attivita' corrente e non lo scarta
+# ricreandolo senza wallpaper (visto nella run boot-uefi-02:
+# containment desktop riscritto con nuovo id e Image= perso).
+# Se si cambia l'UUID, cambiarlo anche nell'appletsrc.
+[activities]
+f4101a54-c241-4767-af5a-3973949accf5=Predefinita
+
+[activities-icons]
+f4101a54-c241-4767-af5a-3973949accf5=start-here
+
+[main]
+currentActivity=f4101a54-c241-4767-af5a-3973949accf5
+runningActivities=f4101a54-c241-4767-af5a-3973949accf5

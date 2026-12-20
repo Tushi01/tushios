@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+# Launcher VISIBILE per Orca (ISO6): orca.desktop upstream e'
+# NoDisplay=true e kglobalaccel scarta al primo login il binding
+# _launch dei desktop file NoDisplay (INST-17 FAIL host-side ISO5:
+# skel/home pre-login avevano [orca.desktop] Meta+Alt+S, dopo il
+# primo login Plasma il file era riscritto senza la voce).
+# Questo launcher e' visibile nel menu (Accessibilita') e dichiara
+# la scorciatoia di default con X-KDE-Shortcuts, come gli altri
+# launcher KDE; lo skel fissa lo stesso binding in
+# kglobalshortcutsrc [tushios-orca.desktop]. Niente autostart.
+Name=Lettore schermo Orca
+Comment=Legge ad alta voce lo schermo (scorciatoia Meta+Alt+S)
+Exec=orca
+Icon=orca
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=screen reader;accessibilita;lettore schermo;orca;
+X-KDE-Shortcuts=Meta+Alt+S

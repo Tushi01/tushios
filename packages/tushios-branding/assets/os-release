@@ -1,0 +1,9 @@
+NAME="TushiOS"
+PRETTY_NAME="TushiOS 0.1-alpha"
+ID=tushios
+ID_LIKE=arch
+VERSION_ID=0.1-alpha
+VERSION="0.1-alpha"
+BUILD_ID=rolling
+ANSI_COLOR="38;2;37;99;235"
+LOGO=tushios

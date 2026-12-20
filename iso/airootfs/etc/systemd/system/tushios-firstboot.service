@@ -1,0 +1,18 @@
+[Unit]
+Description=TushiOS: configurazione al primo avvio (locale, home live)
+After=local-fs.target
+# La home live deve esistere prima dell'autologin SDDM, altrimenti
+# Plasma crea ~/.config prima della copia di /etc/skel e il layout
+# Windows 11 non viene applicato. Niente dipendenze di rete qui:
+# Flathub e' in tushios-flathub.service, parallelo al login.
+Before=display-manager.service sddm.service
+ConditionPathExists=!/var/lib/tushios/firstboot-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/tushios-firstboot
+RemainAfterExit=yes
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

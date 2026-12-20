@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Application
+Name=Aggiorna TushiOS
+Name[en]=Update TushiOS
+GenericName=Aggiornamento del sistema
+GenericName[en]=System update
+Comment=Controlla e installa gli aggiornamenti con snapshot di sicurezza
+Comment[en]=Check and install updates with a safety snapshot
+# Niente pkexec qui fuori: tushios-update si eleva da solo con pkexec
+# (policy org.tushios.update) e inoltra --pause. Con pkexec come processo
+# esterno, se l'utente annulla o sbaglia la password la finestra si
+# chiudeva subito senza spiegazione; così invece --pause gira nel
+# processo utente e l'esito (anche "password annullata") resta leggibile.
+# --pause: la finestra resta aperta a fine aggiornamento, così l'esito
+# (riavvio consigliato / errori) si legge prima che il terminale si chiuda.
+Exec=/usr/bin/tushios-update --apply --pause
+Icon=system-software-update
+Terminal=true
+Categories=System;Settings;
+Keywords=aggiornamenti;update;pacman;flatpak;snapshot;
+StartupNotify=true
+Actions=Check;
+
+[Desktop Action Check]
+Name=Controlla solo gli aggiornamenti
+Name[en]=Only check for updates
+Exec=/usr/bin/tushios-update --check --pause
+Terminal=true

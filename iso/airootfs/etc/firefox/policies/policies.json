@@ -1,0 +1,97 @@
+{
+  "policies": {
+    "DisableAppUpdate": true,
+    "DisableFirefoxStudies": true,
+    "DisablePocket": true,
+    "DisableTelemetry": true,
+    "DisplayBookmarksToolbar": "newtab",
+    "DontCheckDefaultBrowser": true,
+    "EnableTrackingProtection": {
+      "Cryptomining": true,
+      "EmailTracking": true,
+      "Fingerprinting": true,
+      "Locked": false,
+      "SuspectedFingerprinting": true,
+      "Value": true
+    },
+    "ExtensionSettings": {
+      "uBlock0@raymondhill.net": {
+        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi",
+        "installation_mode": "normal_installed"
+      }
+    },
+    "FirefoxHome": {
+      "Highlights": true,
+      "Locked": false,
+      "Pocket": false,
+      "Search": true,
+      "Snippets": false,
+      "SponsoredPocket": false,
+      "SponsoredTopSites": false,
+      "TopSites": true
+    },
+    "FirefoxSuggest": {
+      "ImproveSuggest": false,
+      "Locked": false,
+      "SponsoredSuggestions": false,
+      "WebSuggestions": false
+    },
+    "Homepage": {
+      "Locked": false,
+      "StartPage": "homepage",
+      "URL": "about:home"
+    },
+    "NewTabPage": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "Preferences": {
+      "browser.newtabpage.activity-stream.showSponsored": {
+        "Status": "default",
+        "Value": false
+      },
+      "browser.newtabpage.activity-stream.showSponsoredTopSites": {
+        "Status": "default",
+        "Value": false
+      },
+      "browser.startup.homepage": {
+        "Status": "default",
+        "Value": "about:home"
+      },
+      "datareporting.healthreport.uploadEnabled": {
+        "Status": "default",
+        "Value": false
+      },
+      "general.autoScroll": {
+        "Status": "default",
+        "Value": true
+      },
+      "intl.accept_languages": {
+        "Status": "default",
+        "Value": "it,it-IT,en-US,en"
+      },
+      "toolkit.telemetry.enabled": {
+        "Status": "default",
+        "Value": false
+      }
+    },
+    "RequestedLocales": [
+      "it",
+      "en-US"
+    ],
+    "SearchBar": "unified",
+    "SearchEngines": {
+      "Default": "Google",
+      "PreventInstalls": false
+    },
+    "UserMessaging": {
+      "ExtensionRecommendations": false,
+      "FeatureRecommendations": false,
+      "FirefoxLabs": false,
+      "Locked": false,
+      "MoreFromMozilla": false,
+      "SkipOnboarding": true,
+      "UrlbarInterventions": false,
+      "WhatsNew": false
+    }
+  }
+}

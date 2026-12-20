@@ -1,0 +1,29 @@
+[Unit]
+Description=TushiOS live: aggiorna il mirrorlist con reflector (solo live)
+# Solo live: la cmdline dell'ISO contiene archisolabel=... (grub.cfg e
+# archiso_sys.cfg); nell'installato la condizione e' falsa e il servizio
+# viene saltato in silenzio. Nell'installato il mirrorlist si aggiorna
+# con reflector.timer settimanale del pacchetto reflector, non a ogni
+# boot: meno riscritture, niente fallimenti rumorosi offline, mirror
+# comunque freschi per un utente neofita. Non si puo' mettere la
+# condizione in un drop-in di reflector.service, perche' bloccherebbe
+# anche le attivazioni da timer nell'installato: per questo una unit
+# separata solo-live.
+# Audit firstboot 2026-12-20: niente Wants=network-online.target (senza
+# wait-online non garantisce nulla) e niente ExecStart diretto di
+# reflector, che al boot con Wi-Fi non ancora collegato falliva subito
+# e non riprovava mai in sessione. Lo script aspetta una rotta, viene
+# rilanciato dal dispatcher NetworkManager a connessione attiva e
+# scrive lo stamp /run solo a successo (una volta a sessione live).
+ConditionKernelCommandLine=archisolabel
+ConditionPathExists=!/run/tushios/reflector-done
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/tushios-firstboot reflector
+# 60 s attesa rotta + 150 s reflector + margine.
+TimeoutStartSec=240
+
+[Install]
+WantedBy=multi-user.target

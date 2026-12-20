@@ -1,0 +1,65 @@
+# TushiOS: Breeze chiaro, icone Papirus, font Inter/Noto, doppio click come Windows.
+# Accento/selezione = blu bloom #2563EB (palette tushios-branding), non il
+# #0067C0 stock: stesso blu di Calamares/SDDM/GRUB. Titoli finestra su
+# light #F4F7FF, testo inattivo muted #52607A (welcome).
+[General]
+AccentColor=37,99,235
+ColorScheme=BreezeLight
+Name=Breeze Light
+XftAntialias=true
+XftHintStyle=hintslight
+XftSubPixel=rgb
+activeFont=Inter,10,-1,5,50,0,0,0,0,0
+fixed=JetBrains Mono,10,-1,5,50,0,0,0,0,0
+font=Inter,10,-1,5,50,0,0,0,0,0
+menuFont=Inter,10,-1,5,50,0,0,0,0,0
+smallestReadableFont=Inter,8,-1,5,50,0,0,0,0,0
+toolBarFont=Inter,10,-1,5,50,0,0,0,0,0
+
+[Icons]
+Theme=Papirus
+
+[KDE]
+AnimationDurationFactor=0.7
+ShowDeleteCommand=true
+SingleClick=false
+contrast=4
+widgetStyle=Breeze
+
+[Colors:Selection]
+BackgroundAlternate=30,64,175
+BackgroundNormal=37,99,235
+ForegroundActive=255,255,255
+ForegroundInactive=255,255,255
+ForegroundLink=255,255,255
+ForegroundNegative=255,255,255
+ForegroundNeutral=255,255,255
+ForegroundNormal=255,255,255
+ForegroundPositive=255,255,255
+ForegroundVisited=255,255,255
+
+[WM]
+activeBackground=244,247,255
+activeBlend=0,0,0
+activeForeground=30,30,30
+inactiveBackground=244,247,255
+inactiveBlend=0,0,0
+inactiveForeground=82,96,122
+
+[KFileDialog Settings]
+Automatically select filename extension=true
+Show Full Path=false
+Show Inline Previews=true
+Show Preview=false
+Show Speedbar=true
+Show hidden files=false
+Sort by=Name
+Sort directories first=true
+Sort hidden files last=false
+Sort reversed=false
+View Style=Simple
+
+[PreviewSettings]
+EnableRemoteFolderThumbnail=false
+MaximumRemoteSize=0
+

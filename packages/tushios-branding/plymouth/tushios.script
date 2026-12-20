@@ -1,0 +1,85 @@
+# TushiOS Plymouth theme — originale, GPL-3.0-or-later.
+# Fondo blu notte -> indaco (palette TushiOS), logo 168px centrato,
+# wordmark, barra di progresso con gradiente firma, messaggi e prompt
+# password (es. sblocco disco). NON attivato dal pacchetto: vedi README
+# (hook mkinitcpio + plymouth-set-default-theme).
+
+Window.SetBackgroundTopColor(0.027, 0.043, 0.118);    # #070B1E navyDeep
+Window.SetBackgroundBottomColor(0.078, 0.063, 0.220); # #141038 indigo
+
+screen.w = Window.GetWidth();
+screen.h = Window.GetHeight();
+center.x = screen.w / 2;
+center.y = screen.h / 2;
+
+# Logo ridimensionato: il PNG sorgente e' 512px, a schermo ne vogliamo 168.
+logo.image = Image("logo.png").Scale(168, 168);
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetX(center.x - 84);
+logo.sprite.SetY(center.y - 190);
+
+wordmark.image = Image.Text("TushiOS", 0.97, 0.98, 1.0);
+wordmark.sprite = Sprite(wordmark.image);
+wordmark.sprite.SetX(center.x - wordmark.image.GetWidth() / 2);
+wordmark.sprite.SetY(center.y - 6);
+
+# Barra di progresso: traccia + riempimento gradiente ciano -> viola.
+bar.w = 360;
+bar.y = center.y + 64;
+track.image = Image("progress-track.png");
+track.sprite = Sprite(track.image);
+track.sprite.SetX(center.x - bar.w / 2);
+track.sprite.SetY(bar.y);
+
+fill.source = Image("progress-fill.png");
+fill.sprite = Sprite();
+fill.sprite.SetX(center.x - bar.w / 2);
+fill.sprite.SetY(bar.y);
+fill.shown = -1;
+
+fun boot_progress_callback(duration, progress) {
+    # Ridimensiona solo quando la frazione visibile cambia davvero.
+    if (Math.Int(progress * bar.w) != fill.shown) {
+        fill.shown = Math.Int(progress * bar.w);
+        if (fill.shown > 0) {
+            fill.sprite.SetImage(fill.source.Scale(fill.shown, 8));
+            fill.sprite.SetOpacity(1);
+        } else {
+            fill.sprite.SetOpacity(0);
+        }
+    }
+}
+Plymouth.SetBootProgressFunction(boot_progress_callback);
+
+message.sprite = Sprite();
+fun message_callback(text) {
+    message.image = Image.Text(text, 0.66, 0.70, 0.78);
+    message.sprite.SetImage(message.image);
+    message.sprite.SetX(center.x - message.image.GetWidth() / 2);
+    message.sprite.SetY(bar.y + 28);
+}
+Plymouth.SetMessageFunction(message_callback);
+
+# Prompt password (disco cifrato): testo + pallini, sopra la barra.
+prompt.sprite = Sprite();
+bullets.sprite = Sprite();
+fun display_password_callback(prompt, bullet_count) {
+    prompt.image = Image.Text(prompt, 0.97, 0.98, 1.0);
+    prompt.sprite.SetImage(prompt.image);
+    prompt.sprite.SetX(center.x - prompt.image.GetWidth() / 2);
+    prompt.sprite.SetY(bar.y + 28);
+    bullets.text = "";
+    for (i = 0; i < bullet_count; i++)
+        bullets.text += "*";
+    bullets.image = Image.Text(bullets.text, 0.40, 0.91, 0.98);
+    bullets.sprite.SetImage(bullets.image);
+    bullets.sprite.SetX(center.x - bullets.image.GetWidth() / 2);
+    bullets.sprite.SetY(bar.y + 56);
+}
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+fun display_normal_callback() {
+    prompt.sprite.SetOpacity(0);
+    bullets.sprite.SetOpacity(0);
+}
+Plymouth.SetDisplayNormalFunction(display_normal_callback);

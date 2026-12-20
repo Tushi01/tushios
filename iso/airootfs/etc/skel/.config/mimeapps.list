@@ -1,0 +1,104 @@
+# TushiOS: app predefinite (solo pacchetti in packages.x86_64).
+# Desktop file verificati sull'airootfs ISO4 (.build-env): firefox,
+# org.kde.okular, org.kde.gwenview, vlc (NON org.videolan.VLC: quello
+# e' l'id Flatpak, su Arch il file e' vlc.desktop; corretto 2026-12-20),
+# org.kde.ark, org.kde.kate, org.kde.kfontview, okularApplication_epub,
+# org.kde.dolphin, libreoffice-{writer,calc,impress}.
+# Nessun client mail installato: niente x-scheme-handler/mailto.
+[Default Applications]
+text/html=firefox.desktop
+x-scheme-handler/http=firefox.desktop
+x-scheme-handler/https=firefox.desktop
+application/pdf=org.kde.okular.desktop
+application/x-pdf=org.kde.okular.desktop
+image/png=org.kde.gwenview.desktop
+image/jpeg=org.kde.gwenview.desktop
+image/gif=org.kde.gwenview.desktop
+image/webp=org.kde.gwenview.desktop
+image/bmp=org.kde.gwenview.desktop
+image/tiff=org.kde.gwenview.desktop
+image/svg+xml=org.kde.gwenview.desktop
+image/x-icon=org.kde.gwenview.desktop
+video/mp4=vlc.desktop
+video/x-matroska=vlc.desktop
+video/webm=vlc.desktop
+video/x-msvideo=vlc.desktop
+video/quicktime=vlc.desktop
+video/mpeg=vlc.desktop
+video/ogg=vlc.desktop
+audio/mpeg=vlc.desktop
+audio/x-flac=vlc.desktop
+audio/ogg=vlc.desktop
+audio/opus=vlc.desktop
+audio/mp4=vlc.desktop
+audio/x-m4a=vlc.desktop
+audio/aac=vlc.desktop
+audio/x-wav=vlc.desktop
+application/zip=org.kde.ark.desktop
+application/x-7z-compressed=org.kde.ark.desktop
+application/x-rar=org.kde.ark.desktop
+application/vnd.rar=org.kde.ark.desktop
+application/x-tar=org.kde.ark.desktop
+application/gzip=org.kde.ark.desktop
+application/x-bzip2=org.kde.ark.desktop
+application/x-xz=org.kde.ark.desktop
+application/zstd=org.kde.ark.desktop
+application/x-iso9660-image=org.kde.ark.desktop
+text/plain=org.kde.kate.desktop
+text/markdown=org.kde.kate.desktop
+application/json=org.kde.kate.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=libreoffice-calc.desktop
+application/vnd.openxmlformats-officedocument.presentationml.presentation=libreoffice-impress.desktop
+application/msword=libreoffice-writer.desktop
+application/vnd.ms-excel=libreoffice-calc.desktop
+application/vnd.ms-powerpoint=libreoffice-impress.desktop
+application/vnd.oasis.opendocument.text=libreoffice-writer.desktop
+application/vnd.oasis.opendocument.spreadsheet=libreoffice-calc.desktop
+application/vnd.oasis.opendocument.presentation=libreoffice-impress.desktop
+application/rtf=libreoffice-writer.desktop
+text/csv=libreoffice-calc.desktop
+inode/directory=org.kde.dolphin.desktop
+image/heif=org.kde.gwenview.desktop
+image/avif=org.kde.gwenview.desktop
+image/jxl=org.kde.gwenview.desktop
+video/x-m4v=vlc.desktop
+video/3gpp=vlc.desktop
+video/x-ms-wmv=vlc.desktop
+video/x-ms-asf=vlc.desktop
+audio/flac=vlc.desktop
+audio/wav=vlc.desktop
+audio/x-ms-wma=vlc.desktop
+audio/x-aiff=vlc.desktop
+application/x-cd-image=org.kde.ark.desktop
+application/vnd.ms-cab-compressed=org.kde.ark.desktop
+application/epub+zip=okularApplication_epub.desktop
+application/x-mobipocket-ebook=okularApplication_mobi.desktop
+font/ttf=org.kde.kfontview.desktop
+font/otf=org.kde.kfontview.desktop
+application/x-font-ttf=org.kde.kfontview.desktop
+application/vnd.oasis.opendocument.graphics=libreoffice-draw.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.template=libreoffice-writer.desktop
+application/vnd.ms-word.document.macroEnabled.12=libreoffice-writer.desktop
+application/vnd.ms-excel.sheet.macroEnabled.12=libreoffice-calc.desktop
+application/vnd.ms-powerpoint.presentation.macroEnabled.12=libreoffice-impress.desktop
+application/x-msdownload=tushios-exe-info.desktop
+application/x-msi=tushios-exe-info.desktop
+application/vnd.microsoft.portable-executable=tushios-exe-info.desktop
+
+[Added Associations]
+text/html=firefox.desktop;
+x-scheme-handler/http=firefox.desktop;
+x-scheme-handler/https=firefox.desktop;
+application/pdf=org.kde.okular.desktop;
+image/png=org.kde.gwenview.desktop;
+image/jpeg=org.kde.gwenview.desktop;
+video/mp4=vlc.desktop;
+video/x-matroska=vlc.desktop;
+application/zip=org.kde.ark.desktop;
+application/x-7z-compressed=org.kde.ark.desktop;
+text/plain=org.kde.kate.desktop;
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop;
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=libreoffice-calc.desktop;
+application/vnd.openxmlformats-officedocument.presentationml.presentation=libreoffice-impress.desktop;
+inode/directory=org.kde.dolphin.desktop;

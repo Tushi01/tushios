@@ -1,0 +1,10 @@
+# Cartelle utente in italiano; Desktop resta "Desktop" (come su Windows) cosi'
+# l'icona Installa TushiOS in skel/Desktop compare sempre sul desktop.
+XDG_DESKTOP_DIR="$HOME/Desktop"
+XDG_DOWNLOAD_DIR="$HOME/Scaricati"
+XDG_TEMPLATES_DIR="$HOME/Modelli"
+XDG_PUBLICSHARE_DIR="$HOME/Pubblici"
+XDG_DOCUMENTS_DIR="$HOME/Documenti"
+XDG_MUSIC_DIR="$HOME/Musica"
+XDG_PICTURES_DIR="$HOME/Immagini"
+XDG_VIDEOS_DIR="$HOME/Video"

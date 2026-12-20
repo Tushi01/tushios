@@ -1,0 +1,107 @@
+// TushiOS LIVE ONLY: azioni amministrative senza password in live.
+// L'utente live "tushios" ha password vuota (spec), root e' bloccato e
+// sudo e' NOPASSWD (etc/sudoers.d/10-tushios-live): senza questa regola,
+// ogni azione polkit auth_admin chiederebbe una password che non esiste,
+// rendendo irraggiungibili da GUI installer, firewall, aggiornamenti e
+// impostazioni di sistema.
+// Scelta deliberata: NIENTE YES indiscriminato. Anche se in live sudo
+// NOPASSWD rende l'utente gia' amministratore di fatto, la regola concede
+// senza password solo un elenco chiuso di azioni amministrative note dello
+// stack installato (sotto), solo a utente "tushios"/gruppo wheel, solo in
+// sessione locale attiva. Restano fuori di proposito, tra gli altri:
+// pkexec generico (org.freedesktop.policykit.exec con programmi non in
+// elenco), org.freedesktop.systemd1.* (gestione unit) e qualsiasi azione
+// di pacchetti non presenti nella ISO: per quelle polkit segue i default
+// (auth_admin), come su un sistema installato.
+// Calamares DEVE rimuovere questo file dal sistema installato
+// (postinstall lo fa gia': 49-tushios-live.rules, passo 1b), insieme a
+// sudoers live e autologin SDDM. Non deve mai finire su un installato:
+// li' l'utente ha una password vera e auth_admin deve chiederla.
+polkit.addRule(function(action, subject) {
+    var isLiveUser = (subject.user == "tushios") || subject.isInGroup("wheel");
+    if (!isLiveUser || !subject.local || !subject.active) {
+        return polkit.Result.NOT_HANDLED;
+    }
+
+    // Azioni singole note:
+    // - Calamares (icona desktop skel + welcome): id REALE della policy
+    //   installata dal nostro pacchetto calamares 3.4.3
+    //   (/usr/share/polkit-1/actions/io.calamares.calamares.policy,
+    //   INSTALL_POLKIT=ON): io.calamares.calamares.pkexec.run, con
+    //   annotazione exec.path=/usr/bin/calamares. B-10 (boot-uefi-02):
+    //   qui c'era solo il vecchio id com.github.calamares... (upstream
+    //   pre-rinomina), quindi pkexec selezionava l'azione io.calamares.*
+    //   (allow_active=auth_admin) e chiedeva la password; il fallback
+    //   policykit.exec sotto non scattava mai, perche' pkexec usa
+    //   l'azione specifica quando l'annotazione exec.path corrisponde.
+    //   Il vecchio id resta in elenco per eventuali build Calamares
+    //   anteriori alla rinomina.
+    // - Gufw: id della policy upstream com.ubuntu.pkexec.gufw
+    //   (gufw-pkexec lancia pkexec /usr/bin/gufw).
+    // - tushios-update --apply: id reale in
+    //   packages/tushios-updater/files/org.tushios.update.policy
+    //   (org.tushios.update, singolare; auth_admin_keep sull'installato).
+    var allowedIds = [
+        "io.calamares.calamares.pkexec.run",
+        "com.github.calamares.calamares.pkexec.run",
+        "com.ubuntu.pkexec.gufw",
+        "org.tushios.update"
+    ];
+    if (allowedIds.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+
+    // Namespace amministrativi dello stack presente in packages.x86_64,
+    // le cui azioni auth_admin un utente live puo' incontrare da GUI:
+    // aggiornamenti TushiOS futuri, rete (plasma-nm), dischi (udisks2),
+    // Flatpak di sistema (Discover), firmware (fwupd), stampanti (cups),
+    // utenti (KCM), ora/hostname/lingua (KCM), sessione (login1),
+    // impostazioni KDE via KAuth (org.kde.kcontrol.*).
+    var allowedPrefixes = [
+        "org.tushios.update.",
+        "org.freedesktop.NetworkManager.",
+        "org.freedesktop.udisks2.",
+        "org.freedesktop.Flatpak.",
+        "org.freedesktop.fwupd.",
+        "org.opensuse.cupspkhelper.",
+        "org.freedesktop.accounts.",
+        "org.freedesktop.timedate1.",
+        "org.freedesktop.hostname1.",
+        "org.freedesktop.locale1.",
+        "org.freedesktop.login1.",
+        "org.kde.kcontrol."
+    ];
+    for (var i = 0; i < allowedPrefixes.length; i++) {
+        if (action.id.indexOf(allowedPrefixes[i]) == 0) {
+            return polkit.Result.YES;
+        }
+    }
+
+    // Fallback pkexec per build senza la propria azione polkit: solo
+    // programmi noti, mai pkexec generico. Il dettaglio "program" puo'
+    // arrivare come path assoluto (/usr/bin/calamares) o nome nudo
+    // (calamares, risolto da pkexec via PATH): accettiamo entrambe le
+    // forme SOLO per i programmi in elenco. Niente match per suffisso
+    // generico (*/calamares concederebbe anche /tmp/calamares).
+    // lookup() puo' restituire undefined se il dettaglio manca: in quel
+    // caso nessun YES, si ricade sui default polkit.
+    if (action.id == "org.freedesktop.policykit.exec") {
+        var allowedPrograms = [
+            "/usr/bin/calamares", "calamares",
+            "/usr/bin/gufw", "gufw",
+            "/usr/bin/tushios-update", "tushios-update",
+            "/usr/bin/btrfs-assistant", "btrfs-assistant"
+        ];
+        var program = null;
+        try {
+            program = action.lookup("program");
+        } catch (e) {
+            program = null;
+        }
+        if (program && allowedPrograms.indexOf(program) >= 0) {
+            return polkit.Result.YES;
+        }
+    }
+
+    return polkit.Result.NOT_HANDLED;
+});

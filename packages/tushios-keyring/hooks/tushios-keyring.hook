@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = tushios-keyring
+
+[Action]
+Description = Aggiornamento del keyring TushiOS...
+When = PostTransaction
+Exec = /usr/bin/pacman-key --populate tushios
+Depends = pacman

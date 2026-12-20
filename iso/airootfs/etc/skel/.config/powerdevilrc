@@ -1,0 +1,44 @@
+# TushiOS — SOLO LIVE (bug B-05, workstream F3).
+# In live niente oscuramento/attenuazione schermo e niente sospensione
+# automatica per inattivita', su tutti i profili (AC/Batteria/Batteria
+# scarica): la sessione live e l'installazione non devono sparire o
+# addormentarsi mentre l'utente legge/decide. Restano invariati: chiusura
+# coperchio, pulsante di accensione e azione critica batteria scarica
+# (default Plasma, qui non toccati).
+#
+# ATTENZIONE: questo file sta in /etc/skel, quindi finisce anche nelle
+# home del sistema installato, dove risparmio energetico e sospensione
+# devono funzionare normali (default Plasma). Il postinstall Calamares
+# DEVE rimuoverlo da /etc/skel/.config/ e da ogni home reale, insieme a
+# kscreenlockerrc e al launcher installer (passo 6 di postinstall.sh).
+# Passo esatto e residuo documentati in docs/TEST-REPORT.md (nota F3).
+# Non aggiungere qui impostazioni pensate per l'installato.
+# Chiavi Plasma 6 (powerdevilrc; powermanagementprofilesrc era Plasma 5):
+# WhenIdle=false disattiva, timeout -1 = "Mai", AutoSuspendAction=0 =
+# "Non fare nulla" per la sospensione da inattivita'.
+[AC][Display]
+DimDisplayWhenIdle=false
+DimDisplayIdleTimeoutSec=-1
+TurnOffDisplayWhenIdle=false
+TurnOffDisplayIdleTimeoutSec=-1
+
+[AC][SuspendAndShutdown]
+AutoSuspendAction=0
+
+[Battery][Display]
+DimDisplayWhenIdle=false
+DimDisplayIdleTimeoutSec=-1
+TurnOffDisplayWhenIdle=false
+TurnOffDisplayIdleTimeoutSec=-1
+
+[Battery][SuspendAndShutdown]
+AutoSuspendAction=0
+
+[LowBattery][Display]
+DimDisplayWhenIdle=false
+DimDisplayIdleTimeoutSec=-1
+TurnOffDisplayWhenIdle=false
+TurnOffDisplayIdleTimeoutSec=-1
+
+[LowBattery][SuspendAndShutdown]
+AutoSuspendAction=0

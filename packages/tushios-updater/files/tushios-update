@@ -1,0 +1,1237 @@
+#!/usr/bin/env bash
+# tushios-update — aggiornamenti guidati per TushiOS (Arch rolling, utenti neofiti).
+#
+# Regola d'oro: MAI aggiornamenti parziali. Questo script non esegue mai
+# "pacman -Sy" da solo: o controlla senza toccare il database di sistema
+# (checkupdates / pacman -Qu), o aggiorna tutto in un unico "pacman -Syu".
+set -euo pipefail
+
+VERSION="0.1.3"
+LOG_FILE="${TUSHIOS_UPDATE_LOG:-/var/log/tushios-update.log}"
+# Lock UNICO per controllo (utente) e aggiornamento (root): prima il check
+# usava $XDG_RUNTIME_DIR e l'apply /run/lock, quindi potevano girare insieme.
+# Il file è pre-creato 0666 da tmpfiles (vedi tushios-updater.tmpfiles):
+# serve solo per flock, non contiene dati.
+LOCK_FILE="${TUSHIOS_UPDATE_LOCK:-/run/lock/tushios-update.lock}"
+SNAPPER_CONFIG="root"
+# Percorsi sovrascrivibili SOLO per i test con mock (pkexec/sudo non passano
+# variabili arbitrarie all'ambiente di root, quindi non è una via di fuga).
+SNAPPER_CONFIG_FILE="${TUSHIOS_UPDATE_SNAPPER_CONFIG:-/etc/snapper/configs/$SNAPPER_CONFIG}"
+SNAP_PAC_HOOK="${TUSHIOS_UPDATE_SNAP_PAC_HOOK:-/usr/share/libalpm/hooks/00_snapper-pre.hook}"
+PACMAN_DB_LOCK="${TUSHIOS_UPDATE_PACMAN_LOCK:-/var/lib/pacman/db.lck}"
+# HOME puo' mancare (service/harness senza env, bug host-side ISO5:
+# "HOME: unbound variable" con set -u): ricavala da passwd, fallback /tmp.
+: "${HOME:=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)}"
+: "${HOME:=/tmp}"
+export HOME
+STATE_DIR="${TUSHIOS_UPDATE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/tushios-update}"
+SNAPSHOTS_DIR="${TUSHIOS_UPDATE_SNAPSHOTS_DIR:-/.snapshots}"
+GRUB_BTRFS_CFG="${TUSHIOS_UPDATE_GRUB_BTRFS_CFG:-/boot/grub/grub-btrfs.cfg}"
+# Secondi massimi di attesa che grub-btrfsd rigeneri le voci snapshot
+# dopo un aggiornamento (0 = non aspettare; usato dai mock).
+GRUB_WAIT="${TUSHIOS_UPDATE_GRUB_WAIT:-60}"
+# Rotazione del registro: sopra questa dimensione (default 1 MiB) il log
+# viene spostato in "$LOG_FILE.1" (una sola generazione) a inizio apply.
+# Senza, /var/log/tushios-update.log cresceva per sempre (logrotate non
+# è nella ISO). Sovrascrivibile solo per i test con mock.
+LOG_MAX_BYTES="${TUSHIOS_UPDATE_LOG_MAX_BYTES:-1048576}"
+# Dove cercare i file .pacnew creati dall'aggiornamento (test con mock).
+PACNEW_DIR="${TUSHIOS_UPDATE_PACNEW_DIR:-/etc}"
+
+MODE=""
+DRY_RUN=0
+NOTIFY=0
+ASSUME_YES=0
+FORCE=0
+PAUSE=0
+PRE_SNAPSHOT=""
+SNAP_PAC=0
+SNAPSHOT_TAKEN=0
+POST_SNAPSHOT_DONE=0
+REBOOT_NEEDED=0
+ROLLBACK_NUM=""
+# Istante (epoch) di inizio apply: le voci GRUB devono essere più nuove.
+APPLY_EPOCH=0
+
+# Codici di uscita (documentati anche in README.md):
+#   0  ok / nessun aggiornamento (--check)
+#   1  errore generico o aggiornamento fallito/parziale
+#   2  uso errato (opzioni sconosciute o in conflitto)
+#   3  un'altra istanza è già in esecuzione (lock)
+#   4  ambiente non supportato / dipendenza mancante (es. pacman assente)
+#   5  aggiornamenti disponibili (solo --check)
+#   6  privilegi insufficienti e pkexec non disponibile
+#   7  controllo non riuscito (rete assente?): NON significa "aggiornato"
+
+usage() {
+    cat <<'EOF'
+Uso: tushios-update <modalità> [opzioni]
+
+Aggiornamenti guidati per TushiOS. Mai aggiornamenti parziali:
+il sistema si aggiorna sempre tutto insieme (pacman -Syu completo).
+
+Modalità (una sola; senza modalità equivale a --check):
+  --check           Controlla se ci sono aggiornamenti, senza applicarli.
+                    Uscita: 0 = sistema aggiornato, 5 = aggiornamenti
+                    disponibili, 7 = controllo non riuscito (rete?).
+  --apply           Applica gli aggiornamenti: snapshot Btrfs (se possibile),
+                    pacman -Syu completo, flatpak update (sistema e
+                    utente), snapshot finale.
+                    Richiede i privilegi di amministratore (pkexec se serve).
+  --rollback-info   Mostra come tornare indietro con gli snapshot (GRUB/snapper).
+  --rollback <n>    Ripristina davvero lo snapshot numero <n>: sostituisce il
+                    subvolume @ con una copia scrivibile dello snapshot
+                    (il vecchio @ resta come @.pre-rollback-<data>).
+                    Richiede privilegi e un riavvio dopo. NON usa
+                    "snapper rollback": con subvol=@ fissato in fstab/GRUB
+                    quello cambierebbe solo il subvolume di default, senza
+                    effetto sul sistema che parte davvero.
+
+Opzioni:
+  --dry-run         Mostra cosa verrebbe fatto, senza modificare nulla.
+                    Non richiede privilegi. Utile per provare lo strumento.
+  --notify          Solo con --check: invia una notifica desktop se ci sono
+                    aggiornamenti (usato dal timer systemd). La stessa
+                    notifica non viene ripetuta entro 24 ore.
+  --yes             Con --apply: passa --noconfirm a pacman (solo utenti
+                    esperti: salta le domande di conferma). Con --rollback:
+                    salta la conferma digitata (script/test).
+  --force           Con --apply: aggiorna anche se il controllo preliminare
+                    dice che non c'è nulla da aggiornare (esperti/test).
+                    Non salta snapshot, lock né controlli di sicurezza.
+  --pause           A fine lavoro aspetta Invio prima di chiudere (usato dal
+                    launcher nel menu, così l'esito resta leggibile).
+  -h, --help        Mostra questo aiuto.
+  --version         Mostra la versione.
+
+Esempi:
+  tushios-update --check
+  tushios-update --apply
+  tushios-update --apply --dry-run
+  sudo tushios-update --rollback 42
+
+Registro: /var/log/tushios-update.log (dettaglio pacchetti: /var/log/pacman.log)
+EOF
+}
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+log_line() {
+    # $1 = livello, $2.. = messaggio. Scrive a video e, se possibile, nel log.
+    # Se il log non è scrivibile (es. --check da utente normale) non è un errore:
+    # l'output resta visibile a terminale / nel journal systemd.
+    local level="$1"; shift
+    local line
+    line="$(date '+%Y-%m-%d %H:%M:%S') [$level] $*"
+    if [[ "$level" == "ERRORE" || "$level" == "ATTENZIONE" ]]; then
+        printf '%s\n' "$line" >&2
+    else
+        printf '%s\n' "$line"
+    fi
+    if [[ "$DRY_RUN" -eq 0 ]]; then
+        { printf '%s\n' "$line" >>"$LOG_FILE"; } 2>/dev/null || true
+    fi
+}
+
+info()  { log_line "INFO" "$@"; }
+warn()  { log_line "ATTENZIONE" "$@"; }
+error() { log_line "ERRORE" "$@"; }
+
+rotate_log() {
+    # Una sola generazione di backup: il log contiene solo righe
+    # riassuntive, 1 MiB copre anni di aggiornamenti. Best effort:
+    # se la rotazione fallisce si prosegue (il log non deve mai
+    # bloccare un aggiornamento). Chiamata da root a inizio apply,
+    # quando il file è sicuramente scrivibile.
+    [[ "$LOG_MAX_BYTES" =~ ^[0-9]+$ ]] || return 0
+    [[ -f "$LOG_FILE" ]] || return 0
+    local size=""
+    size="$(stat -c %s "$LOG_FILE" 2>/dev/null || echo 0)"
+    if [[ "$size" =~ ^[0-9]+$ && "$size" -gt "$LOG_MAX_BYTES" ]]; then
+        if mv -f "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null; then
+            info "Registro precedente ruotato in $LOG_FILE.1 (era $size byte)."
+        fi
+    fi
+    return 0
+}
+
+# Utente che ha lanciato l'aggiornamento (per le app Flatpak per-utente
+# e le notifiche): pkexec/sudo lo dicono nelle loro variabili.
+# Stampa "<uid> <nome> <home>" oppure niente se non determinabile.
+invoking_user() {
+    local uid="${PKEXEC_UID:-${SUDO_UID:-}}"
+    [[ "$uid" =~ ^[0-9]+$ && "$uid" -gt 0 ]] || return 0
+    local name="" home=""
+    name="$(id -nu "$uid" 2>/dev/null || true)"
+    [[ -n "$name" ]] || return 0
+    if have getent; then
+        home="$(getent passwd "$uid" 2>/dev/null | cut -d: -f6 || true)"
+    fi
+    [[ -n "$home" ]] || home="/home/$name"
+    printf '%s %s %s\n' "$uid" "$name" "$home"
+}
+
+# Esegue un comando come utente invocante, con la SUA home: da root,
+# "flatpak update" aggiorna solo l'installazione di sistema; le app
+# installate per il singolo utente (es. da Discover senza password)
+# resterebbero indietro in silenzio. HOME va impostata a mano:
+# runuser senza -l eredita l'ambiente di root (HOME=/root) e flatpak
+# guarderebbe nella home sbagliata.
+run_as_invoking_user() {
+    local uid name home
+    read -r uid name home <<<"$(invoking_user)"
+    [[ -n "${name:-}" ]] || return 1
+    have runuser || return 1
+    local -a env_args=("HOME=$home" "USER=$name" "LOGNAME=$name")
+    if [[ -d "/run/user/$uid" ]]; then
+        env_args+=("XDG_RUNTIME_DIR=/run/user/$uid")
+    fi
+    runuser -u "$name" -- env "${env_args[@]}" "$@"
+}
+
+# File .pacnew creati da QUESTO aggiornamento: pacman li lascia quando
+# una nuova versione di un file di configurazione non può sostituire
+# quella modificata dall'utente. Per un neofita la parola ".pacnew" è
+# incomprensibile e sembra un errore: va spiegato in parole semplici.
+report_pacnew() {
+    have find || return 0
+    [[ -d "$PACNEW_DIR" ]] || return 0
+    local list="" count=0
+    list="$(find "$PACNEW_DIR" -name '*.pacnew' \
+        -newermt "@$((APPLY_EPOCH - 2))" 2>/dev/null || true)"
+    count="$(count_lines "$list")"
+    [[ "$count" -gt 0 ]] || return 0
+    warn "Nota sulle impostazioni: $count file di configurazione hanno una"
+    warn "nuova versione salvata a fianco (estensione .pacnew):"
+    printf '%s\n' "$list" | head -n 10 | sed 's/^/    /'
+    [[ "$count" -gt 10 ]] && warn "    ... e altri $((count - 10))"
+    warn "Il computer funziona e le tue impostazioni attuali sono rimaste:"
+    warn "non devi fare nulla subito. Chi ti aiuta con TushiOS può"
+    warn "confrontare i file .pacnew con quelli in uso quando vuoi."
+    return 0
+}
+
+notify_user() {
+    # $1 titolo, $2 testo, $3 urgenza (low|normal|critical). Best effort:
+    # una notifica fallita non deve mai far fallire l'aggiornamento.
+    local title="$1" body="$2" urgency="${3:-normal}"
+    have notify-send || return 0
+    if [[ "$EUID" -ne 0 ]]; then
+        if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" || -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+            notify-send -a "TushiOS" -u "$urgency" "$title" "$body" 2>/dev/null || true
+        fi
+        return 0
+    fi
+    # Da root (pkexec/sudo) la sessione grafica è dell'utente che ci ha lanciato:
+    # raggiungila tramite il suo bus D-Bus in /run/user/<uid>/bus.
+    local uid="${PKEXEC_UID:-${SUDO_UID:-}}"
+    if [[ "$uid" =~ ^[0-9]+$ && "$uid" -gt 0 && -S "/run/user/$uid/bus" ]] && have runuser; then
+        local user=""
+        user="$(id -nu "$uid" 2>/dev/null || true)"
+        if [[ -n "$user" ]]; then
+            runuser -u "$user" -- env \
+                "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" \
+                notify-send -a "TushiOS" -u "$urgency" "$title" "$body" \
+                2>/dev/null || true
+        fi
+    fi
+    return 0
+}
+
+acquire_lock() {
+    # Lock anti-concorrenza: un solo controllo/aggiornamento alla volta,
+    # sullo STESSO file per utente e root (altrimenti check e apply
+    # potrebbero sovrapporsi). $1 = strict (apply: senza lock non si parte)
+    # oppure lenient (check: ripiega sul runtime dir dell'utente).
+    local strict="${1:-lenient}"
+    if ! have flock; then
+        if [[ "$strict" == "strict" ]]; then
+            error "flock non trovato: non aggiorno senza protezione anti-concorrenza."
+            return 1
+        fi
+        warn "flock non trovato: proseguo senza protezione anti-concorrenza."
+        return 0
+    fi
+    # Il descrittore 9 resta aperto per tutta la vita del processo: il lock
+    # si libera da solo all'uscita, anche in caso di errore.
+    if ! { exec 9>"$LOCK_FILE"; } 2>/dev/null; then
+        if [[ "$strict" == "strict" || "$EUID" -eq 0 ]]; then
+            error "Impossibile creare il file di lock $LOCK_FILE: aggiornamento annullato."
+            return 1
+        fi
+        # Check da utente e file di lock non ancora creato da tmpfiles:
+        # ripiega sul runtime dir (protegge dai check doppi, non dall'apply).
+        LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/tushios-update.lock"
+        if ! { exec 9>"$LOCK_FILE"; } 2>/dev/null; then
+            warn "Impossibile creare il file di lock: proseguo senza lock."
+            return 0
+        fi
+        warn "Lock condiviso non disponibile: uso $LOCK_FILE (solo per questo controllo)."
+    fi
+    if ! flock -n 9; then
+        error "Un altro controllo o aggiornamento TushiOS è già in corso."
+        error "Aspetta che finisca, poi riprova. (lock: $LOCK_FILE)"
+        exit 3
+    fi
+    return 0
+}
+
+root_fstype() {
+    if have findmnt; then
+        findmnt -n -o FSTYPE / 2>/dev/null || echo "sconosciuto"
+    elif have stat; then
+        stat -f -c %T / 2>/dev/null || echo "sconosciuto"
+    else
+        echo "sconosciuto"
+    fi
+}
+
+snapper_configured() {
+    have snapper && [[ -f "$SNAPPER_CONFIG_FILE" ]]
+}
+
+# Esegue "snapper create" catturando anche stderr: in caso di fallimento
+# l'utente (e il log) devono vedere PERCHÉ, non un generico "fallito".
+# Stampa il numero dello snapshot su stdout; ritorna il rc di snapper.
+snapper_create() {
+    local out rc=0 num
+    out="$(snapper -c "$SNAPPER_CONFIG" create "$@" --print-number 2>&1)" || rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+        error "snapper ha risposto: ${out:-<nessun messaggio>}"
+        return "$rc"
+    fi
+    num="$(printf '%s\n' "$out" | tail -n 1)"
+    if [[ ! "$num" =~ ^[0-9]+$ ]]; then
+        error "snapper non ha restituito un numero di snapshot valido: $out"
+        return 1
+    fi
+    printf '%s\n' "$num"
+}
+
+# Crea lo snapshot "pre". Ritorna:
+#   0 = snapshot creato (numero in $PRE_SNAPSHOT) oppure gestito da snap-pac
+#   1 = snapshot non possibile ma non bloccante (no Btrfs / snapper assente)
+#   2 = snapper configurato ma creazione fallita: NON aggiornare senza rete
+create_pre_snapshot() {
+    # ORDINE IMPORTANTE: prima si verifica che la rete di sicurezza possa
+    # esistere (Btrfs + config snapper), POI si guarda snap-pac. Prima era
+    # il contrario: con l'hook snap-pac installato (è nella ISO) lo script
+    # dichiarava "snapshot gestiti dall'hook" anche su ext4 o senza config
+    # snapper, dove l'hook non crea proprio nulla: falsa sicurezza.
+    local fstype
+    fstype="$(root_fstype)"
+    if [[ "$fstype" != "btrfs" ]]; then
+        warn "Il disco di sistema non è Btrfs (è: $fstype): nessuno snapshot di sicurezza."
+        warn "Se l'aggiornamento va male, il ripristino sarà più difficile."
+        return 1
+    fi
+    if ! snapper_configured; then
+        warn "Snapper non è configurato (manca la config '$SNAPPER_CONFIG'): nessuno snapshot."
+        if [[ -e "$SNAP_PAC_HOOK" ]]; then
+            warn "L'hook snap-pac è installato ma senza config snapper non crea snapshot."
+        fi
+        warn "Consiglio: configura snapper per poter tornare indietro in caso di problemi."
+        return 1
+    fi
+    if [[ -e "$SNAP_PAC_HOOK" ]]; then
+        # snap-pac creerà pre/post dentro la transazione pacman. Prima però
+        # validiamo che snapper funzioni DAVVERO: se la config è rotta,
+        # l'hook potrebbe fallire in silenzio e pacman aggiornare comunque
+        # senza snapshot. Config attesa ma rotta = non si parte.
+        if ! snapper -c "$SNAPPER_CONFIG" list >/dev/null 2>&1; then
+            error "Snapper è configurato ma non risponde (snapper -c $SNAPPER_CONFIG list fallito)."
+            error "Aggiornamento annullato: senza snapshot funzionanti non si aggiorna."
+            return 2
+        fi
+        SNAP_PAC=1
+        SNAPSHOT_TAKEN=1
+        info "Copia di sicurezza del sistema (snapshot): la crea in automatico"
+        info "l'hook snap-pac durante l'aggiornamento. Se qualcosa va storto"
+        info "potrai tornare allo stato di adesso dal menu di avvio (GRUB)."
+        return 0
+    fi
+    info "Creo la copia di sicurezza del sistema (snapshot) prima di iniziare..."
+    info "Se qualcosa va storto potrai tornare allo stato di adesso dal menu di avvio (GRUB)."
+    local num=""
+    if num="$(snapper_create --type pre \
+            --cleanup-algorithm number \
+            --description "TushiOS: prima aggiornamento $(date '+%Y-%m-%d %H:%M')")"; then
+        PRE_SNAPSHOT="$num"
+        SNAPSHOT_TAKEN=1
+        info "Copia di sicurezza creata (snapshot numero $PRE_SNAPSHOT)."
+        return 0
+    fi
+    error "Creazione dello snapshot fallita. Aggiornamento annullato per sicurezza:"
+    error "senza snapshot non potresti tornare indietro se qualcosa va storto."
+    error "Controlla lo spazio libero su disco e prova: sudo snapper -c $SNAPPER_CONFIG list"
+    return 2
+}
+
+# Snapshot "post" (best effort: l'aggiornamento è già avvenuto).
+# $1 = esito da scrivere nella descrizione (riuscito|fallito|interrotto)
+create_post_snapshot() {
+    local esito="${1:-riuscito}"
+    if [[ "$POST_SNAPSHOT_DONE" -eq 1 ]]; then
+        return 0
+    fi
+    POST_SNAPSHOT_DONE=1
+    if [[ "$SNAP_PAC" -eq 1 ]]; then
+        info "Snapshot post-aggiornamento gestito dall'hook snap-pac."
+        return 0
+    fi
+    if [[ -z "$PRE_SNAPSHOT" ]]; then
+        return 0
+    fi
+    local num=""
+    if num="$(snapper_create --type post \
+            --pre-number "$PRE_SNAPSHOT" --cleanup-algorithm number \
+            --description "TushiOS: dopo aggiornamento $esito $(date '+%Y-%m-%d %H:%M')")"; then
+        info "Snapshot post-aggiornamento creato: numero $num (pre: $PRE_SNAPSHOT)."
+    else
+        warn "Snapshot post-aggiornamento non creato. Lo snapshot pre ($PRE_SNAPSHOT) resta disponibile per il ripristino."
+    fi
+    return 0
+}
+
+# Dopo uno snapshot nuovo, le voci nel menu GRUB le rigenera grub-btrfsd
+# (watch su /.snapshots), in modo asincrono: su disco lento grub-mkconfig
+# può metterci decine di secondi. Se l'utente riavvia subito in un sistema
+# rotto prima che le voci esistano, la strada di recupero da GRUB manca
+# proprio quando serve. Quindi: demone attivo => aspettiamo (max
+# GRUB_WAIT secondi) che grub-btrfs.cfg risulti rigenerato dopo l'inizio
+# dell'aggiornamento; demone fermo o attesa scaduta => avviso esplicito.
+# Non rigeneriamo GRUB noi: due grub-mkconfig concorrenti sullo stesso
+# grub.cfg (noi + demone) rischiano di corromperlo.
+check_grub_btrfsd() {
+    [[ "$SNAPSHOT_TAKEN" -eq 1 ]] || return 0
+    have systemctl || return 0
+    if [[ "$(systemctl is-active grub-btrfsd.service 2>/dev/null || true)" != "active" ]]; then
+        warn "grub-btrfsd non è attivo: le voci degli snapshot nel menu GRUB"
+        warn "potrebbero non essere aggiornate. Verifica con:"
+        warn "  systemctl status grub-btrfsd   (o: sudo grub-mkconfig -o /boot/grub/grub.cfg)"
+        return 0
+    fi
+    local wait_max="$GRUB_WAIT"
+    [[ "$wait_max" =~ ^[0-9]+$ ]] || wait_max=60
+    local deadline=$((SECONDS + wait_max)) mtime=0
+    while :; do
+        if [[ -f "$GRUB_BTRFS_CFG" ]]; then
+            mtime="$(stat -c %Y "$GRUB_BTRFS_CFG" 2>/dev/null || echo 0)"
+            # -2s di tolleranza: snapshot e rigenerazione possono cadere
+            # nello stesso secondo dell'inizio apply.
+            if [[ "$mtime" =~ ^[0-9]+$ && "$mtime" -ge $((APPLY_EPOCH - 2)) ]]; then
+                info "Voci snapshot nel menu GRUB aggiornate ($GRUB_BTRFS_CFG)."
+                return 0
+            fi
+        fi
+        [[ "$SECONDS" -ge "$deadline" ]] && break
+        sleep 3
+    done
+    warn "Le voci degli snapshot nel menu GRUB non risultano ancora rigenerate"
+    warn "($GRUB_BTRFS_CFG assente o più vecchio dell'aggiornamento)."
+    warn "Aspetta qualche minuto prima di riavviare, oppure rigenera con:"
+    warn "  sudo grub-mkconfig -o /boot/grub/grub.cfg"
+    return 0
+}
+
+# Pacchetti il cui aggiornamento richiede (o consiglia) il riavvio.
+REBOOT_PACKAGES=(linux linux-lts systemd plasma-desktop plasma-workspace kwin kwin-x11 sddm)
+declare -A VERSIONS_BEFORE=()
+
+capture_versions() {
+    local pkg ver
+    for pkg in "${REBOOT_PACKAGES[@]}"; do
+        ver="$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' || true)"
+        VERSIONS_BEFORE["$pkg"]="$ver"
+    done
+}
+
+detect_reboot_needed() {
+    REBOOT_NEEDED=0
+    local pkg ver
+    for pkg in "${REBOOT_PACKAGES[@]}"; do
+        ver="$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' || true)"
+        if [[ "$ver" != "${VERSIONS_BEFORE[$pkg]:-}" ]]; then
+            info "Pacchetto importante aggiornato: $pkg (${VERSIONS_BEFORE[$pkg]:-assente} -> ${ver:-assente})."
+            REBOOT_NEEDED=1
+        fi
+    done
+    # Kernel in esecuzione senza più i suoi moduli su disco = riavvio necessario.
+    if [[ ! -d "/usr/lib/modules/$(uname -r)" ]]; then
+        info "Il kernel in esecuzione ($(uname -r)) è stato sostituito."
+        REBOOT_NEEDED=1
+    fi
+}
+
+count_lines() {
+    # Conta le righe non vuote in $1 (0 se vuoto).
+    if [[ -z "${1:-}" ]]; then
+        echo 0
+    else
+        printf '%s\n' "$1" | grep -c . || true
+    fi
+}
+
+print_list_capped() {
+    # $1 = elenco multilinea; ne mostra al massimo 50 voci.
+    local list="$1" total
+    total="$(count_lines "$list")"
+    printf '%s\n' "$list" | head -n 50 | sed 's/^/    /'
+    if [[ "$total" -gt 50 ]]; then
+        printf '    ... e altri %d\n' "$((total - 50))"
+    fi
+}
+
+# Notifica "aggiornamenti disponibili" senza ripetere la stessa ogni 12 ore:
+# ricorda hash dell'elenco + istante; rinotifica solo se l'elenco cambia
+# o dopo 24 ore. Stato illeggibile/non scrivibile = notifica comunque.
+notify_updates_once() {
+    local total="$1" pacman_count="$2" flatpak_count="$3" list_hash="$4"
+    local state_file="$STATE_DIR/last-notify" now last_hash="" last_ts=0
+    now="$(date +%s)"
+    if [[ -r "$state_file" ]]; then
+        read -r last_hash last_ts < "$state_file" || true
+        [[ "$last_ts" =~ ^[0-9]+$ ]] || last_ts=0
+        if [[ "$last_hash" == "$list_hash" && $((now - last_ts)) -lt 86400 ]]; then
+            info "Notifica già inviata per questi aggiornamenti nelle ultime 24 ore: non la ripeto."
+            return 0
+        fi
+    fi
+    notify_user "Aggiornamenti TushiOS disponibili" \
+        "$total aggiornamenti pronti ($pacman_count sistema, $flatpak_count Flatpak). Apri «Aggiorna TushiOS» quando vuoi installarli." \
+        normal
+    mkdir -p "$STATE_DIR" 2>/dev/null || true
+    printf '%s %s\n' "$list_hash" "$now" > "$state_file" 2>/dev/null || true
+    return 0
+}
+
+do_check() {
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        info "[dry-run] Controllerei gli aggiornamenti senza applicarli:"
+        if have checkupdates; then
+            info "[dry-run]   checkupdates   (database temporaneo, sistema intatto)"
+        else
+            info "[dry-run]   pacman -Qu     (elenco dall'ultima sincronizzazione)"
+        fi
+        info "[dry-run]   flatpak remote-ls --updates"
+        info "[dry-run] Nessuna modifica effettuata."
+        return 0
+    fi
+
+    if ! have pacman; then
+        error "pacman non trovato su questa macchina."
+        error "tushios-update funziona su TushiOS / Arch Linux: qui non posso controllare nulla."
+        error "Prova 'tushios-update --apply --dry-run' per vedere il flusso simulato."
+        return 4
+    fi
+
+    acquire_lock lenient
+    info "Controllo gli aggiornamenti disponibili (senza applicarli)..."
+
+    # check_failed/flatpak_failed: un controllo fallito NON è "aggiornato".
+    # Prima, con la rete giù, checkupdates falliva, il ripiego pacman -Qu
+    # era vuoto e lo script dichiarava "Sistema aggiornato" (rc 0): il
+    # timer non notificava mai e l'utente restava indietro senza saperlo.
+    local pacman_list="" pacman_count=0 check_failed=0
+    if have checkupdates; then
+        # checkupdates usa un database temporaneo: è l'unico modo sicuro per
+        # "guardare" gli aggiornamenti senza rischiare un aggiornamento parziale.
+        # rc: 0 = aggiornamenti, 2 = nessuno, altro = errore (rete/mirror).
+        local rc=0
+        pacman_list="$(checkupdates 2>/dev/null)" || rc=$?
+        if [[ "$rc" -ne 0 && "$rc" -ne 2 ]]; then
+            check_failed=1
+            warn "checkupdates non è riuscito (rete assente o mirror irraggiungibile?):"
+            warn "ripiego su pacman -Qu, che però vede solo l'ultima sincronizzazione."
+            pacman_list="$(pacman -Qu 2>/dev/null || true)"
+        fi
+    else
+        warn "checkupdates non installato (pacchetto pacman-contrib):"
+        warn "l'elenco si basa sull'ultima sincronizzazione e potrebbe essere incompleto."
+        pacman_list="$(pacman -Qu 2>/dev/null || true)"
+    fi
+    pacman_count="$(count_lines "$pacman_list")"
+
+    local flatpak_list="" flatpak_count=0 flatpak_failed=0
+    if have flatpak; then
+        if flatpak_list="$(flatpak remote-ls --updates --columns=application,version 2>/dev/null)"; then
+            flatpak_count="$(count_lines "$flatpak_list")"
+        else
+            flatpak_failed=1
+            warn "Controllo Flatpak non riuscito (rete assente o nessun remote configurato)."
+            flatpak_list=""
+        fi
+    else
+        warn "flatpak non trovato: salto il controllo delle app Flatpak."
+    fi
+
+    local total=$((pacman_count + flatpak_count))
+    if [[ "$total" -eq 0 ]]; then
+        if [[ "$check_failed" -eq 1 || "$flatpak_failed" -eq 1 ]]; then
+            error "Controllo non riuscito: non posso dire se il sistema è aggiornato."
+            error "Controlla la connessione a Internet e riprova più tardi."
+            return 7
+        fi
+        info "Sistema aggiornato: nessun aggiornamento disponibile."
+        return 0
+    fi
+
+    info "Aggiornamenti disponibili: $pacman_count pacchetti di sistema, $flatpak_count app Flatpak."
+    if [[ "$check_failed" -eq 1 ]]; then
+        warn "Elenco parziale: il controllo completo non è riuscito, potrebbero essercene altri."
+    fi
+    if [[ "$pacman_count" -gt 0 ]]; then
+        print_list_capped "$pacman_list"
+    fi
+    if [[ "$flatpak_count" -gt 0 ]]; then
+        print_list_capped "$flatpak_list"
+    fi
+    info "Per installarli: apri «Aggiorna TushiOS» dal menu, oppure: tushios-update --apply"
+    if [[ "$NOTIFY" -eq 1 ]]; then
+        local list_hash
+        list_hash="$(printf '%s\n%s\n' "$pacman_list" "$flatpak_list" | cksum | awk '{print $1"-"$2}')"
+        notify_updates_once "$total" "$pacman_count" "$flatpak_count" "$list_hash"
+    fi
+    return 5
+}
+
+print_apply_plan() {
+    info "[dry-run] Piano di aggiornamento (nessuna modifica verrà fatta):"
+    info "[dry-run] 1. Controlli preliminari: nessun altro pacman in corso"
+    info "[dry-run]    ($PACMAN_DB_LOCK), spazio libero su /, aggiornamenti"
+    info "[dry-run]    davvero disponibili (checkupdates, database temporaneo)."
+    info "[dry-run] 2. Snapshot Btrfs pre-aggiornamento con snapper (config '$SNAPPER_CONFIG'),"
+    info "[dry-run]    se la radice è Btrfs e snapper è configurato; se snapper"
+    info "[dry-run]    è configurato ma lo snapshot fallisce, ci si ferma."
+    if [[ "$ASSUME_YES" -eq 1 ]]; then
+        info "[dry-run] 3. pacman -Syu --noconfirm   (aggiornamento COMPLETO, mai parziale)"
+    else
+        info "[dry-run] 3. pacman -Syu   (aggiornamento COMPLETO, mai parziale; domande a video)"
+    fi
+    info "[dry-run] 4. flatpak update -y (sistema) + flatpak update --user -y"
+    info "[dry-run]    come utente che ha lanciato l'aggiornamento (app per-utente)."
+    info "[dry-run] 5. Snapshot Btrfs post-aggiornamento."
+    info "[dry-run] 6. Avviso di riavvio se kernel, systemd o KDE sono stati aggiornati."
+    info "[dry-run] Registro: $LOG_FILE"
+    have pacman  || warn "[dry-run] Nota: pacman non è presente su questa macchina (non è TushiOS/Arch)."
+    have flatpak || warn "[dry-run] Nota: flatpak non è presente su questa macchina."
+    have snapper || warn "[dry-run] Nota: snapper non è presente: nessuno snapshot verrebbe creato."
+    info "[dry-run] Fine simulazione."
+}
+
+# Interruzione (Ctrl-C / SIGTERM) durante l'aggiornamento: pacman potrebbe
+# aver lasciato il sistema a metà. Chiudiamo la coppia di snapshot con
+# esito "interrotto" e diamo subito la strada del rollback, invece di
+# sparire in silenzio. Installata solo dopo lo snapshot pre.
+on_interrupt() {
+    local sig="$1"
+    trap - INT TERM HUP
+    error "Aggiornamento interrotto ($sig). Il sistema potrebbe essere aggiornato solo in parte."
+    create_post_snapshot "interrotto"
+    check_grub_btrfsd
+    if [[ -n "$PRE_SNAPSHOT" ]]; then
+        error "Snapshot di sicurezza pre-aggiornamento: numero $PRE_SNAPSHOT."
+    fi
+    error "Non spegnere il computer: riprova 'tushios-update --apply' per completare,"
+    error "oppure torna indietro con: tushios-update --rollback-info"
+    notify_user "Aggiornamento TushiOS interrotto" \
+        "Il sistema potrebbe essere aggiornato solo in parte. Riprova l'aggiornamento o usa il rollback." critical
+    case "$sig" in
+        INT) exit 130 ;;
+        HUP) exit 129 ;;
+        *)   exit 143 ;;
+    esac
+}
+
+do_apply() {
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        print_apply_plan
+        return 0
+    fi
+
+    if ! have pacman; then
+        error "pacman non trovato su questa macchina."
+        error "tushios-update funziona su TushiOS / Arch Linux: qui non posso aggiornare nulla."
+        error "Prova 'tushios-update --apply --dry-run' per vedere il flusso simulato."
+        return 4
+    fi
+
+    if [[ "$EUID" -ne 0 ]]; then
+        if [[ -n "${TUSHIOS_UPDATE_PKEXEC:-}" ]]; then
+            error "Privilegi insufficienti anche dopo pkexec. Aggiornamento annullato."
+            return 6
+        fi
+        if have pkexec; then
+            info "=== Aggiornamento TushiOS ==="
+            info "Tra un attimo il sistema ti chiede la password di amministratore"
+            info "(la stessa che usi per accedere, se sei l'utente principale):"
+            info "serve per installare gli aggiornamenti. Poi questa finestra"
+            info "mostra l'avanzamento: non chiuderla e non spegnere il computer"
+            info "finché non leggi l'esito finale."
+            local self
+            self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+            local -a args=(--apply)
+            [[ "$ASSUME_YES" -eq 1 ]] && args+=(--yes)
+            [[ "$FORCE" -eq 1 ]] && args+=(--force)
+            [[ "$PAUSE" -eq 1 ]] && args+=(--pause)
+            # Niente exec: se l'utente annulla o sbaglia la password,
+            # pkexec esce (126/127) senza aver mai avviato lo script
+            # elevato, e con exec anche --pause moriva con lui: la
+            # finestra si chiudeva senza spiegazione. Restando in vita
+            # restituiamo il codice di pkexec e la pausa di main()
+            # tiene aperta la finestra con l'esito leggibile.
+            local pk_rc=0
+            TUSHIOS_UPDATE_PKEXEC=1 pkexec "$self" "${args[@]}" || pk_rc=$?
+            if [[ "$pk_rc" -eq 126 || "$pk_rc" -eq 127 ]]; then
+                error "Password annullata o non accettata: nessun aggiornamento fatto."
+                error "Il sistema è rimasto com'era. Riprova quando vuoi da"
+                error "«Aggiorna TushiOS» nel menu."
+            fi
+            return "$pk_rc"
+        fi
+        error "Per aggiornare servono i privilegi di amministratore e pkexec non è disponibile."
+        error "Riprova con: sudo tushios-update --apply"
+        return 6
+    fi
+
+    if ! acquire_lock strict; then
+        return 1
+    fi
+    APPLY_EPOCH="$(date +%s)"
+    rotate_log
+    info "=== Inizio aggiornamento TushiOS ==="
+    info "Non chiudere questa finestra e non spegnere il computer"
+    info "finché non leggi l'esito finale qui sotto."
+
+    # Un altro pacman/PackageKit (es. Discover) sta già lavorando: fermarsi
+    # PRIMA dello snapshot, con un messaggio chiaro, invece di creare uno
+    # snapshot inutile e far fallire pacman con "unable to lock database"
+    # (che suona come un guasto e fa pensare al rollback: sistema intatto).
+    if [[ -e "$PACMAN_DB_LOCK" ]]; then
+        error "Un altro gestore di pacchetti è già in esecuzione (lock: $PACMAN_DB_LOCK)."
+        error "Chiudi Discover o aspetta che finisca, poi riprova. Il sistema non è stato toccato."
+        error "Se sei certo che nessun aggiornamento è in corso (es. dopo un crash),"
+        error "il lock può essere rimasto da un processo morto: riavvia e riprova."
+        return 3
+    fi
+
+    # Spazio disco: sotto ~1 GiB liberi su / l'aggiornamento rischia di
+    # morire a metà transazione (lo scenario peggiore): ci si ferma prima.
+    # Tra 1 e 3 GiB si avvisa soltanto (su Btrfs df è approssimativo:
+    # snapshot e compressione rendono lo spazio "vero" difficile da stimare).
+    local free_kb=""
+    free_kb="$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+    if [[ "$free_kb" =~ ^[0-9]+$ ]]; then
+        if [[ "$free_kb" -lt 1048576 ]]; then
+            error "Spazio libero su / insufficiente ($((free_kb / 1024)) MiB): aggiornamento annullato."
+            error "Libera spazio (cestino, vecchi snapshot con Btrfs Assistant) e riprova."
+            error "Il sistema non è stato toccato."
+            notify_user "Aggiornamento TushiOS annullato" \
+                "Spazio su disco insufficiente: libera spazio e riprova." critical
+            return 1
+        elif [[ "$free_kb" -lt 3145728 ]]; then
+            warn "Spazio libero su / basso ($((free_kb / 1024)) MiB): l'aggiornamento potrebbe fallire."
+        fi
+    fi
+
+    # Controllo preliminare (database temporaneo, sistema intatto):
+    # - rete giù/mirror irraggiungibile: ci si ferma PRIMA dello snapshot,
+    #   con la causa vera, invece di snapshot + pacman fallito + allarme
+    #   rollback per un sistema in realtà non toccato;
+    # - nessun aggiornamento (sistema e Flatpak): niente snapshot inutile
+    #   a ogni click su «Aggiorna» (polluzione e spazio), esito pulito.
+    if [[ "$FORCE" -eq 0 ]] && have checkupdates; then
+        local cu_list="" cu_rc=0
+        cu_list="$(checkupdates 2>/dev/null)" || cu_rc=$?
+        if [[ "$cu_rc" -ne 0 && "$cu_rc" -ne 2 ]]; then
+            error "Non riesco a contattare i repository (rete assente o mirror irraggiungibile?)."
+            error "Aggiornamento annullato prima di iniziare: il sistema non è stato toccato."
+            error "Controlla la connessione a Internet e riprova."
+            notify_user "Aggiornamento TushiOS annullato" \
+                "Repository irraggiungibili (rete?): il sistema non è stato toccato." critical
+            return 7
+        fi
+        if [[ "$cu_rc" -eq 2 ]]; then
+            local fp_list="" fp_rc=0
+            if have flatpak; then
+                fp_list="$(flatpak remote-ls --updates --columns=application,version 2>/dev/null)" || fp_rc=$?
+                # Anche le app Flatpak del singolo utente: da root il
+                # controllo sopra vede solo l'installazione di sistema,
+                # e dichiareremmo "già aggiornato" con app utente indietro.
+                local fp_user_list="" fp_user_rc=0
+                if [[ -n "$(invoking_user)" ]]; then
+                    fp_user_list="$(run_as_invoking_user flatpak remote-ls --user --updates --columns=application,version 2>/dev/null)" || fp_user_rc=$?
+                fi
+                if [[ "$fp_user_rc" -ne 0 ]]; then
+                    fp_rc="$fp_user_rc"
+                elif [[ -n "$fp_user_list" ]]; then
+                    fp_list="${fp_list:+$fp_list$'\n'}$fp_user_list"
+                fi
+            fi
+            if [[ "$fp_rc" -eq 0 && -z "$fp_list" ]]; then
+                info "Sistema già aggiornato: nessun aggiornamento disponibile."
+                info "Nessuno snapshot creato e nessuna modifica fatta."
+                return 0
+            fi
+            info "Pacchetti di sistema già aggiornati; proseguo per le app Flatpak."
+        else
+            info "Aggiornamenti di sistema disponibili: $(count_lines "$cu_list") pacchetti."
+        fi
+    elif [[ "$FORCE" -eq 0 ]]; then
+        warn "checkupdates non installato: salto il controllo preliminare."
+    fi
+
+    local snap_rc=0
+    create_pre_snapshot || snap_rc=$?
+    if [[ "$snap_rc" -eq 2 ]]; then
+        error "=== Aggiornamento annullato prima di iniziare ==="
+        notify_user "Aggiornamento TushiOS annullato" \
+            "Lo snapshot di sicurezza non è riuscito: il sistema non è stato toccato." critical
+        return 1
+    fi
+
+    trap 'on_interrupt INT' INT
+    trap 'on_interrupt TERM' TERM
+    # HUP = finestra del terminale chiusa a metà aggiornamento: senza
+    # trap lo script moriva in silenzio, niente snapshot post né
+    # notifica, e pacman poteva restare a metà transazione senza che
+    # nessuno lo dicesse. Con la trap chiudiamo la coppia di snapshot
+    # e avvisiamo con notifica (la finestra è già sparita).
+    trap 'on_interrupt HUP' HUP
+
+    capture_versions
+
+    local -a pacman_args=(-Syu)
+    [[ "$ASSUME_YES" -eq 1 ]] && pacman_args+=(--noconfirm)
+    info "Aggiorno il sistema: pacman ${pacman_args[*]}"
+    info "Può volerci qualche minuto: prima scarica, poi installa."
+    info "Non chiudere questa finestra e non spegnere il computer."
+    if [[ "$ASSUME_YES" -eq 0 ]]; then
+        info "Pacman potrebbe fare domande in inglese: per «Proceed with"
+        info "installation? [Y/n]» premi Invio. Se chiede di sostituire o"
+        info "rimuovere un pacchetto in conflitto, di solito la risposta"
+        info "proposta (Invio) è quella giusta; in caso di dubbio, lascia"
+        info "la finestra aperta e chiedi aiuto prima di rispondere."
+    fi
+    # Niente pipe/tee: pacman deve parlare direttamente col terminale,
+    # così le domande (conflitti, sostituzioni) restano leggibili e rispondibili.
+    # Il dettaglio dei pacchetti lo registra già /var/log/pacman.log.
+    if ! pacman "${pacman_args[@]}"; then
+        trap - INT TERM HUP
+        error "L'aggiornamento del sistema (pacman) NON è riuscito."
+        create_post_snapshot "fallito"
+        check_grub_btrfsd
+        if [[ -n "$PRE_SNAPSHOT" ]]; then
+            error "Puoi tornare allo stato precedente: snapshot numero $PRE_SNAPSHOT."
+            error "Istruzioni: tushios-update --rollback-info"
+        elif [[ "$SNAP_PAC" -eq 1 ]]; then
+            error "Lo snapshot pre-aggiornamento è stato creato dall'hook snap-pac:"
+            error "elencalo con 'sudo snapper -c $SNAPPER_CONFIG list'."
+            error "Istruzioni: tushios-update --rollback-info"
+        else
+            error "Nessuno snapshot disponibile per il ripristino (vedi avvisi qui sopra)."
+        fi
+        error "Non riavviare subito: prima riprova «Aggiorna TushiOS» per"
+        error "completare l'aggiornamento, oppure usa lo snapshot qui sopra."
+        error "Dettagli dell'errore qui sopra e in /var/log/pacman.log."
+        error "Se l'errore parla di chiavi/firme o conflitti, controlla le news su"
+        error "archlinux.org prima di riprovare: non forzare con --force/rimozione lock."
+        notify_user "Aggiornamento TushiOS fallito" \
+            "Il sistema potrebbe non essere aggiornato del tutto. Vedi /var/log/tushios-update.log" critical
+        return 1
+    fi
+    info "Pacchetti di sistema aggiornati."
+
+    local flatpak_failed=0
+    if have flatpak; then
+        info "Aggiorno le app Flatpak di sistema: flatpak update -y"
+        if ! flatpak update -y; then
+            flatpak_failed=1
+            warn "Aggiornamento Flatpak (sistema) non riuscito."
+        fi
+        # App installate per il singolo utente: da root non si vedono.
+        # Le aggiorniamo come quell'utente (privilegi abbassati).
+        local inv_name=""
+        inv_name="$(invoking_user | awk '{print $2}')"
+        if [[ -n "$inv_name" ]]; then
+            info "Aggiorno anche le app Flatpak dell'utente $inv_name..."
+            if ! run_as_invoking_user flatpak update --user -y; then
+                flatpak_failed=1
+                warn "Aggiornamento Flatpak dell'utente $inv_name non riuscito."
+            fi
+        fi
+        if [[ "$flatpak_failed" -eq 1 ]]; then
+            warn "Il sistema è aggiornato, alcune app Flatpak no."
+            warn "Riprova più tardi da «Aggiorna TushiOS» o da Discover."
+        fi
+    else
+        warn "flatpak non trovato: salto l'aggiornamento delle app Flatpak."
+    fi
+    report_pacnew
+
+    trap - INT TERM HUP
+    create_post_snapshot "riuscito"
+    check_grub_btrfsd
+    detect_reboot_needed
+
+    if [[ "$flatpak_failed" -eq 1 ]]; then
+        # Esito parziale detto chiaramente anche nella notifica: prima
+        # usciva "completato" con rc 1, messaggio e codice in disaccordo.
+        warn "=== Sistema aggiornato, app Flatpak NO ==="
+        if [[ "$REBOOT_NEEDED" -eq 1 ]]; then
+            warn "Inoltre: RIAVVIO CONSIGLIATO (kernel, systemd o KDE aggiornati)."
+            warn "Riavvia appena puoi, poi riprova l'aggiornamento delle app."
+        fi
+        notify_user "Sistema aggiornato, app Flatpak no" \
+            "Riprova più tardi l'aggiornamento delle app Flatpak." normal
+        return 1
+    fi
+    if [[ "$SNAPSHOT_TAKEN" -eq 1 ]]; then
+        info "La copia di sicurezza di prima dell'aggiornamento è salvata:"
+        info "se nei prossimi giorni qualcosa non funziona, puoi tornare"
+        info "indietro dal menu di avvio (GRUB), voce degli snapshot."
+    fi
+    if [[ "$REBOOT_NEEDED" -eq 1 ]]; then
+        info "=== Aggiornamento completato: RIAVVIO CONSIGLIATO ==="
+        info "Kernel, systemd o ambiente KDE aggiornati: riavvia appena puoi per usarli davvero."
+        info "Puoi riavviare subito o più tardi: nessun riavvio forzato."
+        notify_user "Aggiornamento completato: riavvio consigliato" \
+            "Kernel, systemd o KDE sono stati aggiornati. Riavvia il computer appena puoi." normal
+    else
+        info "=== Aggiornamento completato ==="
+        info "Il sistema è aggiornato e non serve riavviare."
+        notify_user "Aggiornamento TushiOS completato" \
+            "Il sistema è aggiornato. Nessun riavvio necessario." low
+    fi
+    return 0
+}
+
+do_rollback_info() {
+    cat <<EOF
+Come tornare indietro (rollback) su TushiOS
+============================================
+
+Gli aggiornamenti creano uno snapshot Btrfs prima e dopo (snapper, config
+'$SNAPPER_CONFIG'). Se dopo un aggiornamento qualcosa non funziona, hai tre strade.
+
+Strada 1 — dal menu di avvio GRUB (consigliata, funziona anche se il desktop
+non parte):
+  1. Riavvia il computer.
+  2. Nel menu GRUB scegli la voce degli snapshot (sottomenu creato da
+     grub-btrfs, es. "Arch Linux snapshots" / "TushiOS snapshots").
+  3. Scegli lo snapshot con data/ora di PRIMA dell'aggiornamento andato male.
+  4. Il sistema parte in sola lettura da quello snapshot: verifica che
+     funzioni, poi rendilo definitivo (strada 2) e riavvia di nuovo.
+     In sola lettura non salvare documenti: servirebbe copiarli altrove.
+
+Strada 2 — grafica, da un sistema che si avvia (anche dallo snapshot in
+sola lettura della strada 1): apri «Btrfs Assistant» dal menu, scheda
+Snapper/Ripristina, scegli lo snapshot di prima dell'aggiornamento e
+conferma il ripristino; poi riavvia. Gestisce il layout a subvolumi
+(@, @home, @snapshots) senza terminale.
+
+Strada 3 — da terminale (anche dallo snapshot in sola lettura):
+  1. Elenca gli snapshot:        sudo snapper -c $SNAPPER_CONFIG list
+  2. Confronta cosa è cambiato:  sudo snapper -c $SNAPPER_CONFIG status <pre>..<post>
+  3. Torna allo snapshot scelto: sudo tushios-update --rollback <numero>
+  4. Riavvia.
+  --rollback sostituisce davvero il subvolume @ con una copia scrivibile
+  dello snapshot e conserva il vecchio @ come @.pre-rollback-<data>,
+  così anche il rollback è reversibile finché non lo cancelli.
+  NON usare "snapper rollback" da solo: imposta solo il subvolume di
+  default, ma su TushiOS /etc/fstab e la riga di avvio GRUB fissano
+  esplicitamente subvol=@, quindi al riavvio partirebbe di nuovo il
+  sistema rotto: il rollback sembrerebbe riuscito senza esserlo.
+
+Attenzione:
+  - Il rollback riguarda il sistema (radice /), non i tuoi documenti in /home,
+    che stanno in un subvolume separato (@home) e non vengono toccati.
+    Anche /var/log (@var_log) resta: utile per capire cosa è andato storto.
+  - Prima di un rollback, copia comunque i file importanti su un supporto esterno.
+  - Dopo un rollback riuscito, riaggiorna con «Aggiorna TushiOS» solo quando
+    il problema è capito: altrimenti reinstalleresti lo stesso guasto.
+  - Se nel menu GRUB non vedi gli snapshot, grub-btrfsd potrebbe non essere
+    attivo (systemctl status grub-btrfsd) o la configurazione di GRUB non
+    è stata rigenerata: vedi il README del pacchetto tushios-updater.
+EOF
+    if have btrfs-assistant; then
+        printf '\nBtrfs Assistant risulta installato su questa macchina (strada 2 disponibile).\n'
+    fi
+    if snapper_configured; then
+        printf '\nSnapshot presenti ora (snapper -c %s list):\n' "$SNAPPER_CONFIG"
+        snapper -c "$SNAPPER_CONFIG" list 2>/dev/null || \
+            printf '  (elenco non leggibile senza privilegi: prova con sudo)\n'
+    else
+        printf '\nNota: su questa macchina snapper non risulta configurato (config "%s").\n' "$SNAPPER_CONFIG"
+        printf 'Senza snapshot Btrfs il rollback guidato non è disponibile.\n'
+    fi
+    return 0
+}
+
+# Rollback VERO per il layout TushiOS (@ @home @snapshots @var_log).
+#
+# Perché non "snapper rollback": quello crea una copia scrivibile dello
+# snapshot e la imposta come subvolume di DEFAULT. Ma Calamares scrive in
+# /etc/fstab "subvol=/@" per / e grub-mkconfig mette "rootflags=subvol=@"
+# nella riga di avvio principale: il kernel monta @ esplicitamente e il
+# default non viene mai consultato. Risultato: rollback "riuscito" che al
+# riavvio rimonta il sistema rotto. Qui invece sostituiamo @ stesso:
+#   1. mount del top-level (subvolid=5) in una dir temporanea;
+#   2. mv @ @.pre-rollback-<data>   (il sistema attuale resta, reversibile)
+#   3. btrfs subvolume snapshot @snapshots/<n>/snapshot @   (copia rw)
+# Al riavvio GRUB/fstab puntano ancora a subvol=@, che ora È il sistema
+# ripristinato. Funziona anche avviati in sola lettura da uno snapshot
+# GRUB (la radice corrente non viene toccata). /home e /var/log sono
+# subvolumi fratelli: intatti. Il vecchio @ va cancellato a mano dopo la
+# verifica (occupa spazio): lo diciamo a fine comando, non lo facciamo noi.
+do_rollback() {
+    local num="$ROLLBACK_NUM"
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        info "[dry-run] Rollback allo snapshot $num (nessuna modifica verrà fatta):"
+        info "[dry-run] 1. Verifiche: radice Btrfs, config snapper '$SNAPPER_CONFIG',"
+        info "[dry-run]    snapshot $SNAPSHOTS_DIR/$num/snapshot esistente."
+        info "[dry-run] 2. Snapshot di sicurezza del sistema attuale (se scrivibile)."
+        info "[dry-run] 3. Mount top-level Btrfs (subvolid=5), rinomina @ in"
+        info "[dry-run]    @.pre-rollback-<data> e copia scrivibile dello snapshot $num in @."
+        info "[dry-run] 4. Riavvio manuale: parte il sistema ripristinato (subvol=@)."
+        info "[dry-run] Fine simulazione."
+        return 0
+    fi
+
+    if [[ "$EUID" -ne 0 ]]; then
+        if [[ -n "${TUSHIOS_UPDATE_PKEXEC:-}" ]]; then
+            error "Privilegi insufficienti anche dopo pkexec. Rollback annullato."
+            return 6
+        fi
+        if have pkexec; then
+            info "Servono i privilegi di amministratore: chiedo la password..."
+            local self
+            self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+            local -a args=(--rollback "$num")
+            [[ "$ASSUME_YES" -eq 1 ]] && args+=(--yes)
+            [[ "$PAUSE" -eq 1 ]] && args+=(--pause)
+            # Niente exec, come in do_apply: --pause deve sopravvivere
+            # a un annullamento della password.
+            local pk_rc=0
+            TUSHIOS_UPDATE_PKEXEC=1 pkexec "$self" "${args[@]}" || pk_rc=$?
+            return "$pk_rc"
+        fi
+        error "Per il rollback servono i privilegi di amministratore e pkexec non è disponibile."
+        error "Riprova con: sudo tushios-update --rollback $num"
+        return 6
+    fi
+
+    if ! have btrfs || ! have findmnt || ! have mount; then
+        error "Strumenti mancanti (btrfs/findmnt/mount): rollback non possibile qui."
+        return 4
+    fi
+    local fstype
+    fstype="$(root_fstype)"
+    if [[ "$fstype" != "btrfs" ]]; then
+        error "La radice non è Btrfs (è: $fstype): nessuno snapshot da ripristinare."
+        return 4
+    fi
+    if ! snapper_configured; then
+        error "Snapper non è configurato (manca la config '$SNAPPER_CONFIG'): rollback annullato."
+        return 4
+    fi
+    local snap_path="$SNAPSHOTS_DIR/$num/snapshot"
+    if [[ ! -d "$snap_path" ]]; then
+        error "Snapshot $num non trovato ($snap_path assente). Elenco: sudo snapper -c $SNAPPER_CONFIG list"
+        return 1
+    fi
+    if ! btrfs subvolume show "$snap_path" >/dev/null 2>&1; then
+        error "$snap_path non è un subvolume Btrfs: rollback annullato, sistema intatto."
+        return 1
+    fi
+
+    # Dispositivo della radice: findmnt può dare "/dev/vda2[/@]".
+    local root_src root_dev root_opts cur_subvol=""
+    root_src="$(findmnt -no SOURCE / 2>/dev/null || true)"
+    root_dev="${root_src%%\[*}"
+    root_opts="$(findmnt -no OPTIONS / 2>/dev/null || true)"
+    case ",$root_opts," in
+        *,subvol=*) cur_subvol="${root_opts##*subvol=}"; cur_subvol="${cur_subvol%%,*}" ;;
+    esac
+    if [[ -z "$root_dev" ]]; then
+        error "Non riesco a determinare il dispositivo della radice: rollback annullato."
+        return 1
+    fi
+
+    if ! acquire_lock strict; then
+        return 1
+    fi
+    info "=== Rollback TushiOS allo snapshot $num ==="
+    info "Sistema attuale: $root_dev (subvol=${cur_subvol:-?}); /home non verrà toccata."
+
+    if [[ "$ASSUME_YES" -ne 1 ]]; then
+        if [[ ! -t 0 ]]; then
+            error "Conferma richiesta ma nessun terminale: usa --yes solo se sei sicuro."
+            return 2
+        fi
+        printf 'Il sistema verrà sostituito con lo snapshot %s al prossimo riavvio.\n' "$num"
+        printf 'Scrivi RIPRISTINA per confermare: '
+        local answer=""
+        read -r answer || true
+        if [[ "$answer" != "RIPRISTINA" ]]; then
+            info "Rollback annullato dall'utente. Nessuna modifica fatta."
+            return 0
+        fi
+    fi
+
+    # Snapshot di sicurezza del sistema attuale, solo se siamo avviati in
+    # scrittura da @: dallo snapshot GRUB in sola lettura snapper non può
+    # (e non serve: il vecchio @ resta comunque come @.pre-rollback-*).
+    if [[ "$cur_subvol" == "/@" || "$cur_subvol" == "@" ]]; then
+        local safety=""
+        if safety="$(snapper_create --type single --cleanup-algorithm number \
+                --description "TushiOS: prima del rollback allo snapshot $num")"; then
+            info "Snapshot di sicurezza del sistema attuale: numero $safety."
+        else
+            error "Snapshot di sicurezza non riuscito: rollback annullato, sistema intatto."
+            return 1
+        fi
+    else
+        info "Avviato da subvol=${cur_subvol:-?} (snapshot GRUB?): salto lo snapshot"
+        info "di sicurezza; il vecchio @ resta comunque conservato per intero."
+    fi
+
+    local mnt=""
+    mnt="$(mktemp -d "${TMPDIR:-/tmp}/tushios-rollback.XXXXXX")" || {
+        error "Impossibile creare la directory temporanea di mount."
+        return 1
+    }
+    # Pulizia garantita del mount temporaneo su ogni uscita da qui in poi.
+    # shellcheck disable=SC2064  # $mnt va espanso ora, non all'uscita
+    trap "umount '$mnt' 2>/dev/null || true; rmdir '$mnt' 2>/dev/null || true" EXIT
+    if ! mount -o subvolid=5 "$root_dev" "$mnt"; then
+        error "Mount del top-level Btrfs ($root_dev) fallito: rollback annullato."
+        return 1
+    fi
+    if [[ ! -d "$mnt/@" || ! -d "$mnt/@snapshots/$num/snapshot" ]]; then
+        error "Layout inatteso nel top-level (manca @ o @snapshots/$num/snapshot):"
+        error "rollback annullato, sistema intatto."
+        return 1
+    fi
+    local backup="@.pre-rollback-$(date '+%Y%m%d-%H%M%S')"
+    [[ -e "$mnt/$backup" ]] && backup="$backup-$$"
+    info "Conservo il sistema attuale come $backup ..."
+    if ! mv "$mnt/@" "$mnt/$backup"; then
+        error "Rinomina di @ fallita: rollback annullato, sistema intatto."
+        return 1
+    fi
+    info "Copio lo snapshot $num nel nuovo @ ..."
+    if ! btrfs subvolume snapshot "$mnt/@snapshots/$num/snapshot" "$mnt/@"; then
+        error "Copia dello snapshot fallita: rimetto a posto il sistema attuale."
+        if mv "$mnt/$backup" "$mnt/@"; then
+            error "Sistema attuale ripristinato in @. Nessun cambiamento al riavvio."
+        else
+            error "ATTENZIONE: rinomina di ritorno fallita. Il sistema attuale è in"
+            error "$backup sul top-level di $root_dev: NON riavviare, chiedi aiuto."
+        fi
+        return 1
+    fi
+    sync
+    if ! umount "$mnt"; then
+        warn "Unmount di $mnt non riuscito: verrà ripulito alla chiusura; il rollback è comunque fatto."
+    fi
+    trap - EXIT
+    rmdir "$mnt" 2>/dev/null || true
+
+    info "=== Rollback preparato: riavvia per partire dallo snapshot $num ==="
+    info "Il sistema precedente resta in $backup (top-level Btrfs): se il"
+    info "ripristino non ti convince puoi tornare indietro allo stesso modo."
+    info "Quando hai verificato che tutto funziona, libera spazio montando"
+    info "il top-level (sudo mount -o subvolid=5 $root_dev /mnt) e cancellando"
+    info "il subvolume:  sudo btrfs subvolume delete /mnt/$backup"
+    info "Nota: le voci snapshot di GRUB possono risultare datate finché"
+    info "grub-btrfsd non rigenera il menu; la voce principale è già corretta."
+    notify_user "Rollback TushiOS preparato" \
+        "Riavvia per partire dallo snapshot $num." normal
+    return 0
+}
+
+main() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --check|--apply|--rollback-info)
+                if [[ -n "$MODE" && "$MODE" != "$1" ]]; then
+                    error "Modalità in conflitto: '$MODE' e '$1'. Scegline una sola."
+                    usage >&2
+                    return 2
+                fi
+                MODE="$1"
+                ;;
+            --rollback)
+                if [[ -n "$MODE" && "$MODE" != "$1" ]]; then
+                    error "Modalità in conflitto: '$MODE' e '$1'. Scegline una sola."
+                    usage >&2
+                    return 2
+                fi
+                if [[ $# -lt 2 || ! "$2" =~ ^[0-9]+$ || "$2" -eq 0 ]]; then
+                    error "--rollback richiede il numero dello snapshot (es. --rollback 42)."
+                    error "Elenco snapshot: sudo snapper -c $SNAPPER_CONFIG list"
+                    return 2
+                fi
+                MODE="$1"
+                ROLLBACK_NUM="$2"
+                shift
+                ;;
+            --dry-run) DRY_RUN=1 ;;
+            --notify)  NOTIFY=1 ;;
+            --yes)     ASSUME_YES=1 ;;
+            --force)   FORCE=1 ;;
+            --pause)   PAUSE=1 ;;
+            -h|--help) usage; return 0 ;;
+            --version) printf 'tushios-update %s\n' "$VERSION"; return 0 ;;
+            *)
+                error "Opzione sconosciuta: $1"
+                usage >&2
+                return 2
+                ;;
+        esac
+        shift
+    done
+
+    if [[ -z "$MODE" ]]; then
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+            MODE="--apply"   # --dry-run da solo = simulazione dell'aggiornamento
+        else
+            # Senza argomenti (es. alias "aggiorna" in skel): controllo
+            # informativo, nessun privilegio, nessuna modifica. Prima era
+            # un errore d'uso: pessimo primo incontro per un ex-Windows.
+            MODE="--check"
+        fi
+    fi
+    if [[ "$ASSUME_YES" -eq 1 && "$MODE" != "--apply" && "$MODE" != "--rollback" ]]; then
+        error "--yes ha senso solo con --apply o --rollback."
+        return 2
+    fi
+    if [[ "$FORCE" -eq 1 && "$MODE" != "--apply" ]]; then
+        error "--force ha senso solo con --apply."
+        return 2
+    fi
+    if [[ "$NOTIFY" -eq 1 && "$MODE" != "--check" ]]; then
+        error "--notify ha senso solo con --check (l'aggiornamento notifica già l'esito)."
+        return 2
+    fi
+
+    local rc=0
+    case "$MODE" in
+        --check)         do_check || rc=$? ;;
+        --apply)         do_apply || rc=$? ;;
+        --rollback-info) do_rollback_info || rc=$? ;;
+        --rollback)      do_rollback || rc=$? ;;
+    esac
+
+    # Launcher da menu (Terminal=true): senza pausa la finestra si chiude
+    # appena lo script finisce e l'esito ("riavvio consigliato", errori)
+    # sparisce prima di essere letto.
+    if [[ "$PAUSE" -eq 1 && "$DRY_RUN" -eq 0 && -t 0 && -t 1 ]]; then
+        printf '\nPremi Invio per chiudere... '
+        read -r _ || true
+    fi
+    return "$rc"
+}
+
+main "$@"

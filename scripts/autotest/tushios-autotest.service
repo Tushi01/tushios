@@ -1,0 +1,45 @@
+# tushios-autotest.service — TEMPLATE per la ISO di TEST (workstream E2).
+#
+# NON va nella ISO di rilascio e NON e' installato da questo workstream:
+# l'ondata di test lo copia nel profilo di una build di prova, insieme
+# allo script, cosi' (vedi scripts/autotest/README.md, metodo A):
+#
+#   iso/airootfs/usr/local/bin/tushios-autotest          (lo script, 755)
+#   iso/airootfs/etc/systemd/system/tushios-autotest.service  (questo file)
+#   iso/airootfs/etc/systemd/system/graphical.target.wants/tushios-autotest.service
+#       -> symlink a ../tushios-autotest.service
+#
+# e aggiunge ai parametri kernel della voce di boot di test:
+#   console=tty0 console=ttyS0,115200n8
+# cosi' i risultati arrivano nel serial.log dell'host QEMU.
+#
+# Perche' WantedBy=graphical.target e non After=graphical.target:
+# After=graphical.target in un'unita' voluta da graphical.target crea
+# un ciclo di ordinamento. Qui l'ordine rispetto al desktop lo fa lo
+# script stesso (--wait: aspetta graphical.target + sessione utente,
+# in TCG possono servire minuti), il servizio parte appena possibile.
+#
+# Su sistema installato lo stesso file si puo' installare a mano per un
+# run singolo (systemctl enable --now) e poi rimuovere: non lasciarlo
+# abilitato, a ogni boot rieseguirebbe l'autotest.
+
+[Unit]
+Description=TushiOS autotest (solo build di test: risultati su seriale e journal)
+After=sddm.service NetworkManager.service tushios-flathub.service
+# Nessun Wants=network-online.target: l'autotest deve girare anche
+# offline (rete assente = WARN nei controlli, non blocco del servizio).
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# --wait 900: in TCG senza KVM il desktop puo' arrivare dopo 5-20 min
+# (docs/QEMU-HOST.md); lo script esce dall'attesa appena la sessione
+# e' pronta, quindi su KVM/nativo non si perde tempo.
+ExecStart=/usr/local/bin/tushios-autotest --wait 900 --serial /dev/ttyS0 --out /var/log/tushios-autotest.log
+# Timeout ampio: attesa (900s) + controlli in emulazione lenta.
+TimeoutStartSec=1800
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Benvenuto in TushiOS
+Name[it]=Benvenuto in TushiOS
+GenericName=Guida iniziale
+Comment=Primi passi, aggiornamenti e installazione delle app
+# Stesso basename di /etc/xdg/autostart/tushios-welcome.desktop del pacchetto
+# tushios-welcome: questo file lo maschera (precedenza XDG), quindi deve usare
+# --autostart (in live mostra sempre; installato rispetta "non mostrare piu'").
+Exec=tushios-welcome --autostart
+Icon=tushios
+Terminal=false
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=KDE;
+Categories=System;Settings;
+StartupNotify=true

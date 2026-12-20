@@ -1,0 +1,37 @@
+*filter
+:ufw-user-input - [0:0]
+:ufw-user-output - [0:0]
+:ufw-user-forward - [0:0]
+:ufw-user-limit - [0:0]
+:ufw-user-limit-accept - [0:0]
+### RULES ###
+# KDE Connect (J8): porte 1714-1764 TCP+UDP in ingresso SOLO da reti
+# private RFC1918 (192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12), mai da
+# Internet. Senza queste regole il pairing col telefono fallisce in
+# silenzio con la policy deny-incoming. Rischio residuo e come
+# rimuoverle: docs/SECURITY-AUDIT.md, nota J8. Formato tuple canonico
+# ufw (il commento e' hex, come lo scrive ufw): le regole compaiono in
+# "ufw status numbered" e sopravvivono a edit via CLI/gufw; questo
+# blocco di commento libero invece viene perso alla prima riscrittura
+# del file da parte di ufw, le tuple no.
+
+### tuple ### allow tcp 1714:1764 0.0.0.0/0 any 192.168.0.0/16 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw-user-input -p tcp -m multiport --dports 1714:1764 -s 192.168.0.0/16 -j ACCEPT
+### tuple ### allow udp 1714:1764 0.0.0.0/0 any 192.168.0.0/16 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw-user-input -p udp -m multiport --dports 1714:1764 -s 192.168.0.0/16 -j ACCEPT
+### tuple ### allow tcp 1714:1764 0.0.0.0/0 any 10.0.0.0/8 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw-user-input -p tcp -m multiport --dports 1714:1764 -s 10.0.0.0/8 -j ACCEPT
+### tuple ### allow udp 1714:1764 0.0.0.0/0 any 10.0.0.0/8 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw-user-input -p udp -m multiport --dports 1714:1764 -s 10.0.0.0/8 -j ACCEPT
+### tuple ### allow tcp 1714:1764 0.0.0.0/0 any 172.16.0.0/12 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw-user-input -p tcp -m multiport --dports 1714:1764 -s 172.16.0.0/12 -j ACCEPT
+### tuple ### allow udp 1714:1764 0.0.0.0/0 any 172.16.0.0/12 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw-user-input -p udp -m multiport --dports 1714:1764 -s 172.16.0.0/12 -j ACCEPT
+
+### END RULES ###
+### LOGGING ###
+-A ufw-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+-A ufw-user-limit -j REJECT
+-A ufw-user-limit-accept -j ACCEPT
+### END LOGGING ###
+COMMIT

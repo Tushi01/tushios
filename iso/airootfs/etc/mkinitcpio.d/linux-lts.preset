@@ -1,0 +1,11 @@
+# mkinitcpio preset per linux-lts (TushiOS)
+# Solo 'default', NIENTE 'fallback' di proposito: questo preset e'
+# condiviso live/installato e in build ISO mkinitcpio -P genererebbe
+# anche l'immagine fallback (~altri 211 MiB, vedi docs/INITRAMFS.md).
+# Un fallback ha senso solo insieme ad autodetect sul sistema
+# INSTALLATO (immagine piccola su misura + fallback generico): e' una
+# modifica coordinata preset+postinstall.sh, da testare in installazione,
+# non da fare qui da sola.
+ALL_kver="/boot/vmlinuz-linux-lts"
+PRESETS=('default')
+default_image="/boot/initramfs-linux-lts.img"

@@ -1,0 +1,68 @@
+# TushiOS: scorciatoie familiari a chi viene da Windows. Formato: attivo,predefinito,nome
+[plasmashell]
+activate application launcher=Meta,Meta,Apri il menu Start
+activate task manager entry 1=Meta+1,Meta+1,Attiva la prima app nella barra
+activate task manager entry 2=Meta+2,Meta+2,Attiva la seconda app nella barra
+activate task manager entry 3=Meta+3,Meta+3,Attiva la terza app nella barra
+activate task manager entry 4=Meta+4,Meta+4,Attiva la quarta app nella barra
+activate task manager entry 5=Meta+5,Meta+5,Attiva la quinta app nella barra
+show-on-mouse-pos=Meta+V,Meta+V,Mostra gli appunti
+
+[kwin]
+Walk Through Windows=Alt+Tab,Alt+Tab,Passa alla finestra successiva
+Expose=Ctrl+F9,Ctrl+F9,Mostra le finestre
+ExposeAll=Ctrl+F10,Ctrl+F10,Mostra le finestre di tutti i desktop
+Overview=Meta+Tab,Meta+Tab,Panoramica
+Show Desktop=Meta+D,Meta+D,Mostra il desktop
+Switch One Desktop Down=Meta+Ctrl+Down,Meta+Ctrl+Down,Desktop sotto
+Switch One Desktop Up=Meta+Ctrl+Up,Meta+Ctrl+Up,Desktop sopra
+Switch Window Down=Meta+Alt+Down,Meta+Alt+Down,Finestra sotto
+Switch Window Left=Meta+Alt+Left,Meta+Alt+Left,Finestra a sinistra
+Switch Window Right=Meta+Alt+Right,Meta+Alt+Right,Finestra a destra
+Switch Window Up=Meta+Alt+Up,Meta+Alt+Up,Finestra sopra
+Window Close=Alt+F4,Alt+F4,Chiudi finestra
+Window Maximize=Meta+PgUp,Meta+PgUp,Massimizza finestra
+Window Minimize=Meta+PgDown,Meta+PgDown,Riduci a icona
+Window Quick Tile Bottom=Meta+Down,Meta+Down,Affianca in basso
+Window Quick Tile Left=Meta+Left,Meta+Left,Affianca a sinistra
+Window Quick Tile Right=Meta+Right,Meta+Right,Affianca a destra
+Window Quick Tile Top=Meta+Up,Meta+Up,Affianca in alto
+view_actual_size=Meta+0,Meta+0,Zoom reale
+view_zoom_in=Meta++,Meta++,Ingrandisci
+view_zoom_out=Meta+-,Meta+-,Riduci
+
+[ksmserver]
+Lock Session=Meta+L,Screensaver,Blocca lo schermo
+Log Out=Ctrl+Alt+Del,Ctrl+Alt+Del,Esci
+
+[org.kde.dolphin.desktop]
+_launch=Meta+E,Meta+E,Apri File
+
+[org.kde.konsole.desktop]
+_launch=Ctrl+Alt+T,Ctrl+Alt+T,Apri Terminale
+
+# Lettore schermo Orca (audit i18n/a11y 2026-12-20): l'autostart upstream
+# e' OnlyShowIn=GNOME e orca.desktop e' NoDisplay=true. Binding diretto
+# [orca.desktop] provato in ISO5: kglobalaccel lo scarta al primo login
+# Plasma (file riscritto senza la voce, INST-17 FAIL host-side), perche'
+# il componente _launch di un desktop file NoDisplay non viene registrato.
+# Fix ISO6: launcher nostro VISIBILE tushios-orca.desktop in
+# /usr/share/applications (airootfs, con X-KDE-Shortcuts=Meta+Alt+S) e
+# binding su quello. Meta+Alt+S = stessa combinazione di GNOME
+# (Super+Alt+S). NON autostart: parte solo se l'utente la preme.
+[tushios-orca.desktop]
+_launch=Meta+Alt+S,Meta+Alt+S,Lettore schermo Orca
+
+[org.kde.spectacle.desktop]
+RectangularRegionScreenShot=Meta+Shift+S,Meta+Shift+S,Cattura area dello schermo
+_launch=Print,Print,Cattura schermata
+
+[kmix]
+decrease_volume=Volume Down,Volume Down,Volume giu
+increase_volume=Volume Up,Volume Up,Volume su
+mute=Volume Mute,Volume Mute,Silenzia
+
+# Meta+I = Impostazioni, come Win+I. Meta+. (emoji) e' gia' X-KDE-Shortcuts
+# upstream di org.kde.plasma.emojier (verificato ISO4): non duplicarla qui.
+[kdesystemsettings.desktop]
+_launch=Meta+I,Meta+I,Apri Impostazioni

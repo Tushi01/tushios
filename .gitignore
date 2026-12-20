@@ -1,0 +1,92 @@
+# TushiOS — artefatti di build archiso
+workdir/
+out/
+out-fast/
+
+# Ambiente di build locale (es. container/chroot Arch su Ubuntu)
+.build-env/
+
+# Immagini disco / ISO generate
+*.iso
+*.img
+*.qcow2
+*.vdi
+*.vmdk
+
+# Pacchetti compilati nel repo locale (il database si rigenera con repo-add)
+repo/*.pkg.tar.zst
+repo/*.pkg.tar.zst.sig
+repo/*.pkg.tar.xz
+repo/*.pkg.tar.xz.sig
+repo/*.db
+repo/*.db.tar.gz
+repo/*.files
+repo/*.files.tar.gz
+# ...ma tieni la directory nel repo
+!repo/.gitkeep
+
+# Artefatti di makepkg / build pacchetti
+pkg/
+src/
+*.pkg.tar.*
+*.src.tar.*
+*.log
+
+# Chiavi e segreti — MAI nel repository
+*.key
+*.pem
+*.p12
+*.pfx
+*.gpg
+# ...unica eccezione: la chiave PUBBLICA del pacchetto tushios-keyring
+# (modello archlinux-keyring). Mai materiale segreto in quel file: il
+# PKGBUILD fallisce se contiene pacchetti di chiave segreta.
+!packages/tushios-keyring/keyrings/tushios.gpg
+*.asc
+*.kbx
+gnupg/
+.gnupg/
+private-keys-v1.d/
+.env
+.env.*
+!.env.example
+secring.*
+*.secret
+credentials*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Sistema operativo / file manager
+.DS_Store
+Thumbs.db
+Desktop.ini
+*~
+
+# Editor e IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*.swn
+.#*
+\#*\#
+*.sublime-project
+*.sublime-workspace
+.project
+.settings/
+*.kate-swp
+.vm/
+
+# Evidenze di test: i log delle run vanno nel repo (docs/test-evidence/README.md)
+!docs/test-evidence/**/*.log
+
+# Cache locali e metadati di sincronizzazione snapshot GitHub (mai nel repo:
+# possono contenere percorsi locali e SHA di altri repository)
+.cache/
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*

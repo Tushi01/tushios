@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Benvenuto in TushiOS
+Name[en]=Welcome to TushiOS
+GenericName=Guida iniziale
+GenericName[en]=Getting started guide
+Comment=Prime azioni senza terminale: installa, aggiorna, app, driver e aiuto
+Comment[en]=First steps without a terminal: install, update, apps, drivers and help
+Exec=tushios-welcome
+Icon=tushios
+Terminal=false
+Categories=System;Settings;
+Keywords=TushiOS;benvenuto;welcome;installa;aggiorna;app;discover;driver;nvidia;aiuto;primi passi;wifi;rete;impostazioni;
+StartupNotify=true
+StartupWMClass=tushios-welcome

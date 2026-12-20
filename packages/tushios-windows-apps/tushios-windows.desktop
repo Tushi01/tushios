@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Programmi Windows
+Name[en]=Windows Programs
+GenericName=Programmi Windows installati
+GenericName[en]=Installed Windows programs
+Comment=Installa, avvia e rimuovi programmi Windows (.exe/.msi) con un clic
+Comment[en]=Install, launch and remove Windows programs (.exe/.msi) in one click
+Exec=tushios-windows
+Icon=application-x-msdownload
+Terminal=false
+Categories=System;Utility;
+Keywords=windows;exe;msi;programmi;installa;wine;
+StartupNotify=true
+StartupWMClass=tushios-windows

@@ -1,0 +1,28 @@
+# Scriptlet pacman per tushios-updater.
+# Attiva il timer di controllo per tutti gli utenti (solo notifica, mai
+# aggiornamento forzato). `systemctl --global` crea solo link simbolici:
+# funziona anche in chroot durante la costruzione della ISO.
+
+post_install() {
+  systemctl --global enable tushios-update-check.timer >/dev/null 2>&1 || true
+  systemd-tmpfiles --create /usr/lib/tmpfiles.d/tushios-updater.conf >/dev/null 2>&1 || true
+  echo ">>> TushiOS updater installato."
+  echo ">>> Controllo aggiornamenti periodico attivo (solo notifica)."
+  echo ">>> Per gli snapshot di sicurezza servono: radice Btrfs + snapper"
+  echo ">>> configurato (config 'root') + grub-btrfs + btrfs-assistant. Vedi:"
+  echo ">>>   /usr/share/doc/tushios-updater/README.md"
+}
+
+post_upgrade() {
+  # Idempotente: riabilita il timer (nel caso un aggiornamento precedente
+  # lo avesse perso) e ricrea il log se tmpfiles.conf è cambiato.
+  # Il preset 90-tushios-updater.preset dichiara lo stesso default per
+  # `systemctl preset-all`; lo scriptlet garantisce l'attivazione subito,
+  # anche in chroot durante la costruzione della ISO.
+  systemctl --global enable tushios-update-check.timer >/dev/null 2>&1 || true
+  systemd-tmpfiles --create /usr/lib/tmpfiles.d/tushios-updater.conf >/dev/null 2>&1 || true
+}
+
+pre_remove() {
+  systemctl --global disable tushios-update-check.timer >/dev/null 2>&1 || true
+}

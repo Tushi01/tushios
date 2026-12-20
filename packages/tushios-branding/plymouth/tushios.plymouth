@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=TushiOS
+Description=Tema di avvio originale TushiOS (logo, wordmark e barra di progresso su blu notte)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/tushios
+ScriptFile=/usr/share/plymouth/themes/tushios/tushios.script

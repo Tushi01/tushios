@@ -1,0 +1,21 @@
+[Unit]
+Description=TushiOS: controllo aggiornamenti disponibili (solo avviso, mai installazione automatica)
+Documentation=file:///usr/share/doc/tushios-updater/README.md
+# Niente After=network-online.target: è un target di SISTEMA, in una unit
+# utente non ordina nulla. Se la rete non è ancora su, --check esce con
+# codice 7 (controllo non riuscito) e il timer riprova alla prossima
+# scadenza: mai un falso "sistema aggiornato".
+
+[Service]
+Type=oneshot
+# Servizio UTENTE (systemd --user): gira nella sessione grafica, quindi la
+# notifica desktop arriva davvero, e non ha privilegi di amministratore.
+# --check non applica nulla: gli aggiornamenti restano sempre una scelta
+# dell'utente (mai forzati, come da specifica TushiOS).
+ExecStart=/usr/bin/tushios-update --check --notify
+# 5 = aggiornamenti disponibili, 3 = controllo/aggiornamento già in corso,
+# 7 = controllo non riuscito (rete assente): esiti normali, non errori
+# del servizio (restano comunque scritti nel journal).
+SuccessExitStatus=3 5 7
+Nice=10
+IOSchedulingClass=idle

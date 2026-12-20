@@ -1,0 +1,17 @@
+# TushiOS (I1, docs/PERF-4GB.md §5): maschera l'autostart upstream di
+# Discover (verificato in discover 6.8.4: /etc/xdg/autostart/
+# org.kde.discover.notifier.desktop, Exec=/usr/lib/DiscoverNotifier
+# --check-delay 20). Questo file utente con lo stesso nome e Hidden=true
+# lo disabilita secondo la spec XDG Autostart, rispettata da Plasma 6.
+# Motivo: su PC 4 GB il notifier resta residente (Qt, ~30-60 MB) e fa
+# check periodici di rete/CPU solo per aggiornamenti Flatpak/fwupd;
+# gli aggiornamenti di sistema passano da tushios-updater. Discover
+# resta installato e avviabile a mano dal menu. Per riattivarlo basta
+# cancellare questo file da ~/.config/autostart/.
+[Desktop Entry]
+Type=Application
+Name=Discover
+# Exec obbligatorio per Type=Application (desktop-file-validate):
+# con Hidden=true non viene mai eseguito, la maschera resta totale.
+Exec=/usr/lib/DiscoverNotifier --check-delay 20
+Hidden=true

@@ -1,0 +1,114 @@
+# Maintainer: TushiOS contributors
+# Pacchetto locale del monorepo TushiOS, modello archlinux-keyring:
+# chiave PUBBLICA di firma in /usr/share/pacman/keyrings/ + hook ALPM e
+# scriptlet che eseguono `pacman-key --populate tushios`.
+#
+# SCHELETRO (2026-12-20): keyrings/tushios.{gpg,trusted,revoked} sono
+# VUOTI perché la chiave vera non esiste ancora (la genera/custodisce
+# Mannadi offline, docs/RELEASE-PROCESS.md §1). Il pacchetto builda e
+# avvisa, ma NON va in iso/packages.x86_64 e non va pubblicato finché
+# la chiave vera non è inserita: cerimonia in README.md, gate B3 in
+# docs/RELEASE-GATES.md. Mai chiavi private qui dentro: package()
+# fallisce se trova pacchetti segreti o formati incoerenti.
+# Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
+pkgname=tushios-keyring
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Chiave pubblica di firma TushiOS per pacman (pacman-key --populate tushios)"
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+depends=(
+  'pacman'  # pacman-key e hook ALPM
+)
+install=tushios-keyring.install
+source=(
+  "tushios.gpg::file://$startdir/keyrings/tushios.gpg"
+  "tushios-trusted::file://$startdir/keyrings/tushios-trusted"
+  "tushios-revoked::file://$startdir/keyrings/tushios-revoked"
+  "tushios-keyring.hook::file://$startdir/hooks/tushios-keyring.hook"
+  'README.md'
+)
+sha256sums=('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+            '77edf0b83ef3da071dc93a48e9a1acaebcba28d68f39ffdae9cb0b6a47406b35'
+            '94223b8a536a485f18478475ee042b3bd1ed4ecbd0120ad6b0e9d6c066b9daef')
+
+package() {
+  # --- Validazione del materiale chiave (fail-closed) -------------------
+  # trusted: righe "<FPR 40 hex maiuscolo>:4:"; revoked: "<FPR>" per riga.
+  local line fpr
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" ]] && continue
+    if [[ ! "$line" =~ ^[0-9A-F]{40}:4:$ ]]; then
+      echo "ERRORE: tushios-trusted: riga non valida: '$line' (atteso <FINGERPRINT>:4:)" >&2
+      return 1
+    fi
+  done < "$srcdir/tushios-trusted"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" ]] && continue
+    if [[ ! "$line" =~ ^[0-9A-F]{40}$ ]]; then
+      echo "ERRORE: tushios-revoked: riga non valida: '$line' (atteso un fingerprint per riga)" >&2
+      return 1
+    fi
+  done < "$srcdir/tushios-revoked"
+
+  if [[ ! -s "$srcdir/tushios.gpg" ]]; then
+    # Scheletro: buildabile per non rompere scripts/repo.sh, ma deve
+    # essere impossibile non accorgersene.
+    if [[ -s "$srcdir/tushios-trusted" ]]; then
+      echo "ERRORE: tushios-trusted non vuoto ma tushios.gpg vuoto: fiducia senza chiave." >&2
+      return 1
+    fi
+    echo "ATTENZIONE: tushios-keyring SCHELETRO senza chiave pubblica:" >&2
+    echo "  non aggiungere a iso/packages.x86_64 e non pubblicare finché" >&2
+    echo "  la chiave vera non è inserita (vedi README.md, gate B3)." >&2
+  else
+    if [[ ! -s "$srcdir/tushios-trusted" ]]; then
+      echo "ERRORE: tushios.gpg non vuoto ma tushios-trusted vuoto: chiave senza fiducia dichiarata." >&2
+      return 1
+    fi
+    command -v gpg >/dev/null 2>&1 || {
+      echo "ERRORE: gpg assente: impossibile verificare tushios.gpg, build bloccata." >&2
+      return 1
+    }
+    # Mai materiale segreto nel pacchetto/repo: solo chiave pubblica.
+    if gpg --batch --list-packets "$srcdir/tushios.gpg" 2>/dev/null \
+        | grep -qi 'secret.*key packet'; then
+      echo "ERRORE: tushios.gpg contiene pacchetti di chiave SEGRETA: esporta solo la pubblica (gpg --export)." >&2
+      return 1
+    fi
+    # Coerenza trusted <-> chiavi primarie presenti nel file, entrambe
+    # le direzioni: niente fiducia per chiavi assenti, niente chiavi
+    # primarie non dichiarate fidate.
+    local primaries trusted_fprs
+    primaries="$(gpg --batch --with-colons --show-keys "$srcdir/tushios.gpg" 2>/dev/null \
+      | awk -F: '$1 == "pub" { p = 1; next } $1 == "fpr" && p { print $10; p = 0 }' | sort -u)"
+    if [[ -z "$primaries" ]]; then
+      echo "ERRORE: tushios.gpg non contiene chiavi pubbliche leggibili (gpg --show-keys)." >&2
+      return 1
+    fi
+    trusted_fprs="$(cut -d: -f1 "$srcdir/tushios-trusted" | sort -u)"
+    if [[ "$primaries" != "$trusted_fprs" ]]; then
+      echo "ERRORE: fingerprint in tushios-trusted diversi dalle chiavi primarie in tushios.gpg." >&2
+      echo "  primarie in tushios.gpg: $(echo "$primaries" | tr '\n' ' ')" >&2
+      echo "  dichiarate in trusted:   $(echo "$trusted_fprs" | tr '\n' ' ')" >&2
+      return 1
+    fi
+  fi
+
+  # --- Installazione (layout archlinux-keyring) -------------------------
+  install -Dm644 "$srcdir/tushios.gpg" \
+    "$pkgdir/usr/share/pacman/keyrings/tushios.gpg"
+  install -Dm644 "$srcdir/tushios-trusted" \
+    "$pkgdir/usr/share/pacman/keyrings/tushios-trusted"
+  install -Dm644 "$srcdir/tushios-revoked" \
+    "$pkgdir/usr/share/pacman/keyrings/tushios-revoked"
+
+  install -Dm644 "$srcdir/tushios-keyring.hook" \
+    "$pkgdir/usr/share/libalpm/hooks/tushios-keyring.hook"
+
+  install -Dm644 "$srcdir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

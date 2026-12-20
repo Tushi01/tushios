@@ -1,0 +1,72 @@
+{
+  "name": "TushiOS",
+  "version": "0.1-alpha",
+  "license": "GPL-3.0-or-later",
+  "comment": "Palette originale TushiOS. Gradiente firma ciano -> blu -> viola su blu notte; nessun asset Microsoft.",
+  "colors": {
+    "navyDeep": "#070B1E",
+    "navy": "#0B1533",
+    "indigo": "#141038",
+    "ink": "#0F172A",
+    "blue": "#2563EB",
+    "blueDeep": "#1E40AF",
+    "sky": "#38BDF8",
+    "cyan": "#22D3EE",
+    "cyanPale": "#67E8F9",
+    "teal": "#0E7490",
+    "violet": "#7C3AED",
+    "violetDeep": "#4C1D95",
+    "purple": "#A855F7",
+    "light": "#F4F7FF",
+    "textDark": "#111827",
+    "textLight": "#F8FAFC",
+    "textMutedOnDark": "#A8B3C7",
+    "errorOnDark": "#FCA5A5",
+    "glassDark": "#B30F172A",
+    "glassBorder": "#33FFFFFF",
+    "textMutedOnLight": "#52607A",
+    "borderLight": "#DCE4F5",
+    "blueDarkText": "#1D4ED8",
+    "violetDarkText": "#6D28D9",
+    "violetPressed": "#5B21B6",
+    "warningOnDark": "#FCD34D"
+  },
+  "derivedTints": {
+    "comment": "Tinte chiare derivate per superfici light (welcome): fondi icona/hover/hint. Non colori primari.",
+    "tints": ["#DBEAFE", "#CCFBF1", "#EDE9FE", "#FAE8FF", "#EFF4FF", "#E2EAFB", "#E0EAFF", "#A8BEEB"]
+  },
+  "gradient": {
+    "angleDeg": 135,
+    "stops": [
+      { "offset": 0.0, "color": "#22D3EE" },
+      { "offset": 0.45, "color": "#2563EB" },
+      { "offset": 1.0, "color": "#7C3AED" }
+    ]
+  },
+  "typography": {
+    "fontFamily": "Inter",
+    "fallback": "Noto Sans",
+    "displayWeight": 700,
+    "bodyWeight": 400
+  },
+  "shape": {
+    "radiusCardPx": 24,
+    "radiusControlPx": 12,
+    "radiusPillPx": 999
+  },
+  "usage": {
+    "wallpaper": "Fondo navy/indigo, petali bloom ciano-blu-viola a destra, sinistra calma per icone",
+    "sddm": "Wallpaper + velo navy 25%, card vetro scuro, accento ciano sui focus, pulsante gradiente blu -> viola",
+    "plymouth": "Fondo navyDeep -> indigo, logo 168px, barra progresso gradiente firma",
+    "logo": "Squircle gradiente firma, T bianca, punto cyanPale"
+  },
+  "assets": {
+    "logo": "/usr/share/icons/hicolor/scalable/apps/tushios.svg",
+    "logoPng": "/usr/share/pixmaps/tushios.png",
+    "wallpaperSvg": "/usr/share/backgrounds/tushios/default.svg",
+    "wallpaperPng": "/usr/share/backgrounds/tushios/default.png",
+    "wallpaperPng4k": "/usr/share/backgrounds/tushios/default-3840x2160.png",
+    "sddmTheme": "/usr/share/sddm/themes/tushios",
+    "plymouthTheme": "/usr/share/plymouth/themes/tushios"
+  }
+}

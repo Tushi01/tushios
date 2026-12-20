@@ -1,0 +1,25 @@
+# TushiOS: impostazioni GRUB del sistema INSTALLATO
+# (le voci di avvio live stanno in iso/grub/ e iso/syslinux/, non qui;
+# niente efiboot/: il boot UEFI della ISO e' GRUB, non systemd-boot).
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=5
+GRUB_TIMEOUT_STYLE=menu
+GRUB_DISTRIBUTOR="TushiOS"
+# Boot pulito come in live (B-04), ma SENZA fsck.mode=skip: sul disco
+# installato il controllo filesystem deve poter girare.
+# splash: Plymouth tema tushios anche da installato (hook plymouth
+# dopo udev riscritto da postinstall.sh, Theme=tushios in
+# etc/plymouth/plymouthd.conf). Fallback: Esc = messaggi, oppure
+# plymouth.enable=0 disablehooks=plymouth dalla voce di recovery.
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=false vt.global_cursor_default=0"
+GRUB_CMDLINE_LINUX=""
+GRUB_PRELOAD_MODULES="part_gpt part_msdos"
+GRUB_TERMINAL_INPUT=console
+GRUB_GFXMODE=auto
+GRUB_GFXPAYLOAD_LINUX=keep
+# Menu navy leggibile anche senza tema (il tema live gfxmenu sta
+# sull'ISO, non viene installato su disco in v0.1-alpha).
+GRUB_COLOR_NORMAL="light-gray/black"
+GRUB_COLOR_HIGHLIGHT="white/blue"
+# Rileva Windows in dual boot (richiede il pacchetto os-prober).
+GRUB_DISABLE_OS_PROBER=false

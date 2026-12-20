@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Programma Windows
+Comment=Spiega perche' un programma Windows (.exe/.msi) non si avvia su TushiOS
+Exec=/usr/local/bin/tushios-exe-info %f
+Icon=application-x-msdownload
+NoDisplay=true
+MimeType=application/x-msdownload;application/x-msi;application/vnd.microsoft.portable-executable;
+Categories=Utility;

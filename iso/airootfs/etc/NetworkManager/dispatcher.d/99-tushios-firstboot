@@ -1,0 +1,23 @@
+#!/bin/sh
+# TushiOS (audit firstboot 2026-12-20): quando una connessione diventa
+# attiva, riprova subito i passi firstboot che richiedono rete.
+# Prima si ritentava solo al reboot: primo login senza Wi-Fi, Wi-Fi
+# collegato dopo (anche una settimana dopo, senza riavviare) =
+# Discover senza Flathub e mirrorlist live mai aggiornato per tutta
+# la sessione.
+# Le unit sono condizionate (stamp /var/lib/tushios/flathub-done,
+# stamp /run + cmdline archiso per reflector): a regime questo
+# dispatcher costa una systemctl start che viene saltata. systemd
+# serializza le attivazioni della stessa unit, niente corse con
+# boot/timer. --no-block: il dispatcher non deve mai ritardare
+# NetworkManager. Uscita sempre 0.
+# Permessi: NetworkManager esegue solo script root, eseguibili e non
+# scrivibili da gruppo/altri (0:0:755 in profiledef.sh).
+case "$2" in
+    up|connectivity-change)
+        systemctl start --no-block \
+            tushios-flathub.service \
+            tushios-reflector-live.service >/dev/null 2>&1 || true
+        ;;
+esac
+exit 0

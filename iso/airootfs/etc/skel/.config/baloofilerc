@@ -1,0 +1,16 @@
+# TushiOS: indicizzazione Baloo spenta di serie (4 GB RAM, dischi lenti).
+# L'utente puo' riattivarla da Impostazioni > Ricerca file.
+# Vedi docs/PERF-4GB.md: Baloo acceso indicizza contenuti in background
+# (CPU + I/O continui, database in ~/.local/share/baloo) ed e' la prima
+# causa di "PC lento appena installato" su HDD. La ricerca per nome file
+# in Dolphin/KRunner resta disponibile anche da spento.
+[Basic Settings]
+Indexing-Enabled=false
+
+[General]
+# Se l'utente riattiva l'indicizzazione: solo nomi file, niente
+# estrazione contenuti (baloo_file_extractor), e solo la Home
+# (spec 4 GB: "ricerca file solo per la cartella Home"), mai dischi
+# esterni o partizioni Windows montate.
+only basic indexing=true
+folders[$e]=$HOME/

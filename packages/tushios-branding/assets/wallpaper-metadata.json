@@ -1,0 +1,16 @@
+{
+  "KPackageStructure": "Plasma/Wallpaper",
+  "KPlugin": {
+    "Authors": [
+      {
+        "Name": "TushiOS contributors"
+      }
+    ],
+    "Category": "Wallpaper",
+    "Description": "Sfondo originale TushiOS \"bloom\": petali di luce ciano, blu e viola su blu notte",
+    "Id": "TushiOS",
+    "License": "GPL-3.0-or-later",
+    "Name": "TushiOS",
+    "Version": "0.1-alpha"
+  }
+}

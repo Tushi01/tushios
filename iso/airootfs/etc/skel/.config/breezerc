@@ -1,0 +1,6 @@
+# TushiOS: angoli arrotondati e ombre contenute (chiavi ignorate se non supportate).
+[Common]
+RoundedCorners=true
+OutlineCloseButton=false
+ShadowSize=ShadowMedium
+ShadowStrength=128

@@ -1,0 +1,22 @@
+[Unit]
+Description=TushiOS: aggiungi il remote Flathub per Discover
+After=NetworkManager.service
+# Niente Wants=network-online.target (audit firstboot 2026-12-20):
+# senza NetworkManager-wait-online abilitato il target non garantisce
+# nulla, e tirarlo a ogni boot per sempre era il rilievo perf §3.7.
+# Lo script aspetta una rotta di default; i retry in sessione arrivano
+# dal dispatcher NetworkManager (connessione attiva) e da
+# tushios-flathub.timer (ogni 30 min finche' non riesce). Nessun
+# Before=display-manager: richiede rete, non deve ritardare il login.
+# Stamp solo a successo: dopo, questa unit viene saltata e il timer
+# non parte piu'. Se l'utente rimuove il remote a mano resta rimosso.
+ConditionPathExists=!/var/lib/tushios/flathub-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/tushios-firstboot flathub
+# 60 s attesa rotta + 60 s remote-add + 120 s appstream + margine.
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

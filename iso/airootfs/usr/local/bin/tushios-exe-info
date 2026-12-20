@@ -1,0 +1,12 @@
+#!/bin/sh
+# TushiOS: doppio click su .exe/.msi. Wine non e' in v1 (spec): invece
+# dell'errore criptico "nessuna applicazione associata", spiega in
+# italiano cosa succede e dove trovare l'alternativa.
+nome=$(basename -- "${1:-programma}")
+testo="\"$nome\" e' un programma per Windows: su TushiOS non puo' essere avviato direttamente.
+
+Cerca l'alternativa in Discover (menu Start > Discover): quasi tutti i programmi hanno una versione per TushiOS o un equivalente gratuito. Se ti serve proprio questo programma, chiedi a chi te lo ha dato se esiste una versione per Linux."
+if command -v kdialog >/dev/null 2>&1; then
+  exec kdialog --title "Programma Windows" --msgbox "$testo"
+fi
+printf '%s\n' "$testo"

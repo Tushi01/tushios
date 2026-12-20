@@ -1,0 +1,43 @@
+# TushiOS: la rete la gestisce NetworkManager (GUI, Wi-Fi, utenti
+# Windows). Il preset upstream 90-systemd.preset abilita anche
+# systemd-networkd + wait-online: in live wait-online falliva
+# (networkd senza configurazione) e i due gestori si contendevano
+# DHCP (bug B-07). Questo preset in /etc vince su /usr/lib (prima
+# corrispondenza). Le unita' sono anche mascherate in system/
+# perche' l'airootfs viene copiato nel sistema installato: per usare
+# networkd al posto di NM: systemctl unmask systemd-networkd.service
+# systemd-networkd-wait-online.service
+disable systemd-networkd.service
+disable systemd-networkd-wait-online.service
+disable systemd-networkd.socket
+# systemd-resolved NON e' il resolver di design: DNS da NetworkManager
+# (dhcp=internal, NM scrive /etc/resolv.conf; docs/PRIVACY.md,
+# SECURITY-AUDIT NET-06). Run05 lo ha trovato enabled+in ascolto su
+# 53/5353/5355 in live senza symlink/preset in airootfs (abilitazione
+# da meccanismo di build non tracciato, preset upstream 90-systemd
+# "enable systemd-resolved.service"): preset disable qui + mask in
+# system/systemd-resolved.service (come networkd) lo rendono
+# deterministico live e installato. Per usarlo: unmask + enable +
+# dns=systemd-resolved in NetworkManager conf.d.
+disable systemd-resolved.service
+enable NetworkManager.service
+# systemd-oomd: su Arch NON e' attivo di default (90-systemd.preset
+# upstream non lo elenca, 99-default.preset Arch e' "disable *" e Arch
+# non applica i preset all'installazione). Il preset da solo quindi non
+# basta: l'abilitazione effettiva e' il symlink in
+# system/multi-user.target.wants/ (live, copiato nell'installato) piu'
+# systemctl enable e config slice/soglie 4 GB nel postinstall Calamares.
+enable systemd-oomd.service
+# Plymouth (P0-2): start/read-write in sysinit, quit/quit-wait prima
+# del display manager (SDDM e' After=plymouth-quit.service), splash
+# anche a spegnimento/riavvio. Le unita' sono condizionate a cmdline
+# (splash / !plymouth.enable=0): senza splash restano inattive e il
+# boot non si blocca. Symlink wants equivalenti in airootfs system/
+# (il preset da solo non crea symlink in build ISO).
+enable plymouth-start.service
+enable plymouth-read-write.service
+enable plymouth-quit.service
+enable plymouth-quit-wait.service
+enable plymouth-halt.service
+enable plymouth-poweroff.service
+enable plymouth-reboot.service

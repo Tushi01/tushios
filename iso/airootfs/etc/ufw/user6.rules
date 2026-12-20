@@ -1,0 +1,32 @@
+*filter
+:ufw6-user-input - [0:0]
+:ufw6-user-output - [0:0]
+:ufw6-user-forward - [0:0]
+:ufw6-user-limit - [0:0]
+:ufw6-user-limit-accept - [0:0]
+### RULES ###
+# KDE Connect (J8), equivalente IPv6 di user.rules: porte 1714-1764
+# TCP+UDP in ingresso SOLO da indirizzi non globali, cioe' ULA
+# fc00::/7 (l'equivalente RFC1918) e link-local fe80::/10 (stesso
+# segmento di rete, non instradabile). Nessuna regola per indirizzi
+# IPv6 globali: da Internet resta tutto DROP. Rischio residuo e come
+# rimuoverle: docs/SECURITY-AUDIT.md, nota J8. Formato tuple canonico
+# ufw (commento hex): sopravvive a edit via CLI/gufw, questo blocco
+# di commento libero no.
+
+### tuple ### allow tcp 1714:1764 ::/0 any fc00::/7 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw6-user-input -p tcp -m multiport --dports 1714:1764 -s fc00::/7 -j ACCEPT
+### tuple ### allow udp 1714:1764 ::/0 any fc00::/7 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw6-user-input -p udp -m multiport --dports 1714:1764 -s fc00::/7 -j ACCEPT
+### tuple ### allow tcp 1714:1764 ::/0 any fe80::/10 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw6-user-input -p tcp -m multiport --dports 1714:1764 -s fe80::/10 -j ACCEPT
+### tuple ### allow udp 1714:1764 ::/0 any fe80::/10 in comment=4b444520436f6e6e6563742028736f6c6f204c414e207072697661746129
+-A ufw6-user-input -p udp -m multiport --dports 1714:1764 -s fe80::/10 -j ACCEPT
+
+### END RULES ###
+### LOGGING ###
+-A ufw6-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+-A ufw6-user-limit -j REJECT
+-A ufw6-user-limit-accept -j ACCEPT
+### END LOGGING ###
+COMMIT

@@ -1,0 +1,14 @@
+[SddmGreeterTheme]
+Name=TushiOS
+Description=Tema di login originale TushiOS (sfondo bloom, card vetro scuro, font Inter)
+Author=TushiOS contributors
+Copyright=(c) 2026 TushiOS contributors
+License=GPL-3.0-or-later
+Type=sddm-theme
+Version=0.1-alpha
+Screenshot=background.png
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=tushios
+Theme-API=2.0
+QtVersion=6

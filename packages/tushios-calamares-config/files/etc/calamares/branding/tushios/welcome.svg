@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+  <!-- Immagine welcome TushiOS. Palette TushiOS: navy #0B1533, ciano #22D3EE, blu #2563EB, viola #7C3AED. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070B1E"/>
+      <stop offset="0.55" stop-color="#0B1533"/>
+      <stop offset="1" stop-color="#141038"/>
+    </linearGradient>
+    <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.45" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#7C3AED"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#bg)"/>
+  <!-- Bloom a destra, sinistra calma per il testo (come il wallpaper). -->
+  <circle cx="720" cy="60" r="190" fill="#7C3AED" opacity="0.35"/>
+  <circle cx="660" cy="330" r="160" fill="#2563EB" opacity="0.35"/>
+  <circle cx="780" cy="250" r="110" fill="#22D3EE" opacity="0.28"/>
+  <g transform="translate(64 56) scale(0.22)">
+    <rect x="28" y="28" width="456" height="456" rx="132" fill="url(#logo)"/>
+    <rect x="29" y="29" width="454" height="454" rx="131" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2"/>
+    <path fill="#ffffff" d="M144 152 Q256 126 368 152 L368 196 Q368 212 352 212 L288 212 L288 352 Q288 368 272 368 L240 368 Q224 368 224 352 L224 212 L160 212 Q144 212 144 196 Z"/>
+    <circle cx="352" cy="342" r="26" fill="#67E8F9"/>
+  </g>
+  <rect x="200" y="82" width="211" height="34" rx="17" fill="#22D3EE" opacity="0.16"/>
+  <text x="216" y="105" font-family="Inter, 'Noto Sans', sans-serif" font-size="17" font-weight="bold" fill="#67E8F9">TushiOS 0.1-alpha</text>
+  <text x="70" y="218" font-family="Inter, 'Noto Sans', sans-serif" font-size="46" font-weight="bold" fill="#F8FAFC">Benvenuto in TushiOS</text>
+  <text x="72" y="268" font-family="Inter, 'Noto Sans', sans-serif" font-size="25" fill="#A8B3C7">Familiare come Windows, libero come Linux.</text>
+  <text x="72" y="304" font-family="Inter, 'Noto Sans', sans-serif" font-size="25" fill="#A8B3C7">È tutto guidato: nulla viene toccato</text>
+  <text x="72" y="340" font-family="Inter, 'Noto Sans', sans-serif" font-size="25" fill="#A8B3C7">finché non confermi tu.</text>
+</svg>

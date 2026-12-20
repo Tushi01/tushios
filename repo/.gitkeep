@@ -1,0 +1,4 @@
+# Repo locale dei pacchetti TushiOS compilati.
+# I file *.pkg.tar.zst (+ .sig) e il database (tushios.db.tar.gz,
+# rigenerato con repo-add) sono artefatti di build: vedi .gitignore.
+# Questo file tiene la directory nel repository git.

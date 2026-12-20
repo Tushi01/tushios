@@ -1,0 +1,10 @@
+# TushiOS: pannello basso flottante, alto 48px, sempre visibile.
+# alignment=132 (Qt::AlignCenter); con gli spacer in appletsrc Start/task restano centrati.
+[PlasmaViews][Panel 2]
+alignment=132
+floating=1
+panelVisibility=0
+thickness=48
+
+[PlasmaViews][Panel 2][Defaults]
+thickness=48

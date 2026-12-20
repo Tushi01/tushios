@@ -1,0 +1,6 @@
+# TushiOS — pacchetti per la buildmode 'bootstrap' (tarball).
+# NON usato dalla build ISO attuale: profiledef.sh ha buildmodes=('iso').
+# Tenuto allineato a releng nel caso si aggiunga 'bootstrap' alle
+# buildmodes (utile per installazioni via chroot/VM di test).
+base
+arch-install-scripts

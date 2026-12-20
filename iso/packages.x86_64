@@ -1,0 +1,350 @@
+# TushiOS — packages.x86_64 (profilo archiso)
+# Lista esplicita e raggruppata. Motivazioni, esclusioni e stima peso:
+# docs/PACKAGES.md. Nomi verificati sui repo ufficiali Arch (core/extra)
+# il 2026-12-19, salvo il blocco finale [tushios] (repo locale).
+# Niente AUR a runtime, niente asset Microsoft.
+
+# --- Base, kernel LTS, firmware, microcode -------------------------------
+base
+linux-lts
+# linux-lts-headers escluso di proposito: pesante, serve solo per DKMS;
+# nessun modulo DKMS di default (eventuale NVIDIA = nvidia-open-lts
+# precompilato, da offrire fuori ISO). Vedi PACKAGES.md.
+linux-firmware
+intel-ucode
+amd-ucode
+mkinitcpio
+sudo
+bash-completion
+nano
+wget
+reflector
+pacman-contrib
+# fakeroot: checkupdates (pacman-contrib) lo richiede a runtime ma su
+# Arch NON e' una sua dipendenza (solo makepkg/base-devel lo tirano):
+# senza, tushios-update --check/--apply fallisce con un fuorviante
+# "repository irraggiungibili" (bug host-side ISO5). Verificato in
+# core (DB .build-env): fakeroot 2:1.37.2-1, gia' in cache pacchetti
+# .build-env (nessun prefetch). Dichiarato anche in depends di
+# tushios-updater.
+fakeroot
+
+# --- Bootloader, diagnostica, splash -------------------------------------
+grub
+efibootmgr
+os-prober
+memtest86+
+memtest86+-efi
+# Plymouth (extra, verificato 2026-12-19: plymouth 26.134.222-3):
+# splash di avvio tema tushios (in tushios-branding,
+# /usr/share/plymouth/themes/tushios). Attivazione P0-2 POLISH-REVIEW:
+# hook mkinitcpio dopo udev (live e installato via postinstall),
+# Theme=tushios in airootfs/etc/plymouth/plymouthd.conf, "splash" nelle
+# voci principali GRUB/syslinux e in etc/default/grub (installato).
+# Fallback: voce "Grafica sicura (nomodeset)" con plymouth.enable=0 e
+# senza splash; a mano: Esc mostra i messaggi, plymouth.enable=0
+# disablehooks=plymouth disattiva del tutto. Da ri-verificare in VM.
+plymouth
+# syslinux: obbligatorio per bootmode bios.syslinux; mkinitcpio-archiso:
+# hook archiso nell'initramfs live. Senza, build/boot falliscono.
+syslinux
+mkinitcpio-archiso
+
+# --- Filesystem, snapshot Btrfs, strumenti disco -------------------------
+btrfs-progs
+dosfstools
+exfatprogs
+ntfs-3g
+e2fsprogs
+xfsprogs
+cryptsetup
+parted
+snapper
+snap-pac
+grub-btrfs
+# inotify-tools: optdepend di grub-btrfs, serve a grub-btrfsd per
+# aggiornare le voci snapshot nel menu GRUB. Il servizio va abilitato
+# in airootfs (workstream airootfs), qui c'e' solo il pacchetto.
+inotify-tools
+btrfs-assistant
+smartmontools
+udisks2
+gvfs
+gvfs-mtp
+
+# --- Rete, Bluetooth, audio ----------------------------------------------
+networkmanager
+wpa_supplicant
+modemmanager
+bluez
+bluez-utils
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+alsa-utils
+sof-firmware
+
+# --- Sicurezza, memoria, aggiornamenti firmware --------------------------
+ufw
+gufw
+zram-generator
+fwupd
+
+# --- Grafica / driver open -----------------------------------------------
+mesa
+vulkan-intel
+vulkan-radeon
+# vulkan-swrast (lavapipe, audit docs/VULKAN-ICD-AUDIT.md 2026-12-20):
+# ICD Vulkan su CPU. Senza, in VM senza virgl/Venus (QEMU virtio-vga,
+# VirtualBox, VMware senza 3D) e su GPU senza driver Vulkan non esiste
+# NESSUN device Vulkan: kwin logga "querying vulkan devices failed" a
+# ogni start e le app Vulkan falliscono invece di ripiegare su CPU.
+# Fedora/Ubuntu lo includono di serie in mesa-vulkan-drivers; Arch lo
+# splitta, va esplicito. Verificato in extra (DB .build-env):
+# vulkan-swrast 1:26.3.2-1, 2,4 MB compressi / 13 MiB installati,
+# dipendenze gia' in ISO. NON e' un fix per il crash-loop kwin ISO7
+# (H3 debole, vedi FORENSIC-KWIN.md): il loader enumera comunque gli
+# ICD radv/anv, il loro probing fallito resta nei log. Su hardware
+# reale il device CPU viene deprioritizzato rispetto alla GPU.
+# Richiede prefetch host-side prima del rebuild ISO8 (non in cache).
+vulkan-swrast
+# libva-mesa-driver NON e' piu' un pacchetto (audit A2 2026-12-19,
+# count=0 su archlinux.org): e' assorbito in mesa, che lo dichiara in
+# provides (libva-mesa-driver=1:26.3.2). VA-API AMD/Intel via mesa +
+# intel-media-driver qui sotto. Non reintrodurre la riga.
+intel-media-driver
+switcheroo-control
+power-profiles-daemon
+usbutils
+pciutils
+
+# --- KDE Plasma essenziale (NON plasma-meta intero, NON kde-applications)
+# Sottoinsieme esplicito del gruppo "plasma" di extra (Plasma 6.8).
+plasma-desktop
+plasma-workspace
+kwin
+systemsettings
+kscreen
+powerdevil
+plasma-nm
+plasma-pa
+plasma-systemmonitor
+plasma-disks
+plasma-browser-integration
+plasma-integration
+bluedevil
+polkit-kde-agent
+kde-cli-tools
+kde-gtk-config
+kdeplasma-addons
+kmenuedit
+kinfocenter
+ksystemstats
+kactivitymanagerd
+drkonqi
+aurorae
+kwallet-pam
+kwalletmanager
+qt6-wayland
+# qt6-translations (finding I6): traduzioni runtime di Qt stesso
+# (pulsanti standard OK/Annulla/Applica, dialoghi file/stampa delle
+# app Qt/PyQt6 come tushios-welcome). Senza, quelle stringhe restano
+# in inglese anche con locale italiano: KDE traduce le sue, non
+# quelle di Qt. Pacchetto unico tutte le lingue (niente split -it
+# su Arch), nessuna dipendenza: 16,9 MB installati, 2,1 compressi.
+# Verificato in extra: qt6-translations 6.12.1-1.
+qt6-translations
+xorg-xwayland
+# ATTENZIONE: plasma-x11-session NON esiste piu' dai repo Arch.
+# Plasma 6.8 (in extra dal 2026-10) ha rimosso la sessione X11:
+# sessione Wayland unica, app X11 via xorg-xwayland. Il fallback X11
+# previsto dalla spec non e' piu' realizzabile con pacchetti ufficiali
+# (kwin-x11 e' solo AUR: escluso per policy). Vedi PACKAGES.md.
+#plasma-x11-session
+
+# --- Login manager ---------------------------------------------------------
+# SDDM e' ancora in extra (0.21.x) e resta la scelta di spec.
+# Alternativa futura: plasma-login-manager (gia' in extra, greeter
+# Wayland); migrazione da valutare, non in questa lista.
+sddm
+sddm-kcm
+
+# --- Tema Windows 11 con soli pacchetti ufficiali ------------------------
+# Niente sweet-kde / win11os-kde / win11-icon-theme (AUR): look ottenuto
+# con Breeze + Kvantum + Papirus + layout in /etc/skel.
+breeze
+breeze-gtk
+breeze-cursors
+kvantum
+papirus-icon-theme
+
+# --- Font liberi (niente Segoe UI) ----------------------------------------
+# Il nome ufficiale Arch e' inter-font; ttf-inter non esiste.
+inter-font
+noto-fonts
+noto-fonts-emoji
+ttf-liberation
+# Carlito/Caladea (J3): metric-compatibili con Calibri/Cambria, i font
+# di default dei documenti Office/Windows. Senza, LibreOffice ripiega
+# su Liberation e impaginazione/tabelle dei .docx/.xlsx si spostano.
+# La sostituzione Calibri->Carlito, Cambria->Caladea e' gia' configurata
+# in skel (workstream I5): questi pacchetti la rendono effettiva.
+# Verificati in extra (cache .build-env, 2026-12-19): carlito
+# 20230509-2 (2,7 MB installati), caladea 20200113-4 (0,3 MB).
+ttf-carlito
+ttf-caladea
+ttf-dejavu
+ttf-jetbrains-mono
+
+# --- App KDE essenziali ----------------------------------------------------
+dolphin
+kio-extras
+ffmpegthumbs
+kdegraphics-thumbnailers
+konsole
+kate
+ark
+gwenview
+okular
+spectacle
+kcalc
+# KDE Connect (J3): equivalente di "Collegamento al telefono" di
+# Windows (notifiche, clipboard, invio file, controllo remoto da
+# Android/iOS). Quasi tutte le dipendenze KF6/Qt6 sono gia' in ISO:
+# incremento ~11 MB installati. sshfs (optdepend, browsing filesystem
+# del telefono) escluso di proposito. ATTENZIONE airootfs/ufw: servono
+# le porte 1714-1764 TCP+UDP in LAN, altrimenti il pairing fallisce
+# in silenzio. Verificato in extra: kdeconnect 26.12.0-1.
+kdeconnect
+filelight
+print-manager
+system-config-printer
+cups
+# Scanner (audit default-apps 2026-12-20): senza, una multifunzione
+# stampa (cups+IPP driverless) ma non scansiona da GUI. skanpage e'
+# l'app KDE (OCR tesseract gia' in ISO via spectacle); sane-airscan
+# abilita gli scanner di rete eSCL/AirScan, il protocollo delle
+# multifunzione moderne (come IPP per la stampa). Verificati in extra
+# (DB .build-env): skanpage 26.12.0-1, sane-airscan 0.99.38-1.
+# Richiedono prefetch host-side prima del rebuild ISO5.
+skanpage
+sane-airscan
+# nss-mdns: risoluzione .local e scoperta stampanti IPP/mDNS
+# (avahi e' gia' dipendenza di cups, ma senza nss-mdns i nomi .local
+# non si risolvono e la stampante di rete puo' non comparire).
+# Verificato in extra: nss-mdns 0.15.1-3. Prefetch prima di ISO5.
+nss-mdns
+# kdialog: dialoghi da script; serve all'handler .exe/.msi
+# (airootfs /usr/local/bin/tushios-exe-info) che spiega in italiano
+# perche' un programma Windows non si avvia, invece dell'errore
+# criptico "nessuna applicazione associata". Verificato in extra:
+# kdialog 26.12.0-1 (0,8 MB). Prefetch prima di ISO5.
+kdialog
+# kup: backup grafico dei file utente su disco esterno (modulo KDE
+# in Impostazioni di sistema, modalita' sincronizzata rsync: file
+# normali leggibili ovunque). Lo snapshot Btrfs protegge il sistema,
+# non la Home: senza kup l'utente ex-Windows non ha backup file da
+# GUI. Niente bup (modalita' versionata) in prima battuta: vedi
+# docs/BACKUP.md. Verificato in extra (DB .build-env 2026-12-20):
+# kup 6.8.4-1 (2,8 MB installati, gruppo plasma); dipendenze KF6/Qt6
+# gia' in ISO tranne libgit2 (+llhttp). Prefetch prima di ISO6:
+# kup, libgit2, llhttp (non ancora in cache).
+kup
+
+# --- Accessibilita' (J3) ----------------------------------------------------
+# Orca: screen reader, equivalente dell'Assistente vocale (Narrator)
+# di Windows. Senza, un utente cieco/ipovedente non puo' usare ne'
+# la live ne' l'installer: per un prodotto che punta agli utenti
+# Windows e' un requisito, non un extra. NON va in autostart: si
+# attiva da Impostazioni > Accessibilita' o con Super+Alt+S.
+# speech-dispatcher da solo e' MUTO: il sintetizzatore e' un suo
+# optdepend, quindi espeak-ng (voce italiana inclusa) va esplicito,
+# stessa trappola di vlc/vlc-plugins-all. Incremento totale dello
+# stack ~125 MB installati, ~24 MB compressi (gtk3/python/at-spi2
+# gia' in ISO via Firefox/GIMP). Verificati in extra: orca 51.2-1,
+# speech-dispatcher 0.12.1-3, espeak-ng 1.52.0-1.
+orca
+speech-dispatcher
+espeak-ng
+
+# --- Applicazioni principali ----------------------------------------------
+firefox
+firefox-i18n-it
+libreoffice-fresh
+libreoffice-fresh-it
+# libreoffice-qt6 NON e' un pacchetto Arch (esiste su Debian/Alpine):
+# su Arch l'integrazione Qt6/KF6 e' dentro libreoffice-fresh.
+vlc
+# vlc da solo NON riproduce quasi nulla (audit A2): su Arch i codec
+# sono split in vlc-plugin-* (optdepends di vlc). vlc-plugins-all e'
+# il metapacchetto ufficiale che li tira tutti (ffmpeg, ass/freetype
+# per i sottotitoli, smb, pulse, x264/x265...). Senza, "video che non
+# parte" al primo uso, contro spec.
+vlc-plugins-all
+gimp
+# Correttore ortografico italiano per Firefox/LibreOffice (optdepend
+# hunspell-dictionary di firefox; libreoffice-fresh-it non lo tira).
+hunspell-it
+
+# --- Codec multimediali -----------------------------------------------------
+ffmpeg
+# gst-plugins-base: plugin base veri e propri; gli altri tirano solo
+# gst-plugins-base-libs. Senza mancano elementi base di playback.
+gst-plugins-base
+gst-plugins-good
+gst-plugins-bad
+gst-plugins-ugly
+gst-libav
+gst-plugin-pipewire
+
+# --- Archivi ----------------------------------------------------------------
+7zip
+unrar
+zip
+unzip
+
+# --- Flatpak + Discover ------------------------------------------------------
+# Su Arch il pacchetto si chiama "discover" (non plasma-discover) e il
+# backend Flatpak e' compilato dentro: NON esiste un pacchetto
+# discover-flatpak-backend / plasma-discover-backend-flatpak; basta
+# flatpak installato (optdepend di discover). Flathub va aggiunto come
+# remote in airootfs/primo avvio.
+# packagekit-qt6 escluso di proposito: Discover gestisce solo
+# Flatpak+fwupd; gli aggiornamenti di sistema passano da
+# tushios-updater (pacman -Syu completo + snapshot), niente rischio
+# di aggiornamenti parziali via PackageKit. Vedi PACKAGES.md.
+flatpak
+discover
+flatpak-kcm
+xdg-desktop-portal
+xdg-desktop-portal-kde
+xdg-user-dirs
+xdg-utils
+
+# --- Live / installer (strumenti ufficiali) ---------------------------------
+arch-install-scripts
+squashfs-tools
+rsync
+openssh
+# python-pyqt6 e' in extra (6.12.1), NON e' un pacchetto locale:
+# stava nel blocco [tushios] per errore (audit A2). E' depends di
+# tushios-welcome; resta esplicito per contratto della lista.
+python-pyqt6
+
+# --- Repo locale [tushios] — ATTIVI, richiedono repo popolato --------------
+# Questi 5 pacchetti NON sono in core/extra:
+# - calamares: su Arch esiste solo in AUR (verificato 2026-12-19);
+#   va ricompilato dal PKGBUILD AUR (o da sorgente) e pubblicato nel
+#   repo locale firmato [tushios]. Mai AUR a runtime.
+# - tushios-*: pacchetti del progetto (packages/ nel repo).
+# Restano ATTIVI di proposito: la lista e' il contratto della ISO e
+# una build senza installer/branding deve fallire subito e in modo
+# evidente, non produrre in silenzio una ISO monca. Per una build
+# smoke-test prima che il repo locale esista, commentare temporaneamente
+# SOLO questo blocco (procedura in docs/PACKAGES.md).
+calamares
+tushios-branding
+tushios-welcome
+tushios-updater
+tushios-calamares-config

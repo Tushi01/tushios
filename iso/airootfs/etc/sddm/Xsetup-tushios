@@ -1,0 +1,17 @@
+#!/bin/sh
+# TushiOS: allinea il layout Xkb del greeter SDDM a quello configurato
+# in /etc/X11/xorg.conf.d/00-keyboard.conf (scritto da Calamares in
+# installazione, "it" in live). Osservato host-side ISO5: al primo
+# boot installato l'indicatore tastiera del greeter mostrava "US"
+# nonostante 00-keyboard.conf it (dal secondo boot "IT"): l'InputClass
+# Xorg non sempre viene applicata prima che il greeter legga il
+# layout. DisplayCommand gira come root prima del greeter (lo Xsetup
+# upstream e' vuoto, non si perde nulla) e setxkbmap e' in ISO
+# (xorg-setxkbmap, dipendenza presente in pkglist ISO5).
+# Mai far fallire il greeter per questo: errori ignorati, exit 0.
+layout=$(sed -n 's/.*Option[[:space:]]*"XkbLayout"[[:space:]]*"\([^"]*\)".*/\1/p' \
+  /etc/X11/xorg.conf.d/00-keyboard.conf 2>/dev/null | head -n 1)
+if [ -n "$layout" ]; then
+  setxkbmap -layout "$layout" 2>/dev/null || true
+fi
+exit 0

@@ -1,0 +1,10 @@
+# TushiOS: telemetria/feedback KDE spenti esplicitamente di serie
+# (privacy by default, docs/PRIVACY.md). FeedbackLevel=0 e'
+# KUserFeedback::Provider::NoTelemetry: e' lo stesso file/gruppo/chiave
+# che scrive Impostazioni di sistema > Feedback (kcm_feedback,
+# feedbacksettings.kcfg in plasma-workspace 6.8.4: kcfgfile
+# "PlasmaUserFeedback", gruppo [Global], chiave FeedbackLevel, default
+# NoTelemetry). Lo leggono plasmashell e Discover. Non e' bloccato:
+# l'utente puo' alzarlo da Impostazioni > Feedback in qualsiasi momento.
+[Global]
+FeedbackLevel=0

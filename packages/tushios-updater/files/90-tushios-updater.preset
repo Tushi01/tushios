@@ -1,0 +1,4 @@
+# TushiOS: il controllo periodico degli aggiornamenti (solo notifica) è
+# attivo di serie per ogni utente. Disattivabile con:
+#   systemctl --user disable --now tushios-update-check.timer
+enable tushios-update-check.timer

@@ -1,0 +1,81 @@
+# Maintainer: TushiOS contributors
+# Pacchetto locale del monorepo TushiOS. I sorgenti stanno in ./files/
+# (MAI ./src/: è la $srcdir di makepkg, che la svuota a ogni build) e sono
+# elencati in source=() con sha256 reali: il pacchetto si builda anche
+# copiando questa sola cartella fuori dal monorepo.
+# Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
+pkgname=tushios-updater
+pkgver=0.1.3
+pkgrel=2
+pkgdesc="Aggiornamenti guidati TushiOS: pacman -Syu completo, Flatpak, snapshot Btrfs pre/post, rollback"
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+depends=(
+  'bash'
+  'pacman'
+  'pacman-contrib'  # checkupdates: controllo senza toccare il db di sistema
+  'fakeroot'        # richiesto a runtime da checkupdates, NON e' depends di pacman-contrib su Arch
+  'libnotify'       # notify-send
+  'polkit'          # pkexec per --apply
+  'systemd'         # systemctl --global nello scriptlet, timer utente
+  'util-linux'      # flock, findmnt, runuser
+  'coreutils'       # df, date, cksum, tail
+  'grep'
+  'sed'
+  'gawk'            # awk
+  'btrfs-progs'     # --rollback: sostituzione del subvolume @
+)
+optdepends=(
+  'snapper: snapshot Btrfs pre/post aggiornamento e rollback'
+  'grub-btrfs: voci degli snapshot nel menu GRUB'
+  'btrfs-assistant: rollback grafico consigliato (layout a subvolumi @)'
+  'flatpak: aggiornamento delle app Flatpak (senza, viene saltato con avviso)'
+  "konsole: terminale KDE in cui mostrare l'avanzamento dell'aggiornamento"
+)
+install=tushios-updater.install
+source=(
+  "tushios-update::file://$startdir/files/tushios-update"
+  "tushios-update-check.service::file://$startdir/files/tushios-update-check.service"
+  "tushios-update-check.timer::file://$startdir/files/tushios-update-check.timer"
+  "90-tushios-updater.preset::file://$startdir/files/90-tushios-updater.preset"
+  "tushios-update.desktop::file://$startdir/files/tushios-update.desktop"
+  "org.tushios.update.policy::file://$startdir/files/org.tushios.update.policy"
+  "tushios-updater.tmpfiles::file://$startdir/files/tushios-updater.tmpfiles"
+  'README.md'
+)
+sha256sums=('96a4ab3de76771872bab7681af300cf1dcb67754951bfd7a8fdb37d1b35acf83'
+            '926da16f99f99c9e280a959a41b5f92e5ceba68d116b869f819800378f31a1c9'
+            '3ba5ff97edeb94fe7dfc9d8ac108f7a83da75ea3b6497030dc78cd6b03830920'
+            '03fc15912f6437da87703782ff9cf91416698d61fc053ec628ad2406b7de4c5b'
+            '797aa5692d2ef5fbee4477e80fd8ec55d7ac2cfb6d9fcf72e0d2eab3980cdd02'
+            'f386fc60ba26c06f1dc01812df5409593a2c66ff85a47babb9d0a56952eb1b28'
+            'b715401895ff1de236a0fa4bd495163f859387cc7f187ecdb68b2bd407f57981'
+            '7fa4c300e0dda913250ad4363ba8ae1af1d07b524f1a558c6458c42104943391')
+
+package() {
+  install -Dm755 "$srcdir/tushios-update" \
+    "$pkgdir/usr/bin/tushios-update"
+
+  # Controllo periodico come unità UTENTE: notifica nella sessione grafica,
+  # nessun privilegio, mai aggiornamento forzato (vedi README).
+  install -Dm644 "$srcdir/tushios-update-check.service" \
+    "$pkgdir/usr/lib/systemd/user/tushios-update-check.service"
+  install -Dm644 "$srcdir/tushios-update-check.timer" \
+    "$pkgdir/usr/lib/systemd/user/tushios-update-check.timer"
+  install -Dm644 "$srcdir/90-tushios-updater.preset" \
+    "$pkgdir/usr/lib/systemd/user-preset/90-tushios-updater.preset"
+
+  install -Dm644 "$srcdir/tushios-update.desktop" \
+    "$pkgdir/usr/share/applications/tushios-update.desktop"
+
+  # Policy polkit per pkexec (azione org.tushios.update, auth_admin_keep).
+  install -Dm644 "$srcdir/org.tushios.update.policy" \
+    "$pkgdir/usr/share/polkit-1/actions/org.tushios.update.policy"
+
+  install -Dm644 "$srcdir/tushios-updater.tmpfiles" \
+    "$pkgdir/usr/lib/tmpfiles.d/tushios-updater.conf"
+
+  install -Dm644 "$srcdir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

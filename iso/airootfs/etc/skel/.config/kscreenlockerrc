@@ -1,0 +1,18 @@
+# TushiOS — SOLO LIVE (bug B-05, workstream F3).
+# In live l'utente "tushios" ha password vuota: il lock automatico dopo
+# pochi minuti chiudeva la sessione dietro una richiesta di password mai
+# comunicata. Qui: niente autolock, niente lock al risveglio da sospensione.
+# Il lock manuale (menu / Meta+L) resta possibile.
+#
+# ATTENZIONE: questo file sta in /etc/skel, quindi finisce anche nelle
+# home del sistema installato, dove il lock deve funzionare normale
+# (default Plasma). Il postinstall Calamares DEVE rimuoverlo da
+# /etc/skel/.config/ e da ogni home reale, insieme a powerdevilrc e al
+# launcher installer (passo 6 di postinstall.sh). Passo esatto e residuo
+# documentati in docs/TEST-REPORT.md (nota F3). Non aggiungere qui
+# impostazioni pensate per l'installato: verrebbero cancellate con lui.
+[Daemon]
+Autolock=false
+LockOnResume=false
+# 0 = "Mai" in Impostazioni > Blocco schermo (coerente con Autolock=false).
+Timeout=0

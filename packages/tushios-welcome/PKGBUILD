@@ -1,0 +1,45 @@
+# Maintainer: TushiOS contributors
+# Pacchetto locale del monorepo: sorgenti elencati in source=() con
+# sha256 reali. Costruzione: scripts/repo.sh dalla root, oppure qui
+# `makepkg -f --nodeps`.
+pkgname=tushios-welcome
+pkgver=0.2.0
+pkgrel=7
+pkgdesc="Finestra di benvenuto di TushiOS: prime azioni senza terminale"
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+depends=('python' 'python-pyqt6')
+optdepends=(
+  'calamares: installazione guidata dalla sessione live'
+  'discover: installazione di app (con backend Flatpak/Flathub)'
+  'tushios-updater: aggiornamenti guidati tramite tushios-update'
+  'konsole: terminale in cui gira tushios-update --apply dal pulsante Aggiorna'
+  'systemsettings: schede Wi-Fi e rete / Impostazioni / Backup'
+  'kup: modulo Backup KDE (scheda Proteggi i tuoi file)'
+  'flatpak: controllo salute Flathub (avviso app non pronte)'
+  'dolphin: copia manuale dei file se kup manca'
+  'pciutils: rilevamento scheda NVIDIA via lspci'
+  'tushios-branding: icona e tema TushiOS'
+)
+source=(
+  'tushios-welcome.py'
+  'tushios-welcome.desktop'
+  'tushios-welcome-autostart.desktop'
+  'README.md'
+)
+sha256sums=('cec3c1ec1246b0deb52f38956ca2e4f5e4ba521032befe3d4d05c9c56d4c790b'
+            '65d46a7ba750912fac4f99161ba4316c4ba7cba1221eec3edeaf1322be2ab583'
+            '56c9c8640c3b477096c331c1b09f1ee6757d15999098ed335925d87977f68d39'
+            'c829774b9a1375d805ed2484b2aea91231a8340a0a94d0609e3bc3540356d011')
+
+package() {
+  install -Dm755 "$srcdir/tushios-welcome.py" \
+    "$pkgdir/usr/bin/tushios-welcome"
+  install -Dm644 "$srcdir/tushios-welcome.desktop" \
+    "$pkgdir/usr/share/applications/tushios-welcome.desktop"
+  install -Dm644 "$srcdir/tushios-welcome-autostart.desktop" \
+    "$pkgdir/etc/xdg/autostart/tushios-welcome.desktop"
+  install -Dm644 "$srcdir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

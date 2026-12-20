@@ -1,0 +1,175 @@
+# Maintainer: TushiOS contributors
+# Configurazione Calamares per TushiOS: installa in /etc/calamares.
+# Pacchetto locale del monorepo TushiOS. I sorgenti stanno in ./files/
+# (MAI ./src/: è la $srcdir di makepkg, che la svuota a ogni build:
+# rischio cancellazione dei sorgenti versionati) e sono elencati in
+# source=() con sha256 reali: il pacchetto si builda anche copiando
+# questa sola cartella fuori dal monorepo. File locali in sottocartelle: source usa
+# "nome::file://$startdir/percorso" (basename univoci); né nome::percorso
+# né il percorso relativo funzionano con makepkg (cerca solo il basename
+# in $startdir, RHS di :: deve essere un URL; verificato 2026-12-19).
+# Build via scripts/repo.sh (copia temporanea): makepkg copia i sorgenti
+# nella radice del pacchetto. package() installa solo da $srcdir.
+# Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
+pkgname=tushios-calamares-config
+pkgver=0.1.0
+pkgrel=13
+pkgdesc="Configurazione installer Calamares per TushiOS (branding, moduli, post-install)"
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+depends=(
+  'calamares'         # pacchetto locale nostro (packages/calamares/): su Arch è solo AUR
+  'tushios-branding'  # copie canoniche os-release/lsb-release copiate da postinstall.sh
+  'bash'              # interprete di postinstall.sh
+)
+optdepends=(
+  'grub: bootloader installato da Calamares'
+  'os-prober: rilevamento Windows in dual-boot'
+  'efibootmgr: voci di avvio UEFI'
+  'snapper: snapshot Btrfs configurati in post-install'
+  'flatpak: remote Flathub aggiunto in post-install'
+  'ufw: firewall abilitato in post-install'
+  'sddm: display manager abilitato in post-install'
+  'networkmanager: rete abilitata in post-install'
+)
+# I file di config non vanno sovrascritti in silenzio su un sistema installato
+# (anche se il pacchetto viene rimosso a fine installazione).
+backup=('etc/calamares/settings.conf')
+source=(
+  "settings.conf::file://$startdir/files/etc/calamares/settings.conf"
+  "bootloader.conf::file://$startdir/files/etc/calamares/modules/bootloader.conf"
+  "displaymanager.conf::file://$startdir/files/etc/calamares/modules/displaymanager.conf"
+  "finished.conf::file://$startdir/files/etc/calamares/modules/finished.conf"
+  "fstab.conf::file://$startdir/files/etc/calamares/modules/fstab.conf"
+  "grubcfg.conf::file://$startdir/files/etc/calamares/modules/grubcfg.conf"
+  "hwclock.conf::file://$startdir/files/etc/calamares/modules/hwclock.conf"
+  "keyboard.conf::file://$startdir/files/etc/calamares/modules/keyboard.conf"
+  "locale.conf::file://$startdir/files/etc/calamares/modules/locale.conf"
+  "localecfg.conf::file://$startdir/files/etc/calamares/modules/localecfg.conf"
+  "mount.conf::file://$startdir/files/etc/calamares/modules/mount.conf"
+  "networkcfg.conf::file://$startdir/files/etc/calamares/modules/networkcfg.conf"
+  "packages.conf::file://$startdir/files/etc/calamares/modules/packages.conf"
+  "partition.conf::file://$startdir/files/etc/calamares/modules/partition.conf"
+  "services-systemd.conf::file://$startdir/files/etc/calamares/modules/services-systemd.conf"
+  "shellprocess-fixhooks.conf::file://$startdir/files/etc/calamares/modules/shellprocess-fixhooks.conf"
+  "shellprocess-postinstall.conf::file://$startdir/files/etc/calamares/modules/shellprocess-postinstall.conf"
+  "unpackfs.conf::file://$startdir/files/etc/calamares/modules/unpackfs.conf"
+  "users.conf::file://$startdir/files/etc/calamares/modules/users.conf"
+  "welcome.conf::file://$startdir/files/etc/calamares/modules/welcome.conf"
+  "postinstall.sh::file://$startdir/files/etc/calamares/scripts/postinstall.sh"
+  "fix-mkinitcpio-conf.sh::file://$startdir/files/etc/calamares/scripts/fix-mkinitcpio-conf.sh"
+  "branding.desc::file://$startdir/files/etc/calamares/branding/tushios/branding.desc"
+  "logo.svg::file://$startdir/files/etc/calamares/branding/tushios/logo.svg"
+  "welcome.svg::file://$startdir/files/etc/calamares/branding/tushios/welcome.svg"
+  "slide1.svg::file://$startdir/files/etc/calamares/branding/tushios/slide1.svg"
+  "slide2.svg::file://$startdir/files/etc/calamares/branding/tushios/slide2.svg"
+  "slide3.svg::file://$startdir/files/etc/calamares/branding/tushios/slide3.svg"
+  "stylesheet.qss::file://$startdir/files/etc/calamares/branding/tushios/stylesheet.qss"
+  'README.md'
+)
+sha256sums=('20fe9d3654a952c2798be283bbb999eeeee8d4260d56135735ed98dd4433666e'
+            '81e9f9d9ac480e4e187b38bb24305ceca1d6b107888130d03ea82b36768bedf7'
+            'eadd9411de14a84af653f9a4e86ea79c2481231e443711eb278e9cc21fb9c42b'
+            '3b9cbce636c8f2d832024074dbf028bd0ab8dc4684f3c6eb0fcb91d7c17c3dc6'
+            '9378a2077919f82e0a0b2545d9111cdee5a950d5313b2226df70297bda7dfe6d'
+            'a3796e0f6c72cc668fa261820e6816e18fa0b1588343264d3c52aa472a08c927'
+            '87cbe403849ade397a0e68ae08fb3e5fb10422afca7539491dc05f7081bad04c'
+            'a806bad7a30a67ac92fcd7a93642f540a22d149ed71df7adbe25efcd91355260'
+            '0eeab1977091faef463898f188753f5d96efdfdfd9746f7af403c321b1c34798'
+            '3888ba34a7c06a370ec4e19c291385ce3235e88e38adda037f138edbdb2f680e'
+            '2ed86c94b1e8c715567e0501a0e6297e1da7aa8cbca6e72bd3457f41c1b300ea'
+            'a0bdde113023cd120ea95861e550b7c8b5fb2e705e11e93c5162f0abbaf3f28d'
+            '7334f63f35657fd6334647410a6b9b25da091e101c6a77c874621c04d0d76a76'
+            '64656a3b884924cac5a602d9ec02a115f0f0961f488095da50fec34a5d5189a9'
+            '34119a603278a544760ab5f005eb3f05b2f1a52f4bcfb30a0bb69c53fe097cec'
+            '6c495e658d52a6217ff76278d0d494e53018ca4b81daa5906eed4a3797ddd1f7'
+            'c3c2bafe9c7cad4fc73b627348adb32e0c339d281fc17db6a7e7e6ef3fa5846c'
+            '86c59ae257d5df11713329d9b7ec454a733c4137d512b23c6d0d45d2633413e6'
+            '107421d93e1e88e5061feb41dbec963c6a19b16414a502d8ddcf99f17099128a'
+            '98db69de5f382999e462d96d3fa7451e77c7a2aaab2eb5cbeedb817cbbcb4666'
+            'd121d01f9d94ce085d7f3a8a8c7a91de99a63a989157ba933b6efc540aedc03b'
+            '23fd6e98d14bc50ab8808ea9f678a08fb6b3181e263cadaffdd6c64368d3a09e'
+            'e741fccb0c9b3a306d73c2f5ba7849dfefe336d45ead51d46167e4726e83b7c6'
+            '8bd9cc324d4a7eaa09919746495c4ddb1f4df8f2f84a2393ed30359989e50442'
+            '5749f365e4c139d212761d34d2166e1a944698182a7fdb3717537a934632a730'
+            '9207995e3f0aadddc7fb5f60f1e4551d5cab84bc832dafbaaf14bc001414f13d'
+            '3a7de45ea759572ec036431d6e8ac3a9024b03919df11787251ebbdd08702882'
+            '25d3876d8a102fa8fa9aa90e961f8fb8f0b34ea8e7c9df5e720c2288d6bdddfd'
+            '21ef2a60a1fa0b5b5f7e8a4df28573765973a39e1459a6d4ad2ed72080883e50'
+            '3061922bf02772bf4ff10b705df88034c31b52e9201c7adad58c453d135211ed')
+
+package() {
+  # Sequenza installer + branding selezionato.
+  install -Dm644 "$srcdir/settings.conf" \
+    "$pkgdir/etc/calamares/settings.conf"
+
+  # Config moduli (welcome/locale/keyboard/partition/users/unpackfs/...).
+  install -Dm644 "$srcdir/bootloader.conf" \
+    "$pkgdir/etc/calamares/modules/bootloader.conf"
+  install -Dm644 "$srcdir/displaymanager.conf" \
+    "$pkgdir/etc/calamares/modules/displaymanager.conf"
+  install -Dm644 "$srcdir/finished.conf" \
+    "$pkgdir/etc/calamares/modules/finished.conf"
+  install -Dm644 "$srcdir/fstab.conf" \
+    "$pkgdir/etc/calamares/modules/fstab.conf"
+  install -Dm644 "$srcdir/grubcfg.conf" \
+    "$pkgdir/etc/calamares/modules/grubcfg.conf"
+  install -Dm644 "$srcdir/hwclock.conf" \
+    "$pkgdir/etc/calamares/modules/hwclock.conf"
+  install -Dm644 "$srcdir/keyboard.conf" \
+    "$pkgdir/etc/calamares/modules/keyboard.conf"
+  install -Dm644 "$srcdir/locale.conf" \
+    "$pkgdir/etc/calamares/modules/locale.conf"
+  install -Dm644 "$srcdir/localecfg.conf" \
+    "$pkgdir/etc/calamares/modules/localecfg.conf"
+  install -Dm644 "$srcdir/mount.conf" \
+    "$pkgdir/etc/calamares/modules/mount.conf"
+  install -Dm644 "$srcdir/networkcfg.conf" \
+    "$pkgdir/etc/calamares/modules/networkcfg.conf"
+  install -Dm644 "$srcdir/packages.conf" \
+    "$pkgdir/etc/calamares/modules/packages.conf"
+  install -Dm644 "$srcdir/partition.conf" \
+    "$pkgdir/etc/calamares/modules/partition.conf"
+  install -Dm644 "$srcdir/services-systemd.conf" \
+    "$pkgdir/etc/calamares/modules/services-systemd.conf"
+  install -Dm644 "$srcdir/shellprocess-fixhooks.conf" \
+    "$pkgdir/etc/calamares/modules/shellprocess-fixhooks.conf"
+  install -Dm644 "$srcdir/shellprocess-postinstall.conf" \
+    "$pkgdir/etc/calamares/modules/shellprocess-postinstall.conf"
+  install -Dm644 "$srcdir/unpackfs.conf" \
+    "$pkgdir/etc/calamares/modules/unpackfs.conf"
+  install -Dm644 "$srcdir/users.conf" \
+    "$pkgdir/etc/calamares/modules/users.conf"
+  install -Dm644 "$srcdir/welcome.conf" \
+    "$pkgdir/etc/calamares/modules/welcome.conf"
+
+  # Post-install nel chroot (shellprocess@postinstall), eseguibile.
+  install -Dm755 "$srcdir/postinstall.sh" \
+    "$pkgdir/etc/calamares/scripts/postinstall.sh"
+  # Guard pre-grubcfg (HOOKS mkinitcpio.conf vs sintassi LUKS).
+  install -Dm755 "$srcdir/fix-mkinitcpio-conf.sh" \
+    "$pkgdir/etc/calamares/scripts/fix-mkinitcpio-conf.sh"
+
+  # Branding tushios: descrizione, logo corrente, slideshow, QSS palette.
+  install -Dm644 "$srcdir/branding.desc" \
+    "$pkgdir/etc/calamares/branding/tushios/branding.desc"
+  install -Dm644 "$srcdir/logo.svg" \
+    "$pkgdir/etc/calamares/branding/tushios/logo.svg"
+  install -Dm644 "$srcdir/welcome.svg" \
+    "$pkgdir/etc/calamares/branding/tushios/welcome.svg"
+  install -Dm644 "$srcdir/slide1.svg" \
+    "$pkgdir/etc/calamares/branding/tushios/slide1.svg"
+  install -Dm644 "$srcdir/slide2.svg" \
+    "$pkgdir/etc/calamares/branding/tushios/slide2.svg"
+  install -Dm644 "$srcdir/slide3.svg" \
+    "$pkgdir/etc/calamares/branding/tushios/slide3.svg"
+  # Accenti palette corpo/pulsanti: Calamares carica stylesheet.qss
+  # automaticamente dalla cartella branding.
+  install -Dm644 "$srcdir/stylesheet.qss" \
+    "$pkgdir/etc/calamares/branding/tushios/stylesheet.qss"
+
+  # Documentazione.
+  install -Dm644 "$srcdir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

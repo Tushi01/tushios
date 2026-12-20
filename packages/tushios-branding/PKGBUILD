@@ -1,0 +1,139 @@
+# Maintainer: TushiOS contributors
+# Branding originale TushiOS: nessun logo, font o asset Microsoft.
+# Pacchetto locale del monorepo: tutti i sorgenti sono file versionati
+# elencati in source=() con sha256 reali (niente SKIP, niente letture da
+# $startdir fuori da source). File locali in sottocartelle: source usa
+# "nome::file://$startdir/percorso" (basename univoci). Ne' nome::percorso
+# ne' il percorso relativo semplice funzionano: makepkg cerca solo il
+# basename in $startdir e il RHS di :: deve essere un URL (verificato
+# con makepkg reale il 2026-12-19; file://$startdir/... funziona).
+# Nota: makepkg copia i sorgenti nella radice del pacchetto: buildare
+# via scripts/repo.sh (copia temporanea) per non sporcare il working tree.
+pkgname=tushios-branding
+pkgver=0.1.0
+pkgrel=6
+pkgdesc='Identità visiva TushiOS (0.1-alpha): os-release, logo, wallpaper, temi SDDM e Plymouth'
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+optdepends=(
+  'sddm: tema di login TushiOS (/usr/share/sddm/themes/tushios)'
+  'plasma-desktop: wallpaper TushiOS nel selettore di Plasma'
+  'plymouth: tema di avvio TushiOS (da attivare manualmente, vedi README)'
+)
+source=(
+  "os-release::file://$startdir/assets/os-release"
+  "lsb-release::file://$startdir/assets/lsb-release"
+  "tushios.svg::file://$startdir/assets/tushios.svg"
+  "tushios.png::file://$startdir/assets/tushios.png"
+  "wallpaper.svg::file://$startdir/assets/wallpaper.svg"
+  "wallpaper.png::file://$startdir/assets/wallpaper.png"
+  "wallpaper-3840x2160.png::file://$startdir/assets/wallpaper-3840x2160.png"
+  "tushios-16.png::file://$startdir/assets/icons/tushios-16.png"
+  "tushios-22.png::file://$startdir/assets/icons/tushios-22.png"
+  "tushios-24.png::file://$startdir/assets/icons/tushios-24.png"
+  "tushios-32.png::file://$startdir/assets/icons/tushios-32.png"
+  "tushios-48.png::file://$startdir/assets/icons/tushios-48.png"
+  "tushios-64.png::file://$startdir/assets/icons/tushios-64.png"
+  "tushios-128.png::file://$startdir/assets/icons/tushios-128.png"
+  "tushios-256.png::file://$startdir/assets/icons/tushios-256.png"
+  "wallpaper-metadata.json::file://$startdir/assets/wallpaper-metadata.json"
+  "Main.qml::file://$startdir/sddm/Main.qml"
+  "metadata.desktop::file://$startdir/sddm/metadata.desktop"
+  "theme.conf::file://$startdir/sddm/theme.conf"
+  "tushios.plymouth::file://$startdir/plymouth/tushios.plymouth"
+  "tushios.script::file://$startdir/plymouth/tushios.script"
+  "progress-track.png::file://$startdir/plymouth/progress-track.png"
+  "progress-fill.png::file://$startdir/plymouth/progress-fill.png"
+  "palette.css::file://$startdir/branding/palette.css"
+  "palette.json::file://$startdir/branding/palette.json"
+  'README.md'
+  'LICENSE'
+)
+sha256sums=('e60e23e8608dc933efe7febbf148877282f0b25451237d5428ff3afef5007801'
+            '8a60b23a122d1874475358ff03431a45b81580c44901e2cb999010a8d2e77338'
+            '8bd9cc324d4a7eaa09919746495c4ddb1f4df8f2f84a2393ed30359989e50442'
+            'dd124c9ab9d68ad630fd741cb0a7846336d581e14a576e59f74233ae07d7f7c7'
+            'ea5a78d1be804abcea9dbef32debe5a852f25cea1ddec2b44e11c7801dccc190'
+            '6f5057b055c6dab2d300637f820954eca4a1d3a0858b397871dd65aa715d9652'
+            'ee6c2735500166329a4ab055aae2aa086f2de205206743e796f68467b1f765d5'
+            '428d06de3d734c1a8ebb4bdfcc9327669496121ed7662475e1f793f1119bb795'
+            'ad79fae74b9efcf0df045dccd3617e36b373cd93bb878d12fc240e5f8adec33b'
+            '81d0dcd3dad54d1c1b079194266b20c0141afcf7e92ee1d8723f10e2f1d301ae'
+            '0dad38dda513b7ceb66f00e58c8c08eacba7da856e24e8b4ccf3825e0dcf350a'
+            '94ff8a33f2f31489a60c6fd1a22550edc47671e494a2ffb5d90e2d086ffb1b02'
+            '8251efd1a80c14eaf729b4c2f3a8a2438025e9f19f87d5e0fec2a56c64a062b4'
+            '4280382e7454105f4bd73c9271ed1736ceccd87b4780fe7e53a62729bbf83d5a'
+            'b68957e2c9261522fc5314e23d818be9626a59ec1aaf76169e57db223bbf7953'
+            '4b0861200622467a768e83118232bc2b00cb476d5b890faf1c25ea3bc58b9cf8'
+            'd0aafde7d8568cf5bbc0c93dda22993c440931ffd9cdad3c90e451926625eec9'
+            '1b3e18e5f2d05e8e95e39c6f757584abda9768e47d80677e3f1d63b1954ccad4'
+            'dd916256b63ede613282303bccf27892af6a7236e8e0b02116ae87fb9e7d455f'
+            'a0c3d38a411b4fd49541da10a427692d0c1ffa69e7acd01498954e5ed493e26f'
+            '0328d7e567eeeba201fc7d097c7160240fbb886154d1591b01e711c33ab78470'
+            '10504bfda8a3a9ade7330ec3aee20af83eb1071e4c1a0f460a99a8097caa1815'
+            'cb26b11f70827ae596ccfe9ad56ab7394a0dc4617d4c99002117fce98a83b6ec'
+            '6a35f991ccd83c2f8576acadfbb0dc79a0edf91fbe90287af8d9c40986cbec49'
+            '4c680170e6a9bc826898d2e2adb110ba3b01d5d4a33e2058875b22bcff61f472'
+            '67b57f57505ef63ec34928a0d04298a8ae3761d7136e9d793d3113b5772b8d35'
+            '2c82d420bead8b7587d5e58fe390c1dcae3c6793fe184810d801837212ba066a')
+
+package() {
+  # Identità del sistema: copie canoniche in /usr/share/tushios/.
+  # NON installiamo /usr/lib/os-release (di 'filesystem') né
+  # /etc/lsb-release (di 'lsb-release'): pacman rifiuterebbe il pacchetto
+  # per conflitto di file. Il piazzamento finale lo fanno l'overlay
+  # airootfs (live: /etc/os-release + /etc/lsb-release) e il postinstall
+  # Calamares (sistema installato), copiando da qui. Vedi README.md.
+  install -Dm644 "$srcdir/os-release"  "$pkgdir/usr/share/tushios/os-release"
+  install -Dm644 "$srcdir/lsb-release" "$pkgdir/usr/share/tushios/lsb-release"
+
+  # Logo (SVG canonico + PNG 512 per pixmaps/Plymouth/Calamares).
+  install -Dm644 "$srcdir/tushios.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/tushios.svg"
+  install -Dm644 "$srcdir/tushios.svg" "$pkgdir/usr/share/pixmaps/tushios.svg"
+  install -Dm644 "$srcdir/tushios.png" "$pkgdir/usr/share/pixmaps/tushios.png"
+  # Icone PNG multi-size: nitide in taskbar/menu senza dipendere dal
+  # rendering SVG a piccole dimensioni.
+  for size in 16 22 24 32 48 64 128 256; do
+    install -Dm644 "$srcdir/tushios-$size.png" \
+      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/tushios.png"
+  done
+
+  # Wallpaper di default (SVG + PNG 1920x1080 e 3840x2160) e pacchetto Plasma.
+  install -Dm644 "$srcdir/wallpaper.svg" "$pkgdir/usr/share/backgrounds/tushios/default.svg"
+  install -Dm644 "$srcdir/wallpaper.png" "$pkgdir/usr/share/backgrounds/tushios/default.png"
+  install -Dm644 "$srcdir/wallpaper-metadata.json" \
+    "$pkgdir/usr/share/wallpapers/TushiOS/metadata.json"
+  install -Dm644 "$srcdir/wallpaper.png" \
+    "$pkgdir/usr/share/wallpapers/TushiOS/contents/images/1920x1080.png"
+  install -Dm644 "$srcdir/wallpaper-3840x2160.png" \
+    "$pkgdir/usr/share/backgrounds/tushios/default-3840x2160.png"
+  install -Dm644 "$srcdir/wallpaper-3840x2160.png" \
+    "$pkgdir/usr/share/wallpapers/TushiOS/contents/images/3840x2160.png"
+
+  # Tema SDDM (Qt 6 / Plasma 6). L'attivazione ([Theme] Current=tushios)
+  # la fa la configurazione di sistema/airootfs, non questo pacchetto.
+  install -Dm644 "$srcdir/Main.qml"         "$pkgdir/usr/share/sddm/themes/tushios/Main.qml"
+  install -Dm644 "$srcdir/metadata.desktop" "$pkgdir/usr/share/sddm/themes/tushios/metadata.desktop"
+  install -Dm644 "$srcdir/theme.conf"       "$pkgdir/usr/share/sddm/themes/tushios/theme.conf"
+  install -Dm644 "$srcdir/wallpaper.png"    "$pkgdir/usr/share/sddm/themes/tushios/background.png"
+  install -Dm644 "$srcdir/tushios.svg"      "$pkgdir/usr/share/sddm/themes/tushios/logo.svg"
+
+  # Tema Plymouth (logo, wordmark, barra progresso), NON attivato (vedi README).
+  install -Dm644 "$srcdir/tushios.plymouth" "$pkgdir/usr/share/plymouth/themes/tushios/tushios.plymouth"
+  install -Dm644 "$srcdir/tushios.script"   "$pkgdir/usr/share/plymouth/themes/tushios/tushios.script"
+  install -Dm644 "$srcdir/tushios.png"      "$pkgdir/usr/share/plymouth/themes/tushios/logo.png"
+  install -Dm644 "$srcdir/progress-track.png" "$pkgdir/usr/share/plymouth/themes/tushios/progress-track.png"
+  install -Dm644 "$srcdir/progress-fill.png"  "$pkgdir/usr/share/plymouth/themes/tushios/progress-fill.png"
+
+  # Palette e asset riusabili da welcome/calamares/skel.
+  install -Dm644 "$srcdir/palette.css"   "$pkgdir/usr/share/tushios/branding/palette.css"
+  install -Dm644 "$srcdir/palette.json"  "$pkgdir/usr/share/tushios/branding/palette.json"
+  install -Dm644 "$srcdir/tushios.svg"   "$pkgdir/usr/share/tushios/branding/logo.svg"
+  install -Dm644 "$srcdir/tushios.png"   "$pkgdir/usr/share/tushios/branding/logo.png"
+  install -Dm644 "$srcdir/wallpaper.svg" "$pkgdir/usr/share/tushios/branding/wallpaper.svg"
+  install -Dm644 "$srcdir/wallpaper.png" "$pkgdir/usr/share/tushios/branding/wallpaper.png"
+
+  install -Dm644 "$srcdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "$srcdir/LICENSE"   "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

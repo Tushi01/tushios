@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TushiOS: formati predefiniti Office Open XML (docx/xlsx/pptx),
+     niente avviso "formato alieno" a ogni salvataggio, locale it-IT,
+     sostituzione font Microsoft -> metric-compatible liberi.
+     Always=false + OnScreenOnly=false: sostituisci solo se il font
+     originale non e' installato (schermo e stampa); se l'utente
+     installa i font veri, vengono usati quelli.
+     Richiede ttf-liberation, ttf-carlito e ttf-caladea (tutti in
+     packages.x86_64 da ISO4). -->
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ <item oor:path="/org.openoffice.Setup/Office/Factories/org.openoffice.Office.WriterDocument"><prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse"><value>MS Word 2007 XML</value></prop></item>
+ <item oor:path="/org.openoffice.Setup/Office/Factories/org.openoffice.Office.CalcDocument"><prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse"><value>MS Excel 2007 XML</value></prop></item>
+ <item oor:path="/org.openoffice.Setup/Office/Factories/org.openoffice.Office.ImpressDocument"><prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse"><value>MS PowerPoint 2007 XML</value></prop></item>
+ <item oor:path="/org.openoffice.Office.Common/Save/Document"><prop oor:name="WarnAlienFormat" oor:op="fuse"><value>false</value></prop></item>
+ <item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooLocale" oor:op="fuse"><value>it-IT</value></prop></item>
+ <item oor:path="/org.openoffice.Office.Common/Font/Substitution"><prop oor:name="Replacement" oor:op="fuse"><value>true</value></prop></item>
+ <item oor:path="/org.openoffice.Office.Common/Font/Substitution/FontPairs"><node oor:name="_0" oor:op="replace"><prop oor:name="Always" oor:op="fuse"><value>false</value></prop><prop oor:name="OnScreenOnly" oor:op="fuse"><value>false</value></prop><prop oor:name="ReplaceFont" oor:op="fuse"><value>Calibri</value></prop><prop oor:name="SubstituteFont" oor:op="fuse"><value>Carlito</value></prop></node></item>
+ <item oor:path="/org.openoffice.Office.Common/Font/Substitution/FontPairs"><node oor:name="_1" oor:op="replace"><prop oor:name="Always" oor:op="fuse"><value>false</value></prop><prop oor:name="OnScreenOnly" oor:op="fuse"><value>false</value></prop><prop oor:name="ReplaceFont" oor:op="fuse"><value>Cambria</value></prop><prop oor:name="SubstituteFont" oor:op="fuse"><value>Caladea</value></prop></node></item>
+ <item oor:path="/org.openoffice.Office.Common/Font/Substitution/FontPairs"><node oor:name="_2" oor:op="replace"><prop oor:name="Always" oor:op="fuse"><value>false</value></prop><prop oor:name="OnScreenOnly" oor:op="fuse"><value>false</value></prop><prop oor:name="ReplaceFont" oor:op="fuse"><value>Arial</value></prop><prop oor:name="SubstituteFont" oor:op="fuse"><value>Liberation Sans</value></prop></node></item>
+ <item oor:path="/org.openoffice.Office.Common/Font/Substitution/FontPairs"><node oor:name="_3" oor:op="replace"><prop oor:name="Always" oor:op="fuse"><value>false</value></prop><prop oor:name="OnScreenOnly" oor:op="fuse"><value>false</value></prop><prop oor:name="ReplaceFont" oor:op="fuse"><value>Times New Roman</value></prop><prop oor:name="SubstituteFont" oor:op="fuse"><value>Liberation Serif</value></prop></node></item>
+ <item oor:path="/org.openoffice.Office.Common/Font/Substitution/FontPairs"><node oor:name="_4" oor:op="replace"><prop oor:name="Always" oor:op="fuse"><value>false</value></prop><prop oor:name="OnScreenOnly" oor:op="fuse"><value>false</value></prop><prop oor:name="ReplaceFont" oor:op="fuse"><value>Courier New</value></prop><prop oor:name="SubstituteFont" oor:op="fuse"><value>Liberation Mono</value></prop></node></item>
+</oor:items>

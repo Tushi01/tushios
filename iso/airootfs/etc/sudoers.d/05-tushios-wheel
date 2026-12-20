@@ -1,0 +1,11 @@
+# TushiOS: amministratori (gruppo wheel) con password.
+# Questo file resta anche nel sistema installato.
+# Defaults di hardening (audit H3, docs/SECURITY-AUDIT.md):
+# - use_pty: sudo gira in un pty dedicato, un processo malevolo in
+#   background non puo' iniettare input nel terminale dell'admin.
+# - timestamp_timeout=5: la password sudo resta valida 5 minuti
+#   (default sudo: 15), finestra piu' corta se si lascia il PC
+#   sbloccato. In live non cambia nulla (NOPASSWD in 10-tushios-live).
+Defaults use_pty
+Defaults timestamp_timeout=5
+%wheel ALL=(ALL:ALL) ALL

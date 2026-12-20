@@ -1,0 +1,6 @@
+# TushiOS LIVE ONLY: sudo senza password per l'utente live "tushios"
+# (password vuota da spec, per provare/installare senza ostacoli).
+# Calamares DEVE rimuovere questo file dal sistema installato, insieme
+# all'utente live e all'autologin SDDM. Non deve mai finire su un
+# sistema installato.
+tushios ALL=(ALL:ALL) NOPASSWD: ALL

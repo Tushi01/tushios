@@ -1,0 +1,47 @@
+# Maintainer: TushiOS contributors
+# Pacchetto locale del monorepo: sorgenti elencati in source=() con
+# sha256 reali. Costruzione: scripts/repo.sh dalla root, oppure qui
+# `makepkg -f --nodeps`.
+pkgname=tushios-windows-apps
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Programmi Windows su TushiOS: doppio clic su .exe/.msi, icona nel menu e sul desktop"
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+depends=('python' 'python-pyqt6')
+optdepends=(
+  'wine: supporto vero ai programmi Windows (preinstallato in ISO o al primo uso: decisione in docs/WINDOWS-APPS.md; senza, messaggio umano "non ancora pronto")'
+  'icoutils: icona vera estratta dall eseguibile Windows (wrestool/icotool); senza, icona generica'
+  'xdg-user-dirs: cartella desktop reale (Desktop/Scrivania) per l icona sul desktop'
+  'dxvk: grafica Direct3D 9-11 piu veloce nei giochi, applicata in silenzio se presente'
+  'vkd3d: grafica Direct3D 12 nei giochi, applicata in silenzio se presente'
+  'wine-mono: programmi Windows in .NET senza richieste tecniche all utente'
+  'wine-gecko: pagine web incorporate nei programmi Windows senza richieste tecniche'
+)
+source=(
+  'tushios-windows.py'
+  'tushios-windows.desktop'
+  'tushios-windows-handler.desktop'
+  'recipes.json'
+  'README.md'
+)
+sha256sums=('afbc8b675ad099e99ec95ef354f45c912085023edff8916b10c369677df3f107'
+            '4728414f8f8d86921a29f9013978f3b717aa18796e83851c8f3ed7b66ab36ae3'
+            'edbb26907b35a7e59c5481f4ab5fa76a9e6243448ef9ba251d0fa40bd8e5b0cc'
+            '1ad6ec72e1b24b35804e7ed57f85c8400c6dc991c199f5e4896975845932b6e2'
+            '0f4ac93cc898247f4eb700b52e09bcb0865dfeb4dd64b3ac4614a5be787dd4d4')
+
+package() {
+  install -Dm755 "$srcdir/tushios-windows.py" \
+    "$pkgdir/usr/bin/tushios-windows"
+  install -Dm644 "$srcdir/tushios-windows.desktop" \
+    "$pkgdir/usr/share/applications/tushios-windows.desktop"
+  install -Dm644 "$srcdir/tushios-windows-handler.desktop" \
+    "$pkgdir/usr/share/applications/tushios-windows-handler.desktop"
+  # Ricette di compatibilita': dato versionato, si aggiorna col pacchetto.
+  install -Dm644 "$srcdir/recipes.json" \
+    "$pkgdir/usr/share/tushios-windows-apps/recipes.json"
+  install -Dm644 "$srcdir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

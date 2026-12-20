@@ -1,0 +1,190 @@
+# TushiOS - layout desktop Plasma 6.8 in stile Windows 11
+# Pannello in basso: Start + task manager centrati (due panelspacer
+# espandibili), system tray / orologio a destra. Niente applet
+# showdesktop: in ISO3 rendeva un blocco scuro pieno a destra
+# dell'orologio (docs/screenshots/desktop-live.png), fuori palette;
+# Meta+D resta attivo.
+# Wallpaper: /usr/share/backgrounds/tushios/default.png (tushios-branding).
+#
+# ATTENZIONE (bug B-01): il containment del pannello e' org.kde.panel,
+# NON org.kde.plasma.panel (plugin inesistente: plasmashell mostrava
+# l'errore applet a tutto schermo e niente pannello/wallpaper).
+# Struttura modellata su un appletsrc reale Plasma 6 e sui pacchetti
+# 6.8.4: la system tray e' annidata sotto la sua applet
+# ([Containments][2][Applets][7][Applets][...], con extraItems/
+# knownItems in [Containments][2][Applets][7][General]).
+# Plasma puo' riscrivere/riordinare questo file al primo avvio: normale.
+# ATTENZIONE (bug B-01, seconda causa): il containment desktop [1]
+# dichiara l'activityId dell'attivita' pre-seedata in
+# kactivitymanagerdrc (stesso UUID). Con activityId vuoto Plasma lo
+# scarta alla riscrittura e ricrea un desktop senza wallpaper
+# (run boot-uefi-02). Il pannello [2] resta activityId vuoto:
+# vale per tutte le attivita'.
+# Preferiti Start (K2, run boot-uefi-03: griglia Preferiti vuota):
+# Kickoff legge i preferiti da KActivitiesStats, non da qui. La lista
+# favorites= sotto viene importata (portOldFavorites) solo al primo
+# avvio e solo con favoritesPortedToKAstats=false; poi Kickoff lo
+# riscrive a true e i preferiti vivono nel DB KAStats dell'utente
+# (modificabili dall'utente, non piu' da questo file). Prima qui
+# c'era favoritesPortedToKAstats=true senza favorites=: import mai
+# avvenuto, Preferiti vuoti. Formato applications:<id>.desktop come
+# i launchers icontasks; id verificati in /usr/share/applications
+# dei pacchetti 6.8.4 (libreoffice-startcenter = hub LibreOffice,
+# systemsettings = "Impostazioni di sistema").
+# Popup Start centrato sullo schermo (stile Win11): NON
+# configurabile in Kickoff 6.8.4, nessuna chiave in appletsrc: il
+# placement e' BottomPosedLeftAlignedPopup cablato nel QML
+# dell'applet (verificato nelle stringhe di org.kde.plasma.kickoff.so
+# 6.8.4), quindi il popup resta ancorato a sinistra dell'icona Start
+# nel gruppo centrato. Centrarlo richiederebbe un applet diverso o
+# una patch upstream, fuori scope skel.
+[ActionPlugins][0]
+MiddleButton;NoModifier=org.kde.paste
+RightButton;NoModifier=org.kde.contextmenu
+
+[ActionPlugins][1]
+RightButton;NoModifier=org.kde.contextmenu
+
+[Containments][1]
+activityId=f4101a54-c241-4767-af5a-3973949accf5
+formfactor=0
+immutability=1
+lastScreen=0
+location=0
+plugin=org.kde.plasma.folder
+wallpaperplugin=org.kde.image
+
+[Containments][1][Configuration]
+PreloadWeight=0
+
+[Containments][1][Wallpaper][org.kde.image][General]
+FillMode=2
+Image=file:///usr/share/backgrounds/tushios/default.png
+
+[Containments][2]
+activityId=
+formfactor=2
+immutability=1
+lastScreen=0
+location=4
+plugin=org.kde.panel
+wallpaperplugin=org.kde.image
+
+[Containments][2][Configuration]
+PreloadWeight=0
+
+[Containments][2][General]
+AppletOrder=3;4;5;6;7;8
+
+[Containments][2][Applets][3]
+immutability=1
+plugin=org.kde.plasma.panelspacer
+
+[Containments][2][Applets][3][Configuration][General]
+expanding=true
+
+[Containments][2][Applets][4]
+immutability=1
+plugin=org.kde.plasma.kickoff
+
+[Containments][2][Applets][4][Configuration]
+PreloadWeight=68
+
+[Containments][2][Applets][4][Configuration][General]
+alphaSort=true
+favorites=applications:firefox.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.discover.desktop,applications:org.kde.konsole.desktop,applications:libreoffice-startcenter.desktop,applications:systemsettings.desktop
+favoritesPortedToKAstats=false
+icon=tushios
+showActionButtonCaptions=true
+
+[Containments][2][Applets][4][Configuration][Shortcuts]
+global=Alt+F1
+
+[Containments][2][Applets][4][Shortcuts]
+global=Alt+F1
+
+[Containments][2][Applets][5]
+immutability=1
+plugin=org.kde.plasma.icontasks
+
+[Containments][2][Applets][5][Configuration]
+PreloadWeight=0
+
+[Containments][2][Applets][5][Configuration][General]
+fill=false
+groupingStrategy=1
+iconSpacing=2
+indicateAudioStreams=true
+launchers=applications:firefox.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.discover.desktop,applications:org.kde.konsole.desktop
+maxStripes=1
+middleClickAction=2
+showOnlyCurrentActivity=false
+showOnlyCurrentDesktop=false
+showOnlyCurrentScreen=false
+wheelEnabled=true
+
+[Containments][2][Applets][6]
+immutability=1
+plugin=org.kde.plasma.panelspacer
+
+[Containments][2][Applets][6][Configuration][General]
+expanding=true
+
+[Containments][2][Applets][7]
+immutability=1
+plugin=org.kde.plasma.systemtray
+wallpaperplugin=org.kde.image
+
+[Containments][2][Applets][7][Configuration]
+PreloadWeight=0
+
+[Containments][2][Applets][7][General]
+extraItems=org.kde.plasma.networkmanagement,org.kde.plasma.volume,org.kde.plasma.bluetooth,org.kde.plasma.battery,org.kde.plasma.brightness,org.kde.plasma.clipboard,org.kde.plasma.devicenotifier,org.kde.plasma.notifications
+knownItems=org.kde.plasma.networkmanagement,org.kde.plasma.volume,org.kde.plasma.bluetooth,org.kde.plasma.battery,org.kde.plasma.brightness,org.kde.plasma.clipboard,org.kde.plasma.devicenotifier,org.kde.plasma.notifications
+
+[Containments][2][Applets][7][Applets][10]
+immutability=1
+plugin=org.kde.plasma.networkmanagement
+
+[Containments][2][Applets][7][Applets][11]
+immutability=1
+plugin=org.kde.plasma.volume
+
+[Containments][2][Applets][7][Applets][12]
+immutability=1
+plugin=org.kde.plasma.bluetooth
+
+[Containments][2][Applets][7][Applets][13]
+immutability=1
+plugin=org.kde.plasma.battery
+
+[Containments][2][Applets][7][Applets][14]
+immutability=1
+plugin=org.kde.plasma.brightness
+
+[Containments][2][Applets][7][Applets][15]
+immutability=1
+plugin=org.kde.plasma.clipboard
+
+[Containments][2][Applets][7][Applets][16]
+immutability=1
+plugin=org.kde.plasma.devicenotifier
+
+[Containments][2][Applets][7][Applets][17]
+immutability=1
+plugin=org.kde.plasma.notifications
+
+[Containments][2][Applets][8]
+immutability=1
+plugin=org.kde.plasma.digitalclock
+
+[Containments][2][Applets][8][Configuration]
+PreloadWeight=0
+
+[Containments][2][Applets][8][Configuration][Appearance]
+dateFormat=shortDate
+showDate=true
+showSeconds=false
+showWeekNumbers=false
+use24hFormat=2
+

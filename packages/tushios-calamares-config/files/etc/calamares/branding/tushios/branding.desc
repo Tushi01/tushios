@@ -1,0 +1,59 @@
+# Branding TushiOS per Calamares. Palette ufficiale (tushios-branding):
+# navy #0B1533, ciano #22D3EE, blu #2563EB, viola #7C3AED.
+# logo.svg è una copia del logo corrente di tushios-branding
+# (squircle con gradiente ciano -> blu -> viola, T bianca, punto ciano):
+# se il logo cambia lì, ricopiarlo qui mantenendo il nome file.
+# Gli accenti del corpo (pulsanti, focus, progress) stanno in
+# stylesheet.qss, caricato automaticamente da Calamares dalla
+# cartella branding.
+---
+componentName: tushios
+# false = "Welcome to the %1 installer." (it: "Benvenuto nel programma
+# di installazione di TushiOS 0.1-alpha"); true inserirebbe la parola
+# "Calamares" nel titolo della prima pagina (run uefi-02): l'utente
+# deve vedere solo TushiOS.
+welcomeStyleCalamares: false
+welcomeExpandingLogo: true
+# welcomeAtSidebar non esiste in 3.4.3 (audit 2026-12-20): rimossa.
+sidebar: widget
+navigation: widget
+
+strings:
+  productName: TushiOS
+  shortProductName: TushiOS
+  # Versione coerente con os-release/welcome/palette: 0.1-alpha ovunque.
+  version: "0.1-alpha"
+  shortVersion: "0.1-alpha"
+  versionedName: TushiOS 0.1-alpha
+  shortVersionedName: TushiOS 0.1-alpha
+  bootloaderEntryName: TushiOS
+  productUrl: https://example.invalid/tushios
+  supportUrl: https://example.invalid/tushios/support
+  knownIssuesUrl: https://example.invalid/tushios/issues
+  releaseNotesUrl: https://example.invalid/tushios/releases
+
+images:
+  productLogo: logo.svg
+  productIcon: logo.svg
+  productWelcome: welcome.svg
+
+# Slideshow a immagini (API 1): da verificare sulla versione Calamares in ISO;
+# in alternativa slideshowAPI: 2 + show.qml.
+slideshowAPI: 1
+slideshow:
+  - slide1.svg
+  - slide2.svg
+  - slide3.svg
+
+# Chiavi PascalCase come nel branding default di Calamares 3.4.3
+# (enum StyleEntry): le vecchie chiavi lowercase sidebarBackground/
+# sidebarTextSelect/sidebarTextHighlight venivano IGNORATE e la
+# sidebar restava nera di default (run uefi-02). Sidebar navy palette,
+# testo secondario muted, passo corrente blu con testo bianco.
+# Gli stessi colori sono replicati in stylesheet.qss (#sidebarApp):
+# tenere i due in sync.
+style:
+  SidebarBackground: "#0B1533"
+  SidebarText: "#A8B3C7"
+  SidebarTextCurrent: "#FFFFFF"
+  SidebarBackgroundCurrent: "#2563EB"

@@ -1,0 +1,17 @@
+[Unit]
+Description=TushiOS: controlla periodicamente gli aggiornamenti (solo notifica)
+
+[Timer]
+# Primo controllo 15 minuti dopo l'avvio della sessione utente (login),
+# poi circa ogni 12 ore con un po' di casualità per non colpire i mirror
+# tutti alla stessa ora. OnStartupSec (non OnBootSec): è un timer UTENTE,
+# l'orologio parte col manager utente al login, non col boot della macchina
+# (con OnBootSec, loggandosi dopo 15 minuti dal boot, scattava subito).
+# Il timer avvia solo il controllo: MAI un aggiornamento forzato.
+OnStartupSec=15min
+OnUnitActiveSec=12h
+RandomizedDelaySec=1h
+Unit=tushios-update-check.service
+
+[Install]
+WantedBy=timers.target

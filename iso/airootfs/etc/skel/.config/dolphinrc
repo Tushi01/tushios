@@ -1,0 +1,42 @@
+# TushiOS: Dolphin semplice, simile a Esplora file.
+[General]
+BrowseThroughArchives=false
+FilterBar=false
+GlobalViewProps=false
+ModifiedSortIndicator=false
+ShowFullPath=false
+ShowFullPathInTitlebar=false
+ShowHiddenFiles=false
+ShowZoomSlider=false
+SortingChoice=CaseInsensitiveSorting
+UseTabForSwitchingSplitView=false
+VersionControlEnabledPlugins=
+
+[IconsMode]
+PreviewSize=64
+
+[DetailsMode]
+PreviewSize=32
+SidePadding=0
+
+[MainWindow]
+MenuBar=Disabled
+ToolBarsMovable=Disabled
+
+[PlacesPanel]
+IconSize=22
+ShowApplications=false
+ShowDevices=true
+ShowRecent=false
+ShowRemote=true
+
+[PreviewSettings]
+# TushiOS (I1, docs/PERF-4GB.md §7): solo anteprime utili al neofita e
+# economiche su HDD/4 GB — immagini, video, audio, ebook, documenti
+# LibreOffice. Potati i thumbnailer esotici (blender, kraora, exr, djvu,
+# comicbook, windows exe/image, appimage, cursor): la prima apertura di
+# una cartella piena di quei file scatenava CPU/I/O per anteprime che
+# l'utente tipo non ha. Nomi plugin verificati nei pacchetti in cache
+# (kio-extras/ffmpegthumbs 26.12.0: usr/lib/qt6/plugins/kf6/thumbcreator/).
+# Riattivabili da Dolphin > Impostazioni > Generale > Anteprime.
+Plugins=audiothumbnail,ebookthumbnail,ffmpegthumbs,imagethumbnail,jpegthumbnail,opendocumentthumbnail,svgthumbnail

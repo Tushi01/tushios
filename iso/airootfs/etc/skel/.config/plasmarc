@@ -1,0 +1,13 @@
+# TushiOS: tema Plasma Breeze (default), tooltip non invadenti.
+# Scelta performance 4 GB (docs/PERF-4GB.md): tema di serie, niente
+# temi Plasma di terze parti con SVG pesanti da rasterizzare a ogni
+# ridisegno del pannello; il ritardo tooltip evita anteprime/blur
+# accidentali al passaggio del mouse sulla barra.
+[Theme]
+name=default
+
+[PlasmaToolTips]
+Delay=0.7
+
+[OSD]
+Enabled=true

@@ -1,0 +1,165 @@
+# Maintainer: TushiOS contributors
+# Calamares per il repo locale [tushios]: su Arch esiste solo in AUR
+# (calamares 3.4.2-2 al 2026-12-19, fermo da marzo 2026), quindi lo
+# pacchettizziamo noi dai sorgenti upstream. Nessun riferimento AUR a
+# runtime: tutte le dipendenze sono in core/extra (kpmcore incluso,
+# e' un pacchetto KDE Gear in extra, non serve pacchettizzarlo).
+#
+# Versione 3.4.3 (upstream, 2026-09-10) invece della 3.4.2 di AUR:
+# contiene il fix all'input da tastiera dei moduli QML sotto Wayland
+# e bugfix del modulo partition. Plasma 6.8 e' Wayland-only, quindi
+# il fix ci riguarda direttamente. Upstream si e' spostato da GitHub
+# a Codeberg; il tarball e' firmato GPG (chiave 14B6CC381BC256D6,
+# fingerprint 6D08 3784 1C06 8A23 3F24 127B 14B6 CC38 1BC2 56D6) e
+# lo sha256 qui sotto e' quello pubblicato nella release upstream,
+# riverificato sul file scaricato il 2026-12-19.
+# Dettagli, comandi di build e rischi: docs/CALAMARES-PACKAGE.md
+pkgname=calamares
+pkgver=3.4.3
+pkgrel=1
+pkgdesc="Distribution-independent installer framework"
+arch=('x86_64')
+url="https://codeberg.org/Calamares/calamares"
+license=('GPL-3.0-or-later')
+# Rispetto al PKGBUILD AUR (depends: kcoreaddons kpmcore libpwquality
+# qt6-declarative qt6-svg yaml-cpp) aggiungiamo cio' che upstream
+# richiede davvero e che in AUR arriva solo per transitivita' o manca:
+# - python: i moduli job (unpackfs, packages, bootloader, ...) sono
+#   Python (solo stdlib + libcalamares); senza, WITH_PYTHON si spegne
+#   in silenzio a configure-time e l'installer e' monco.
+# - ki18n/kwidgetsaddons: richiesti da KPMcoreHelper.cmake quando
+#   KPMcore e' presente (modulo partition), linkati a runtime.
+# - icu/parted: usati dai moduli users (traslitterazione) e welcome
+#   (controllo disco); opzionali upstream, li rendiamo deterministici.
+# - polkit: il .desktop upstream lancia "pkexec calamares" e la
+#   policy io.calamares.calamares viene installata (INSTALL_POLKIT).
+# - qt6-base: linkato direttamente (Core/Gui/Widgets/Network/DBus).
+depends=(
+  'icu'
+  'kcoreaddons'
+  'ki18n'
+  'kpmcore'
+  'kwidgetsaddons'
+  'libpwquality'
+  'parted'
+  'polkit'
+  'python'
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-svg'
+  'yaml-cpp'
+)
+optdepends=(
+  'squashfs-tools: modulo unpackfs (unsquashfs)'
+  'rsync: modulo unpackfs'
+  'cryptsetup: partizioni LUKS nel modulo partition'
+)
+# polkit-qt6 serve solo a configure-time (INSTALL_POLKIT=ON lo rende
+# REQUIRED in CMakeLists.txt; fornisce il path di installazione della
+# policy), non e' linkato: sta in makedepends, non in depends.
+# cmake e' esplicito anche se extra-cmake-modules lo tira gia'.
+makedepends=(
+  'cmake'
+  'extra-cmake-modules'
+  'libglvnd'
+  'ninja'
+  'polkit-qt6'
+  'qt6-tools'
+  'qt6-translations'
+)
+# Niente pacchetto -debug nel repo locale: risparmia tempo/disco in
+# build e tiene repo/ pulito.
+options=('!debug')
+# Sorgente: tarball upstream 3.4.3 dal mirror Debian (orig.tar.xz,
+# stesso albero upstream ricompresso xz da Debian; sha256 verificato
+# contro il .dsc Debian calamares_3.4.3-3 il 2026-12-19).
+# Perche' non Codeberg (canonico:
+# https://codeberg.org/Calamares/calamares/releases/download/v3.4.3/calamares-3.4.3.tar.gz
+# sha256 144cbbf6bdcebfb21685950db4f0777218519df095f62f4aa392f28348110d18):
+# l'IP egress della macchina di build e' bloccato da Codeberg
+# (HTTP 429 "Your IP address has been blocked", verificato 2026-12-19
+# su tarball e git clone). Quando Codeberg torna raggiungibile,
+# ripristinare URL+sha256 canonici qui sopra. Vedi
+# docs/CALAMARES-PACKAGE.md.
+source=("$pkgname-$pkgver.tar.xz::https://deb.debian.org/debian/pool/main/c/calamares/calamares_$pkgver.orig.tar.xz")
+sha256sums=('b62832265be9e1b80ab4a0851f28cae28ef6808ae6c4969c5ac0369f748f0c29')
+
+build() {
+  # Moduli saltati: varianti QML (*q, usiamo i moduli widget della
+  # nostra config), dummy di test, stack non nostri (zfs, dracut,
+  # initramfs/mkinitfs, openrc) e moduli fuori sequenza (netinstall,
+  # packagechooser, tracking, oemid...). Meno moduli = build piu'
+  # corta sulle nostre CPU condivise. Restano tutti i moduli della
+  # sequenza in tushios-calamares-config/settings.conf, piu' quelli
+  # plausibilmente utili a breve (displaymanager, initcpio,
+  # plymouthcfg, luks*, license, contextualprocess, fsresizer).
+  local _skip_modules="dummycpp dummyprocess dummypython dracut
+    dracutlukscfg finishedq hostinfo initramfs initramfscfg
+    interactiveterminal keyboardq localeq mkinitfs netinstall
+    notesqml oemid openrcdmcryptcfg packagechooser packagechooserq
+    plasmalnf preservefiles rawfs removeuser services-openrc
+    summaryq tracking usersq welcomeq zfs zfshostid"
+
+  # Tutte le opzioni sono esplicite: nessuna feature deve accendersi
+  # o spegnersi a seconda di cosa capita installato nel chroot.
+  # - INSTALL_CONFIG=OFF: /etc/calamares e' di tushios-calamares-config,
+  #   il settings.conf upstream non deve finire nel pacchetto.
+  # - BUILD_CRASH_REPORTING=OFF: niente KCrash, deterministico.
+  # - BUILD_SCHEMA_TESTING/BUILD_TESTING=OFF: i test non girano in
+  #   packaging (e lo schema-testing vorrebbe python-yaml/jsonschema).
+  cmake -B build -S "$pkgname-$pkgver" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DWITH_QT6=ON \
+    -DWITH_QML=ON \
+    -DWITH_PYTHON=ON \
+    -DWITH_PYBIND11=ON \
+    -DINSTALL_POLKIT=ON \
+    -DINSTALL_CONFIG=OFF \
+    -DINSTALL_COMPLETION=OFF \
+    -DBUILD_TESTING=OFF \
+    -DBUILD_SCHEMA_TESTING=OFF \
+    -DBUILD_CRASH_REPORTING=OFF \
+    -DSKIP_MODULES="$(echo $_skip_modules | tr '\n' ' ')"
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+
+  # Guardia anti-silenzi: se una dipendenza opzionale mancasse a
+  # configure-time, upstream salta il modulo senza fallire. I moduli
+  # della nostra sequenza devono esserci tutti, o la build e' rotta
+  # e deve fallire qui, non in live davanti all'utente.
+  local _m
+  for _m in welcome locale keyboard partition users summary mount \
+            unpackfs machineid fstab localecfg networkcfg hwclock \
+            services-systemd shellprocess grubcfg bootloader \
+            packages umount finished; do
+    if [[ ! -d "$pkgdir/usr/lib/calamares/modules/$_m" ]]; then
+      echo "ERRORE: modulo Calamares mancante nel pacchetto: $_m" >&2
+      return 1
+    fi
+  done
+
+  # Guardia polkit (B-10): la policy ufficiale deve esserci, con
+  # l'action id che la regola live 49-tushios-live.rules concede senza
+  # password (io.calamares.calamares.pkexec.run; il vecchio
+  # com.github.calamares.* non esiste piu' upstream e in live faceva
+  # chiedere la password vuota). Se upstream rinomina ancora o
+  # INSTALL_POLKIT si spegne, la build fallisce qui e regola+guardia
+  # vanno aggiornate insieme, non in live davanti all'utente.
+  local _policy="$pkgdir/usr/share/polkit-1/actions/io.calamares.calamares.policy"
+  if [[ ! -f "$_policy" ]] || \
+     ! grep -q 'id="io.calamares.calamares.pkexec.run"' "$_policy" || \
+     ! grep -q 'org.freedesktop.policykit.exec.path">/usr/bin/calamares<' "$_policy"; then
+    echo "ERRORE: policy polkit Calamares mancante o action id cambiato: $_policy" >&2
+    return 1
+  fi
+
+  # Licenze miste upstream (GPL-3.0-or-later per il grosso, BSD/MIT/
+  # LGPL/CC per parti): installiamo i testi forniti dal tarball.
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname/" \
+    "$srcdir/$pkgname-$pkgver/LICENSES/"*.txt
+}

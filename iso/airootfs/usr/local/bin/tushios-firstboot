@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# tushios-firstboot - setup leggero al primo avvio (live e installato).
+# Tre modalita', tre servizi:
+#   tushios-firstboot            locale + home live, PRIMA di SDDM
+#                                (tushios-firstboot.service, marker su disco)
+#   tushios-firstboot flathub    remote Flathub per Discover, in parallelo
+#                                al login (tushios-flathub.service)
+#   tushios-firstboot reflector  mirrorlist, SOLO live
+#                                (tushios-reflector-live.service)
+# Best-effort: ogni passo e' indipendente, un fallimento non blocca il boot
+# e l'uscita e' sempre 0 (niente unit "failed" in faccia all'utente; il
+# dettaglio resta nel journal: journalctl -u tushios-flathub.service ecc.).
+# Gli stamp vengono scritti SOLO a successo, cosi' un fallimento (offline,
+# captive portal, RTC sbagliata/TLS, disco pieno) viene ritentato: al boot
+# successivo, quando NetworkManager segnala una connessione attiva
+# (dispatcher 99-tushios-firstboot) e, per Flathub, ogni 30 minuti finche'
+# non riesce (tushios-flathub.timer). Prima dell'audit firstboot
+# 2026-12-20 si ritentava solo al reboot: chi collegava il Wi-Fi dopo il
+# primo login restava con Discover vuoto per tutta la sessione.
+# In live il filesystem e' effimero, quindi gira a ogni avvio live: voluto.
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+log() { printf '[tushios-firstboot] %s\n' "$*"; }
+
+is_live() { grep -qs 'archisolabel' /proc/cmdline; }
+
+# Aspetta una rotta di default fino a ~60 s (Ethernet DHCP / Wi-Fi gia'
+# noto). network-online.target senza NetworkManager-wait-online abilitato
+# non garantisce connettivita' (e tirarlo in boot a ogni avvio per sempre
+# era il rilievo perf §3.7): la rotta e' il segnale minimo utile. Non
+# prova che internet funzioni davvero (captive portal): per quello ci
+# sono i retry dispatcher/timer. Matcha anche la rotta IPv6-only.
+wait_default_route() {
+    for _ in $(seq 1 30); do
+        ip route show default 2>/dev/null | grep -q '^default' && return 0
+        ip -6 route show default 2>/dev/null | grep -q '^default' && return 0
+        sleep 2
+    done
+    return 1
+}
+
+# --- Modalita' flathub: remote di sistema + catalogo appstream.
+# Niente app preinstallate: solo il remote, da spec.
+if [ "${1:-}" = "flathub" ]; then
+    stamp=/var/lib/tushios/flathub-done
+    [ -e "$stamp" ] && exit 0
+    command -v flatpak >/dev/null 2>&1 || exit 0
+    if ! wait_default_route; then
+        log "nessuna rete: rimando Flathub (retry a connessione attiva, tra 30 min o al prossimo avvio)"
+        exit 0
+    fi
+    if ! flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub; then
+        log "aggiungo il remote Flathub"
+        if ! timeout 60 flatpak remote-add --system --if-not-exists flathub \
+                https://dl.flathub.org/repo/flathub.flatpakrepo; then
+            log "aggiunta Flathub fallita: riprovo a connessione attiva, tra 30 min o al prossimo avvio"
+            exit 0
+        fi
+    fi
+    # Catalogo appstream subito (solo installato: in live finirebbe
+    # nell'overlay in RAM e Discover lo scarica da se' se aperto), cosi'
+    # al primo avvio di Discover le app ci sono gia'. Best-effort: se
+    # fallisce, Discover aggiorna all'apertura; lo stamp resta legato al
+    # remote, per non riscaricare il catalogo a ogni retry su disco pieno.
+    if ! is_live; then
+        timeout 120 flatpak update --appstream --system >/dev/null 2>&1 \
+            || log "appstream non scaricato ora: Discover lo aggiornera' all'apertura"
+    fi
+    # Stamp solo a remote presente: da qui in poi la unit e' saltata da
+    # ConditionPathExists e il timer non parte piu' ai boot successivi.
+    # Se l'utente rimuove il remote a mano non viene ricreato (scelta
+    # rispettata); per rifare tutto: rm /var/lib/tushios/flathub-done &&
+    # systemctl start tushios-flathub.service
+    if install -d -m 0755 /var/lib/tushios && touch "$stamp"; then
+        log "Flathub pronto per Discover"
+    else
+        log "remote Flathub presente ma stamp non scritto (disco pieno?): riprovo al prossimo giro"
+    fi
+    exit 0
+fi
+
+# --- Modalita' reflector: solo live, una volta a sessione.
+# La unit e' gia' condizionata a archisolabel; il controllo qui e' una
+# seconda rete se lo script viene lanciato a mano sull'installato (li'
+# il mirrorlist lo aggiorna reflector.timer settimanale, non noi).
+if [ "${1:-}" = "reflector" ]; then
+    stamp=/run/tushios/reflector-done
+    [ -e "$stamp" ] && exit 0
+    is_live || exit 0
+    command -v reflector >/dev/null 2>&1 || exit 0
+    # Al boot il Wi-Fi live di solito non e' ancora collegato: senza
+    # attesa reflector falliva subito e non riprovava mai in sessione,
+    # vanificando il servizio per chi usa il Wi-Fi. Ora: attesa rotta,
+    # retry dal dispatcher NM quando la connessione sale, stamp /run
+    # (sessione) solo a successo.
+    if ! wait_default_route; then
+        log "nessuna rete: rimando reflector a connessione attiva"
+        exit 0
+    fi
+    log "aggiorno il mirrorlist con reflector (live)"
+    # Reflector scrive il mirrorlist solo a fine corsa: un timeout non
+    # lo lascia a meta'; resta il geo mirror di etc/pacman.d/mirrorlist.
+    if timeout 150 reflector @/etc/xdg/reflector/reflector.conf; then
+        install -d -m 0755 /run/tushios && touch "$stamp"
+        log "mirrorlist aggiornato"
+    else
+        log "reflector fallito: resta il mirrorlist esistente, riprovo a connessione attiva"
+    fi
+    exit 0
+fi
+
+marker=/var/lib/tushios/firstboot-done
+status=0
+
+# 1. Locale: in build dovrebbe gia' averlo fatto locale-gen; fallback qui.
+#    (airootfs/etc/locale.gen viene copiato prima di pacstrap: l'hook
+#    glibc puo' aver generato solo le locale di default.)
+if command -v locale-gen >/dev/null 2>&1; then
+    if ! locale -a 2>/dev/null | grep -qiE '^it_IT\.utf-?8$'; then
+        log "genero le locale da /etc/locale.gen"
+        locale-gen || status=1
+    fi
+fi
+
+# 2. Home dell'utente live (solo se l'utente esiste: nel sistema
+#    installato Calamares lo rimuove e questo passo viene saltato; resta
+#    solo se l'utente ha scelto proprio il nome "tushios" in Calamares).
+#    Deve finire prima dell'autologin SDDM: se Plasma crea ~/.config
+#    prima della copia di skel, il layout Windows 11 non viene applicato.
+if id tushios >/dev/null 2>&1; then
+    home=/home/tushios
+    install -d -m 0750 -o tushios -g tushios "$home" || status=1
+    # Copia skel no-clobber finche' non e' riuscita una volta intera
+    # (marker nella home): prima si copiava solo se ~/.config mancava,
+    # quindi una copia interrotta a meta' (spegnimento, timeout unit)
+    # lasciava il layout parziale per sempre. cp come utente: i file
+    # nascono gia' suoi, niente chown -R sull'intera home a ogni retry
+    # (su home grande/disco lento rischiava di mangiare i 120 s di
+    # TimeoutStartSec prima di SDDM, a ogni boot, senza mai scrivere il
+    # marker). cp -n non sovrascrive scelte gia' fatte dall'utente.
+    skel_marker="$home/.config/tushios-skel-done"
+    if [ -d /etc/skel ] && [ ! -e "$skel_marker" ]; then
+        if runuser -u tushios -- cp -rn --preserve=mode,timestamps /etc/skel/. "$home"/; then
+            runuser -u tushios -- sh -c \
+                'mkdir -p "$1/.config" && touch "$1/.config/tushios-skel-done"' \
+                sh "$home" || status=1
+        else
+            status=1
+        fi
+    fi
+    rm -f "$home/.keep"
+    # B-08: launcher installer eseguibile in ~/Desktop, altrimenti KDE
+    # lo mostra con badge "!" (desktop file non autorizzato). In ISO il
+    # modo e' gia' 755 via file_permissions (profiledef.sh) e cp -a lo
+    # preserva; questo chmod copre home gia' esistenti/copie a 644.
+    # Best-effort: su installato il launcher viene rimosso dal
+    # postinstall Calamares e qui non c'e' nulla da fare.
+    if [ -f "$home/Desktop/installa-tushios.desktop" ]; then
+        chmod 0755 "$home/Desktop/installa-tushios.desktop" || true
+    fi
+    # Layout tastiera italiano nella sessione Wayland live (audit
+    # i18n/a11y 2026-12-20): vconsole (KEYMAP=it) e xorg.conf.d coprono
+    # TTY e greeter SDDM, ma Plasma Wayland legge ~/.config/kxkbrc e
+    # in skel non c'e' (di proposito: sull'installato vincerebbe sulla
+    # scelta fatta in Calamares, come plasma-localerc rimosso in
+    # AUDIT-A4). Senza, la live rischia il layout US di default.
+    # SOLO live davvero (cmdline archiso), non basta il nome utente:
+    # un installato con utente "tushios" si vedrebbe imporre il layout
+    # italiano sopra la scelta di Calamares. Solo se assente.
+    if is_live && [ ! -e "$home/.config/kxkbrc" ]; then
+        install -d -m 0755 -o tushios -g tushios "$home/.config" || status=1
+        printf '[Layout]\nLayoutList=it\nModel=pc105\nResetOldOptions=true\nUse=true\nVariantList=\n' \
+            > "$home/.config/kxkbrc" || status=1
+        chown tushios:tushios "$home/.config/kxkbrc" 2>/dev/null || true
+    fi
+    if command -v xdg-user-dirs-update >/dev/null 2>&1; then
+        runuser -u tushios -- env HOME="$home" LANG=it_IT.UTF-8 \
+            xdg-user-dirs-update || true
+    fi
+fi
+
+if [ "$status" -eq 0 ]; then
+    if install -d -m 0755 /var/lib/tushios && touch "$marker"; then
+        log "completato"
+    else
+        log "passi riusciti ma marker non scritto (disco pieno?): riprovo al prossimo avvio"
+    fi
+else
+    log "alcuni passi non riusciti: riprovo al prossimo avvio"
+fi
+# Mai far fallire il boot per il firstboot.
+exit 0

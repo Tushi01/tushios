@@ -1,0 +1,30 @@
+/* TushiOS palette — originale, GPL-3.0-or-later. Vedi palette.json. */
+:root {
+  --tushios-navy-deep: #070b1e;
+  --tushios-navy: #0b1533;
+  --tushios-indigo: #141038;
+  --tushios-ink: #0f172a;
+  --tushios-blue: #2563eb;
+  --tushios-blue-deep: #1e40af;
+  --tushios-sky: #38bdf8;
+  --tushios-cyan: #22d3ee;
+  --tushios-cyan-pale: #67e8f9;
+  --tushios-teal: #0e7490;
+  --tushios-violet: #7c3aed;
+  --tushios-violet-deep: #4c1d95;
+  --tushios-purple: #a855f7;
+  --tushios-light: #f4f7ff;
+  --tushios-text-dark: #111827;
+  --tushios-text-light: #f8fafc;
+  --tushios-text-muted-on-dark: #a8b3c7;
+  --tushios-error-on-dark: #fca5a5;
+  --tushios-text-muted-on-light: #52607a;
+  --tushios-border-light: #dce4f5;
+  --tushios-blue-dark-text: #1d4ed8;
+  --tushios-violet-dark-text: #6d28d9;
+  --tushios-warning-on-dark: #fcd34d;
+  --tushios-gradient: linear-gradient(135deg, #22d3ee 0%, #2563eb 45%, #7c3aed 100%);
+  --tushios-font: "Inter", "Noto Sans", sans-serif;
+  --tushios-radius-card: 24px;
+  --tushios-radius-control: 12px;
+}

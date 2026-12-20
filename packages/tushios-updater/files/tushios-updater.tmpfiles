@@ -1,0 +1,9 @@
+# Registro dell'updater TushiOS: creato in anticipo, proprietà di root.
+# Lo script vi scrive solo quando gira con privilegi (--apply);
+# il controllo da utente normale scrive a video / nel journal.
+f /var/log/tushios-update.log 0644 root root -
+# Lock anti-concorrenza UNICO per check (utente) e apply (root): 0666
+# perché entrambi devono poterlo flock-are; non contiene dati e la
+# directory /run/lock è scrivibile solo da root, quindi un utente non
+# può sostituirlo con un symlink.
+f /run/lock/tushios-update.lock 0666 root root -

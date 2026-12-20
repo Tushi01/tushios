@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Benvenuto in TushiOS
+Comment=Mostra la finestra di benvenuto: sempre in live, una sola volta sul sistema installato
+Exec=tushios-welcome --autostart
+Icon=tushios
+Terminal=false
+Categories=System;
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel
+NoDisplay=true

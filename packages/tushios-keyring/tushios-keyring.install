@@ -1,0 +1,33 @@
+# Scriptlet pacman per tushios-keyring.
+# Importa la chiave pubblica TushiOS nel keyring pacman
+# (/etc/pacman.d/gnupg) con `pacman-key --populate tushios`, come
+# archlinux-keyring. L'hook ALPM
+# (/usr/share/libalpm/hooks/tushios-keyring.hook) fa lo stesso a fine
+# transazione: populate è idempotente, la doppia esecuzione è voluta
+# (lo scriptlet copre anche `pacman -U` e i contesti senza hook).
+#
+# SCHELETRO: finché keyrings/tushios.gpg è vuoto (nessuna chiave vera
+# ancora, vedi README.md in questo pacchetto e docs/RELEASE-GATES.md
+# B3) lo scriptlet NON chiama pacman-key e avvisa: un keyring vuoto
+# non deve mai sembrare una fiducia configurata. Il pacchetto non va
+# nella ISO finché la chiave vera non esiste.
+
+_tushios_keyring_populate() {
+  if [ -s /usr/share/pacman/keyrings/tushios.gpg ]; then
+    # Errore visibile se populate fallisce: nasconderlo lascerebbe il
+    # sistema senza chiave fidata fingendo che vada tutto bene.
+    pacman-key --populate tushios
+  else
+    echo ">>> ATTENZIONE: tushios-keyring è ancora uno scheletro senza chiave"
+    echo ">>> pubblica (tushios.gpg vuoto): nessuna chiave importata, il repo"
+    echo ">>> [tushios] NON è fidato. Vedi /usr/share/doc/tushios-keyring/README.md"
+  fi
+}
+
+post_install() {
+  _tushios_keyring_populate
+}
+
+post_upgrade() {
+  _tushios_keyring_populate
+}

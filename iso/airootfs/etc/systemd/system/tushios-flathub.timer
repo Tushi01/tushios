@@ -1,0 +1,20 @@
+[Unit]
+Description=TushiOS: riprova Flathub finche' il remote non e' configurato
+# Retry di backstop in sessione (audit firstboot 2026-12-20): copre
+# captive portal, RTC corretta da NTP dopo il boot, mirror lento e
+# Wi-Fi collegato ore dopo il primo login senza reboot. A stamp
+# presente il timer non parte piu' ai boot successivi; nella sessione
+# in cui Flathub riesce puo' ancora scattare, ma la unit e' saltata
+# da ConditionPathExists (costo nullo). OnCalendar invece di
+# OnUnitInactiveSec: comportamento prevedibile anche se la unit
+# viene saltata per condizione.
+ConditionPathExists=!/var/lib/tushios/flathub-done
+
+[Timer]
+OnCalendar=*:0/30
+RandomizedDelaySec=5min
+Persistent=false
+Unit=tushios-flathub.service
+
+[Install]
+WantedBy=timers.target

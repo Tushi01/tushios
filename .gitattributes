@@ -1,0 +1,33 @@
+# Normalizza i fine riga: LF ovunque (script e config Linux)
+* text=auto eol=lf
+
+# Script: sempre LF, mai CRLF (si romperebbero su Linux)
+*.sh text eol=lf
+*.bash text eol=lf
+PKGBUILD text eol=lf
+.install text eol=lf
+
+# Configurazioni
+*.conf text eol=lf
+*.ini text eol=lf
+*.toml text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+
+# Binari: niente conversioni, niente diff testuali
+*.iso binary
+*.img binary
+*.qcow2 binary
+*.pkg.tar.zst binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.svg text eol=lf
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary

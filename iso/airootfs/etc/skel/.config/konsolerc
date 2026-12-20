@@ -1,0 +1,8 @@
+# TushiOS: Konsole pulita, niente menu ingombrante.
+[Desktop Entry]
+DefaultProfile=TushiOS.profile
+
+[KonsoleWindow]
+RememberWindowSize=true
+ShowMenuBarByDefault=false
+ShowWindowTitleOnTitleBar=true

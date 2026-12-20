@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Name=Installa TushiOS
+Name[it]=Installa TushiOS
+GenericName=Installa il sistema sul disco
+GenericName[it]=Installa il sistema sul disco
+Comment=Avvia l'installer grafico per installare TushiOS sul disco
+Comment[it]=Avvia l'installer grafico per installare TushiOS sul disco
+# pkexec calamares: in live la regola polkit 49-tushios-live.rules concede
+# l'azione com.github.calamares.calamares.pkexec.run (e il fallback pkexec
+# su /usr/bin/calamares) senza password; stesso comando della welcome.
+Exec=pkexec calamares
+TryExec=calamares
+# Icona del branding TushiOS (tushios-branding: hicolor scalable SVG +
+# PNG 16-256), gia' usata dalla welcome. Prima era system-software-install,
+# resa generica con badge "!" nella run boot-uefi-01 (B-08/LIVE-03).
+Icon=tushios
+Terminal=false
+Categories=System;
+Keywords=installa;installer;calamares;disco;
+Keywords[it]=installa;installer;calamares;disco;
+StartupNotify=true
+X-KDE-SubstituteUID=false
