@@ -1,0 +1,65 @@
+#!/bin/sh
+# TushiOS: compositor del greeter SDDM Wayland (ISO12).
+# Invocato da CompositorCommand in sddm.conf.d/20-tushios-theme.conf
+# come "/bin/sh /etc/sddm/tushios-greeter-compositor": niente bit
+# eseguibile richiesto in profiledef (mkarchiso copia 644).
+#
+# Perche' un wrapper e non kwin_wayland diretto:
+# 1. Ordine GPU ibrido: KWIN_DRM_DEVICES=solo schede con un display
+#    connesso. Su Optimus (ASUS X541U, Intel+NVIDIA 920MX/nouveau)
+#    la dGPU non ha uscite: resta fuori dal greeter del tutto,
+#    come gia' fa tushios-kwin-renderer per la sessione. Se nessuna
+#    scheda risulta connessa (headless/rilevamento fallito) non si
+#    imposta nulla e kwin usa il suo default.
+# 2. Layout tastiera: XKB_DEFAULT_* letti da
+#    /etc/X11/xorg.conf.d/00-keyboard.conf (live "it", installato =
+#    scelta Calamares), stessa fonte di locale1 (--locale1 sotto) e
+#    di Xsetup-tushios per il fallback X11. Se localed non risponde
+#    o restituisce vuoto, l'env resta la rete di sicurezza; i valori
+#    vengono dalla stessa config, quindi non possono confliggere.
+# Override test: TUSHIOs_GREETER_SYSFS_DRM, TUSHIOs_GREETER_KEYBOARD_CONF,
+# TUSHIOs_GREETER_DRYRUN=1 (stampa env+comando invece di exec).
+set -u
+SYSFS_DRM=${TUSHIOs_GREETER_SYSFS_DRM:-/sys/class/drm}
+KB_CONF=${TUSHIOs_GREETER_KEYBOARD_CONF:-/etc/X11/xorg.conf.d/00-keyboard.conf}
+
+xkb_opt() { # $1=nome Option Xorg
+  sed -n "s/.*Option[[:space:]]*\"$1\"[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" \
+    "$KB_CONF" 2>/dev/null | head -n 1
+}
+layout=$(xkb_opt XkbLayout); variant=$(xkb_opt XkbVariant); model=$(xkb_opt XkbModel)
+XKB_DEFAULT_LAYOUT=${layout:-it}
+XKB_DEFAULT_MODEL=${model:-pc105}
+export XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL
+if [ -n "$variant" ]; then
+  XKB_DEFAULT_VARIANT=$variant; export XKB_DEFAULT_VARIANT
+fi
+
+if [ -z "${KWIN_DRM_DEVICES:-}" ]; then
+  devices=
+  for card in "$SYSFS_DRM"/card[0-9]*; do
+    [ -d "$card" ] || continue
+    name=${card##*/}
+    case $name in *-*) continue ;; esac # connettori cardN-XXX, non schede
+    for status in "$card"-*/status; do
+      if [ "$(cat "$status" 2>/dev/null)" = connected ]; then
+        devices=${devices:+$devices:}/dev/dri/$name
+        break
+      fi
+    done
+  done
+  if [ -n "$devices" ]; then
+    KWIN_DRM_DEVICES=$devices; export KWIN_DRM_DEVICES
+  fi
+fi
+
+if [ "${TUSHIOs_GREETER_DRYRUN:-}" = 1 ]; then
+  printf 'XKB_DEFAULT_LAYOUT=%s XKB_DEFAULT_MODEL=%s XKB_DEFAULT_VARIANT=%s KWIN_DRM_DEVICES=%s\n' \
+    "$XKB_DEFAULT_LAYOUT" "$XKB_DEFAULT_MODEL" "${XKB_DEFAULT_VARIANT:-}" \
+    "${KWIN_DRM_DEVICES:-}"
+  printf 'exec kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1\n'
+  exit 0
+fi
+# --no-global-shortcuts: senza, le scorciatoie KWin di default
+# potrebbero aggirare il login (ArchWiki SDDM, sezione Wayland).
+exec kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1

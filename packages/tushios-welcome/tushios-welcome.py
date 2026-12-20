@@ -24,13 +24,49 @@ import time
 from pathlib import Path
 
 VERSION = "0.3.0"
-# Ritardo welcome in live+autostart (ISO10): lascia assestare
-# pannello/desktop prima della finestra; installato/manuale subito.
+# Ritardo welcome in autostart: lascia assestare pannello/desktop
+# (e KWin coi primi frame) prima che la finestra esista. Il ritardo
+# avviene in main(), PRIMA di importare Qt/creare QApplication: un
+# processo Python che dorme non contende GPU/compositor con
+# plasmashell in avvio, una finestra Qt sì. Manuale: subito.
 AUTOSTART_LIVE_DELAY_MS = 25000
+AUTOSTART_INSTALLED_DELAY_MS = 8000
 
 
 def autostart_delay_ms(autostart: bool, live: bool) -> int:
-    return AUTOSTART_LIVE_DELAY_MS if autostart and live else 0
+    if not autostart:
+        return 0
+    return AUTOSTART_LIVE_DELAY_MS if live else AUTOSTART_INSTALLED_DELAY_MS
+
+
+def claim_autostart_session(env: dict | None = None) -> bool:
+    """True solo alla prima welcome autostart di questa sessione.
+
+    Stamp in XDG_RUNTIME_DIR (tmpfs per-sessione, sparisce al logout),
+    con XDG_SESSION_ID nel nome: se la welcome crasha e qualcosa la
+    rilancia nella stessa sessione (restart di plasmashell/ksmserver,
+    autostart rieseguito) la seconda copia esce in silenzio invece di
+    entrare in loop; a un nuovo login (nuova sessione) si mostra di
+    nuovo. Best-effort: senza runtime dir utilizzabile si mostra
+    comunque (meglio una welcome in più che nessuna, in silenzio).
+    Lo stamp si scrive PRIMA del ritardo e della GUI: anche un crash
+    durante l'attesa/costruzione non viene ritentato in sessione.
+    """
+    env = os.environ if env is None else env
+    runtime = env.get("XDG_RUNTIME_DIR", "")
+    if not runtime or not Path(runtime).is_absolute():
+        return True
+    session = re.sub(r"[^A-Za-z0-9_.-]", "_",
+                     env.get("XDG_SESSION_ID", "") or "sessione")
+    stamp = Path(runtime) / f"tushios-welcome-autostart-{session}.stamp"
+    try:
+        fd = os.open(stamp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return False
+    except OSError:
+        return True
+    os.close(fd)
+    return True
 APP_NAME = "Benvenuto in TushiOS"
 
 
@@ -56,7 +92,17 @@ URL_WIKI_IT = "https://wiki.archlinux.org/title/Main_page_(Italiano)"
 URL_WIKI_NVIDIA = "https://wiki.archlinux.org/title/NVIDIA"
 URL_FLATHUB = "https://flathub.org/it"
 # Kernel di default di TushiOS: linux-lts -> driver per LTS (vedi NOTION-SPEC).
+# ATTENZIONE generazione: nvidia-open supporta SOLO Turing e successive
+# (GTX 16xx, RTX 20xx+). Su Maxwell/Pascal/Volta (es. GeForce 920MX
+# dell'ASUS X541U) e prima il modulo open non si carica: proporlo
+# lascerebbe il PC senza grafica. Lì resta nouveau (incluso); il
+# proprietario legacy esiste solo in AUR (non ufficiale, DKMS):
+# 580xx per Maxwell/Pascal/Volta, 470xx per Kepler (non più supportato
+# da NVIDIA). Vedi nvidia_generation(): il comando qui sotto si mostra
+# solo a GPU verificate Turing+.
 NVIDIA_COMMAND = "sudo pacman -Syu nvidia-open-lts nvidia-utils"
+NVIDIA_LEGACY_580_AUR = "nvidia-580xx-dkms"
+NVIDIA_LEGACY_470_AUR = "nvidia-470xx-dkms"
 # Wi-Fi Broadcom che non si connette: driver proprietario wl via DKMS
 # (servono gli header del kernel LTS). Solo opt-in manuale, come NVIDIA:
 # mai installato in silenzio, e solo se il Wi-Fi non funziona già.
@@ -180,6 +226,47 @@ def parse_lspci_nvidia(out: str) -> str | None:
     return None
 
 
+def nvidia_generation(nome: str) -> str:
+    """Generazione GPU NVIDIA dal nome lspci, per scegliere il driver.
+
+    Ritorna "turing+" (nvidia-open supportato), "maxwell-pascal-volta"
+    (legacy AUR 580xx), "kepler-o-prima" (legacy AUR 470xx, non più
+    supportato) o "sconosciuta". Prima il codename del chip, che lspci
+    stampa quasi sempre (GM108M, GP107, TU117, GA107M, AD106, GB202,
+    GK107, GV100; anche la forma NV110/NV130/.../NV190): è il segnale
+    affidabile. Senza codename si ripiega sul modello GeForce, e solo
+    dove la serie è univoca (RTX e GTX 16xx = Turing+; GTX 10xx =
+    Pascal; GeForce 8xx/9xx = Maxwell). Nel dubbio "sconosciuta":
+    chi chiama NON deve proporre nvidia-open a una GPU non verificata
+    Turing+, meglio nouveau che uno schermo nero.
+    """
+    up = nome.upper()
+    m = re.search(r"\b(G[BMPA]|TU|GV|GK|GF)\d{2,3}", up)
+    if m:
+        chip = m.group(1)
+        if chip in ("TU", "GA", "AD", "GB"):
+            return "turing+"
+        if chip in ("GM", "GP", "GV"):
+            return "maxwell-pascal-volta"
+        return "kepler-o-prima"  # GK (Kepler), GF (Fermi)
+    m = re.search(r"\bNV(1[1-9]\d|E0)\b", up)
+    if m:
+        nv = m.group(1)
+        if nv == "E0":
+            return "kepler-o-prima"
+        # NV110 Maxwell, NV130 Pascal, NV140 Volta, NV160 Turing,
+        # NV170 Ampere, NV190 Ada.
+        return "turing+" if int(nv) >= 160 else "maxwell-pascal-volta"
+    low = nome.lower()
+    if re.search(r"\brtx\s*\d", low) or re.search(r"\bgtx\s*16\d\d\b", low):
+        return "turing+"
+    if re.search(r"\b(gtx|gt)\s*10\d\d\b", low):
+        return "maxwell-pascal-volta"  # Pascal (GTX 10xx, GT 1030)
+    if re.search(r"\b(geforce|gtx|gt)\s*[89]\d\d", low):
+        return "maxwell-pascal-volta"  # Maxwell (920MX, 940MX, GTX 9xx)
+    return "sconosciuta"
+
+
 def nvidia_status() -> tuple[str, str | None]:
     """("presente", nome) | ("assente", None) | ("sconosciuto", None).
 
@@ -191,8 +278,10 @@ def nvidia_status() -> tuple[str, str | None]:
     if not lspci:
         return ("sconosciuto", None)
     try:
+        # Timeout breve come le altre sonde: gira sul thread GUI al
+        # clic, non deve mai congelare la finestra più di così.
         out = subprocess.run(
-            [lspci], capture_output=True, text=True, timeout=5, check=False
+            [lspci], capture_output=True, text=True, timeout=2, check=False
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ("sconosciuto", None)
@@ -295,7 +384,10 @@ def parse_lspci_hardware(out: str) -> dict:
         nome = line.split(":", 2)[-1].strip()
         if "vga compatible controller" in low or "3d controller" in low \
                 or "display controller" in low:
-            gpu.append({"nome": nome, "vendor": _vendor(nome)})
+            vendor = _vendor(nome)
+            gpu.append({"nome": nome, "vendor": vendor,
+                        "generazione": nvidia_generation(nome)
+                        if vendor == "nvidia" else None})
         elif "network controller" in low:
             wifi.append({"nome": nome, "vendor": _vendor(nome)})
     return {"gpu": gpu, "wifi": wifi}
@@ -398,21 +490,56 @@ def assistant_suggestions(hw: dict, live: bool, kup: bool,
             "i driver inclusi stanno già facendo il loro lavoro.")
     else:
         nomi = ", ".join(g["nome"] for g in hw["gpu"])
-        if any(g["vendor"] == "nvidia" for g in hw["gpu"]):
-            if live:
-                add("gpu", "info", "Scheda NVIDIA rilevata",
-                    f"{nomi}. I driver NVIDIA ufficiali si installano "
-                    "dopo l'installazione di TushiOS: in live "
-                    "sparirebbero al riavvio. Intanto i driver liberi "
-                    "inclusi bastano per provare il sistema.")
+        nvidia = [g for g in hw["gpu"] if g["vendor"] == "nvidia"]
+        if nvidia:
+            generazioni = {
+                g.get("generazione") or nvidia_generation(g["nome"])
+                for g in nvidia}
+            if generazioni == {"turing+"}:
+                if live:
+                    add("gpu", "info", "Scheda NVIDIA rilevata",
+                        f"{nomi}. I driver NVIDIA ufficiali si installano "
+                        "dopo l'installazione di TushiOS: in live "
+                        "sparirebbero al riavvio. Intanto i driver liberi "
+                        "inclusi bastano per provare il sistema.")
+                else:
+                    add("gpu", "attenzione", "Scheda NVIDIA: driver opzionali",
+                        f"{nomi}. Funziona già con i driver liberi inclusi; "
+                        "quelli NVIDIA ufficiali servono soprattutto per "
+                        "giochi e 3D pesante. Non installo nulla da solo: "
+                        "se vuoi, ti spiego come, con copia di sicurezza "
+                        "(snapshot) prima di iniziare.",
+                        azione="nvidia", opt_in=True)
+            elif generazioni <= {"maxwell-pascal-volta",
+                                 "kepler-o-prima"}:
+                # Pre-Turing (es. 920MX Maxwell): nvidia-open NON la
+                # supporta, proporlo lascerebbe il PC senza grafica.
+                legacy = (NVIDIA_LEGACY_580_AUR
+                          if "maxwell-pascal-volta" in generazioni
+                          else NVIDIA_LEGACY_470_AUR)
+                add("gpu", "ok", "Scheda NVIDIA: driver inclusi giusti",
+                    f"{nomi}. È una scheda NVIDIA di generazione "
+                    "precedente a Turing: il driver NVIDIA attuale "
+                    "(nvidia-open) non la supporta, quindi non va "
+                    "installato. Resta il driver libero incluso "
+                    "(nouveau), che è la scelta consigliata. Esiste "
+                    f"un driver proprietario legacy ({legacy}, solo "
+                    "in AUR, non ufficiale e non supportato da "
+                    "TushiOS): solo per esperti, con snapshot prima, "
+                    "e può smettere di funzionare con kernel nuovi.",
+                    azione="nvidia")
             else:
-                add("gpu", "attenzione", "Scheda NVIDIA: driver opzionali",
-                    f"{nomi}. Funziona già con i driver liberi inclusi; "
-                    "quelli NVIDIA ufficiali servono soprattutto per "
-                    "giochi e 3D pesante. Non installo nulla da solo: "
-                    "se vuoi, ti spiego come, con copia di sicurezza "
-                    "(snapshot) prima di iniziare.",
-                    azione="nvidia", opt_in=True)
+                # Generazione non verificata (o mista): mai proporre
+                # nvidia-open alla cieca.
+                add("gpu", "info", "Scheda NVIDIA rilevata",
+                    f"{nomi}. Non riesco a verificare la generazione "
+                    "della scheda: il driver NVIDIA attuale "
+                    "(nvidia-open) funziona solo da Turing in poi "
+                    "(GTX 16xx, RTX 20xx e successive) e su schede "
+                    "più vecchie lascerebbe il PC senza grafica. "
+                    "Resta il driver libero incluso (nouveau), che "
+                    "va bene per l'uso normale.",
+                    azione="nvidia")
         else:
             add("gpu", "ok", "Scheda video a posto",
                 f"{nomi}. I driver liberi inclusi in TushiOS sono già "
@@ -544,7 +671,10 @@ def run_check() -> int:
     print(f"flathub: {flathub_status()}")
     hw = detect_hardware()
     print(f"gpu: {hw['gpu_stato']}"
-          + (": " + ", ".join(g['nome'] for g in hw['gpu']) if hw['gpu'] else ""))
+          + (": " + ", ".join(
+              g['nome'] + (f" [{g['generazione']}]"
+                           if g.get('generazione') else "")
+              for g in hw['gpu']) if hw['gpu'] else ""))
     print(f"wifi: {hw['wifi_stato']}"
           + (": " + ", ".join(w['nome'] for w in hw['wifi']) if hw['wifi'] else ""))
     print(f"stampanti: {hw['stampanti_stato']}"
@@ -741,6 +871,17 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
 
     live = is_live()
     tools = tool_status()
+    # Eccezione in uno slot Qt: di default PyQt6 chiama qFatal e il
+    # processo muore di colpo. Con un excepthook proprio l'errore va
+    # su stderr (journal) e la finestra resta viva: la welcome non
+    # deve mai trascinare giù la sessione né sparire senza traccia.
+    # (È un processo separato da plasmashell: un suo crash non può
+    # ucciderlo direttamente, ma un abort a ogni clic sarebbe un
+    # loop di riaperture dal menu.)
+    def _excepthook(exc_type, exc, tb) -> None:
+        print(f"tushios-welcome: errore non fatale: {exc!r}",
+              file=sys.stderr)
+    sys.excepthook = _excepthook
     app = QApplication(sys.argv)
     app.setApplicationName("tushios-welcome")
     app.setApplicationDisplayName(APP_NAME)
@@ -955,6 +1096,66 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
                  "Puoi cercarle dal menu Start scrivendo «Impostazioni».")
 
     def act_nvidia() -> None:
+        stato, gpu = nvidia_status()
+        generazione = nvidia_generation(gpu) if gpu else None
+        if stato != "presente" or generazione != "turing+":
+            # Il comando nvidia-open si mostra SOLO a una GPU
+            # verificata Turing+: su Maxwell/Pascal e prima (es.
+            # 920MX) il modulo open non si carica e il PC resterebbe
+            # senza grafica; assente/non verificabile idem, niente
+            # installazioni alla cieca.
+            if stato == "assente":
+                testo = ("Nessuna scheda NVIDIA rilevata: non ti serve "
+                         "fare nulla, i driver inclusi sono già quelli "
+                         "giusti.")
+            elif stato == "sconosciuto":
+                testo = ("Non riesco a verificare la scheda video "
+                         "(manca lo strumento di rilevamento), quindi "
+                         "non ti propongo nessun driver da installare "
+                         "alla cieca: il driver NVIDIA attuale "
+                         "(nvidia-open) funziona solo da Turing in poi "
+                         "(GTX 16xx, RTX 20xx e successive). Se lo "
+                         "schermo si vede bene, resta col driver "
+                         "incluso.")
+            elif generazione == "sconosciuta":
+                testo = (f"Scheda rilevata: {gpu}\n\n"
+                         "Non riesco a verificare la generazione della "
+                         "scheda: il driver NVIDIA attuale "
+                         "(nvidia-open) funziona solo da Turing in poi "
+                         "(GTX 16xx, RTX 20xx e successive) e su schede "
+                         "più vecchie lascerebbe il PC senza grafica. "
+                         "Resta il driver libero incluso (nouveau), "
+                         "che va bene per l'uso normale.")
+            else:
+                legacy = (NVIDIA_LEGACY_580_AUR
+                          if generazione == "maxwell-pascal-volta"
+                          else NVIDIA_LEGACY_470_AUR)
+                testo = (f"Scheda rilevata: {gpu}\n\n"
+                         "È una scheda NVIDIA di generazione precedente "
+                         "a Turing: il driver NVIDIA attuale "
+                         "(nvidia-open) non la supporta, quindi non va "
+                         "installato. Resta il driver libero incluso "
+                         "(nouveau), che è la scelta consigliata e "
+                         "funziona già.\n\n"
+                         "Esiste un driver proprietario legacy "
+                         f"({legacy}, solo in AUR): non è ufficiale, "
+                         "non è supportato da TushiOS, va ricompilato "
+                         "a ogni kernel (DKMS) e può smettere di "
+                         "funzionare con kernel nuovi. Solo per "
+                         "esperti, con una copia di sicurezza "
+                         "(snapshot) prima di iniziare e sapendo come "
+                         "tornare indietro dal menu di avvio GRUB.")
+            box = QMessageBox(win)
+            box.setWindowTitle("Driver NVIDIA")
+            box.setIcon(QMessageBox.Icon.Information)
+            box.setText(testo)
+            btn_wiki = box.addButton("Guida Arch Wiki (in inglese)",
+                                     QMessageBox.ButtonRole.ActionRole)
+            box.addButton("Ho capito", QMessageBox.ButtonRole.AcceptRole)
+            box.exec()
+            if box.clickedButton() is btn_wiki:
+                open_url(URL_WIKI_NVIDIA)
+            return
         if live:
             # In live il driver installato sparirebbe al riavvio (e
             # scaricarlo riempirebbe la RAM): si fa sul sistema
@@ -966,16 +1167,7 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
                 "installato TushiOS, da questa finestra troverai la "
                 "guida passo passo.")
             return
-        stato, gpu = nvidia_status()
-        if stato == "presente":
-            rilevata = f"Scheda rilevata: {gpu}\n\n"
-        elif stato == "assente":
-            rilevata = ("Nessuna scheda NVIDIA rilevata: se il PC non ne "
-                        "ha una, non ti serve fare nulla.\n\n")
-        else:
-            rilevata = ("Non riesco a verificare se hai una scheda "
-                        "NVIDIA (manca lo strumento di rilevamento): "
-                        "procedi solo se sai di averne una.\n\n")
+        rilevata = f"Scheda rilevata: {gpu}\n\n"
         box = QMessageBox(win)
         box.setWindowTitle("Driver NVIDIA (opzionali)")
         box.setIcon(QMessageBox.Icon.Information)
@@ -1137,7 +1329,7 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
                   "wifi": act_network, "stampanti": act_printers,
                   "app": act_apps, "backup": act_backup,
                   "aggiorna": act_update}
-        etichette = {"nvidia": "Vedi come (decidi tu)",
+        etichette = {"nvidia": "Dettagli driver (decidi tu)",
                      "broadcom": "Vedi come (decidi tu)",
                      "wifi": "Apri Wi-Fi e rete",
                      "stampanti": "Apri impostazioni stampanti",
@@ -1628,7 +1820,8 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
                  "copia documenti e foto su un disco esterno.",
                  act_backup, TEAL, "#CCFBF1"),
             card("◆", "Driver NVIDIA opzionali",
-                 "Solo per schede NVIDIA: spiegazione e comando guidato.",
+                 "Solo per schede NVIDIA: il driver giusto per la tua "
+                 "scheda, spiegato senza rischi.",
                  act_nvidia, PURPLE, "#FAE8FF"),
             # Gaming (I5) solo su installato: in live le installazioni
             # sparirebbero al riavvio (come driver/backup). La finestra
@@ -1795,11 +1988,10 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
             except OSError:
                 pass
 
-    ritardo = autostart_delay_ms(autostart, live)
-    if ritardo:
-        QTimer.singleShot(ritardo, mostra)
-    else:
-        mostra()
+    # Niente ritardo qui: in autostart main() ha già aspettato PRIMA
+    # di creare QApplication, così durante l'attesa non esiste
+    # nessuna finestra/client Wayland che contenda con plasmashell.
+    mostra()
     return app.exec()
 
 
@@ -1821,9 +2013,29 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         return run_check()
-    if args.autostart and not is_live() and DONE_FILE.exists():
+    live = is_live()
+    if args.autostart and not live and DONE_FILE.exists():
         return 0
-    return run_gui(autostart=args.autostart, assistant=args.assistant)
+    if args.autostart:
+        # Anti-loop: una sola welcome autostart per sessione, anche
+        # se crasha e l'autostart viene rieseguito (vedi
+        # claim_autostart_session). Da menu resta sempre apribile.
+        if not claim_autostart_session():
+            return 0
+        # Desktop stabile prima della finestra: si dorme qui, prima
+        # di importare Qt/creare QApplication in run_gui().
+        ritardo = autostart_delay_ms(True, live)
+        if ritardo:
+            time.sleep(ritardo / 1000)
+    try:
+        return run_gui(autostart=args.autostart,
+                       assistant=args.assistant)
+    except Exception as exc:
+        # Mai un traceback/crash a login: in autostart si esce in
+        # silenzio (errore nel journal), a mano si segnala.
+        print(f"tushios-welcome: avvio GUI fallito: {exc!r}",
+              file=sys.stderr)
+        return 0 if args.autostart else 2
 
 
 if __name__ == "__main__":

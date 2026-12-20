@@ -18,8 +18,9 @@ Type=oneshot
 Nice=10
 IOSchedulingClass=idle
 ExecStart=/usr/local/bin/tushios-firstboot flathub
-# 60 s attesa rotta + 60 s remote-add + 120 s appstream + margine.
-TimeoutStartSec=300
+# 120 s bg_delay (desktop prima) + 60 s rotta + 60 s remote-add +
+# 120 s appstream + margine.
+TimeoutStartSec=420
 
 [Install]
 WantedBy=multi-user.target

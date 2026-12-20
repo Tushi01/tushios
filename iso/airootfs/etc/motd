@@ -1,0 +1,7 @@
+TushiOS: se la sessione grafica non parte, comandi utili:
+  sudo systemctl restart sddm
+  journalctl -u sddm -u tushios-session-watchdog
+  sudo systemctl start tushios-bootlog.service
+Al riavvio, nel menu di avvio prova in ordine:
+  "Senza NVIDIA - solo Intel", "Grafica sicura (nomodeset)",
+  "Avvio dettagliato (no Plymouth)".

@@ -1,10 +1,14 @@
 [Unit]
-Description=TushiOS: configurazione al primo avvio (locale, home live)
+Description=TushiOS: home live al primo avvio (percorso veloce, prima di SDDM)
 After=local-fs.target
 # La home live deve esistere prima dell'autologin SDDM, altrimenti
 # Plasma crea ~/.config prima della copia di /etc/skel e il layout
-# Windows 11 non viene applicato. Niente dipendenze di rete qui:
-# Flathub e' in tushios-flathub.service, parallelo al login.
+# Windows 11 non viene applicato. SOLO lavoro veloce qui dentro
+# (skel ~144K, timeout interni 15+5 s): locale-gen e' stato spostato
+# in background (modalita' locale dello script) perche' su hardware
+# lento/USB poteva tenere SDDM fermo per minuti (bug ASUS X541U
+# ISO10: Plymouth ~70 s poi nero). Niente rete: Flathub/reflector
+# sono servizi separati, ritardati a uptime 120 s dallo script.
 Before=display-manager.service sddm.service
 ConditionPathExists=!/var/lib/tushios/firstboot-done
 
@@ -12,7 +16,10 @@ ConditionPathExists=!/var/lib/tushios/firstboot-done
 Type=oneshot
 ExecStart=/usr/local/bin/tushios-firstboot
 RemainAfterExit=yes
-TimeoutStartSec=120
+# Cap duro sul ritardo massimo imposto a SDDM anche se il disco si
+# pianta: scaduto, systemd uccide firstboot e SDDM parte comunque
+# (i passi riprendono al prossimo avvio, marker non scritto).
+TimeoutStartSec=30
 
 [Install]
 WantedBy=multi-user.target

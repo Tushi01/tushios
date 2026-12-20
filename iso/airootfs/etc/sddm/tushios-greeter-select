@@ -1,0 +1,28 @@
+#!/bin/sh
+# TushiOS: fallback greeter da parametro kernel (ISO12).
+# Default: greeter SDDM Wayland (20-tushios-theme.conf). Con
+# "tushios.greeter=x11" sulla cmdline (voce boot di fallback,
+# workstream GRUB) il greeter torna su Xorg per quel boot:
+# scriviamo un override 90- in sddm.conf.d, letto da SDDM dopo il
+# 20-. Senza parametro (o tushios.greeter=wayland) l'override viene
+# rimosso: su installato /etc e' persistente, un fallback di un boot
+# non deve diventare il default silenzioso dei successivi.
+# Gira come ExecStartPre di sddm.service (drop-in
+# sddm.service.d/30-tushios-greeter-cmdline.conf) via /bin/sh:
+# niente bit eseguibile richiesto in profiledef. Mai bloccare SDDM:
+# errori ignorati, exit sempre 0.
+# Override test: TUSHIOs_GREETER_CMDLINE, TUSHIOs_GREETER_CONF.
+set -u
+CMDLINE=${TUSHIOs_GREETER_CMDLINE:-/proc/cmdline}
+CONF=${TUSHIOs_GREETER_CONF:-/etc/sddm.conf.d/90-tushios-greeter-cmdline.conf}
+
+if grep -qw 'tushios.greeter=x11' "$CMDLINE" 2>/dev/null; then
+  {
+    printf '# Generato da tushios-greeter-select: tushios.greeter=x11\n'
+    printf '# sulla cmdline. Rimosso al boot senza parametro.\n'
+    printf '[General]\nDisplayServer=x11-server\n'
+  } >"$CONF" 2>/dev/null || true
+else
+  rm -f "$CONF" 2>/dev/null || true
+fi
+exit 0

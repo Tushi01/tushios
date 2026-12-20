@@ -1,0 +1,16 @@
+TushiOS - console di soccorso
+Se la sessione grafica non parte (schermo nero o grigio), da qui
+puoi entrare e riparare: il sistema sotto funziona.
+Login live: utente "tushios" senza password (Invio vuoto).
+Su sistema installato usa il tuo utente abituale.
+
+Comandi utili, dopo il login:
+  sudo systemctl restart sddm
+  journalctl -u sddm -u tushios-session-watchdog
+  sudo systemctl start tushios-bootlog.service
+
+Se non riparte: riavvia e nel menu di avvio prova, in ordine:
+  "Senza NVIDIA - solo Intel"
+  "Grafica sicura (nomodeset)"
+  "Avvio dettagliato (no Plymouth)"
+

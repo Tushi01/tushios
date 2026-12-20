@@ -669,6 +669,40 @@ else
     fi
 fi
 
+
+# SVC-07: firstboot non deve poter tenere SDDM fermo per minuti
+# (bug ASUS X541U ISO10): cap TimeoutStartSec stretto nella unit e
+# locale-gen delegato in background, non inline prima del DM.
+fb_timeout="$(sed -n 's/^TimeoutStartSec=//p' /etc/systemd/system/tushios-firstboot.service 2>/dev/null | head -n1)"
+case "$fb_timeout" in ''|*[!0-9]*) fb_timeout="" ;; esac
+if [ -n "$fb_timeout" ] && [ "$fb_timeout" -le 45 ] \
+        && grep -qs 'tushios-firstboot locale' /usr/local/bin/tushios-firstboot; then
+    pass SVC-07 "firstboot non bloccante per SDDM" "TimeoutStartSec=${fb_timeout}s, locale-gen in background"
+else
+    fail SVC-07 "firstboot non bloccante per SDDM" "TimeoutStartSec=${fb_timeout:-assente} (atteso <=45) o delega locale assente nello script"
+fi
+
+# SVC-08: bootlog diagnostico: timer abilitato e dump presente in
+# /run (primo scatto a uptime 45 s; WARN se l'autotest gira prima).
+run systemctl is-enabled tushios-bootlog.timer; bl_enabled="$(first_line "$RUN_OUT")"
+if [ "$bl_enabled" = enabled ] && [ -s /run/tushios/bootlog.txt ]; then
+    pass SVC-08 "bootlog diagnostico" "timer enabled, /run/tushios/bootlog.txt presente ($(stat -c%s /run/tushios/bootlog.txt 2>/dev/null) byte)"
+elif [ "$bl_enabled" = enabled ]; then
+    warn SVC-08 "bootlog diagnostico" "timer enabled ma dump assente (uptime <45s? controllare systemctl status tushios-bootlog.timer)"
+else
+    fail SVC-08 "bootlog diagnostico" "tushios-bootlog.timer is-enabled=$bl_enabled (atteso enabled)"
+fi
+
+# SVC-09: flathub/reflector mai ordinati prima del display manager
+# (lavoro di rete/disco pesante: parallelo e ritardato, non davanti
+# al login).
+if grep -qs '^Before=.*display-manager' /etc/systemd/system/tushios-flathub.service \
+        || grep -qs '^Before=.*display-manager' /etc/systemd/system/tushios-reflector-live.service; then
+    fail SVC-09 "flathub/reflector non davanti a SDDM" "Before=display-manager presente in una delle due unit"
+else
+    pass SVC-09 "flathub/reflector non davanti a SDDM" "nessun Before=display-manager nelle due unit"
+fi
+
 # ================================================================= USER
 # USER-01: utente target esiste, uid e shell sensati, home presente.
 if [ -z "$TARGET_UID" ]; then

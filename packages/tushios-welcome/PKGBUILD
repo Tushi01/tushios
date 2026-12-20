@@ -4,7 +4,7 @@
 # `makepkg -f --nodeps`.
 pkgname=tushios-welcome
 pkgver=0.3.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Finestra di benvenuto di TushiOS: prime azioni senza terminale"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -36,10 +36,10 @@ source=(
   'tushios-welcome-autostart.desktop'
   'README.md'
 )
-sha256sums=('edbbd740b07673a40e75ec356e2b1d6498e7ff908762c3ecd5ac9d6b41ef7d3c'
+sha256sums=('773a29f5b728d605cac264f21638e63080027139d2fc87cd64fe296d40491bf6'
             '65d46a7ba750912fac4f99161ba4316c4ba7cba1221eec3edeaf1322be2ab583'
             '56c9c8640c3b477096c331c1b09f1ee6757d15999098ed335925d87977f68d39'
-            '05edfd99bb9351b0d6bc3033e06e3bed003bdc60faf6bdff5506409116d2e8cf')
+            '5d89f0e4a4ead0cda0f0a2bd5fc9e13061323cc50381479b0d3d3450b616c40b')
 
 package() {
   install -Dm755 "$srcdir/tushios-welcome.py" \

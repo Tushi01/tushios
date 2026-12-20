@@ -1,0 +1,17 @@
+[Unit]
+Description=TushiOS: dump diagnostico di boot a intervalli (primi 10 min)
+# Quattro scatti e basta: 45 s (desktop dovrebbe esserci o essere
+# gia' fallito), 2, 5 e 10 min (stato a regime / SDDM in crash-loop).
+# Ogni scatto sovrascrive tushios-bootlog.txt con lo stato corrente.
+# Niente Persistent=: a macchina spenta non deve recuperare nulla.
+
+[Timer]
+OnBootSec=45s
+OnBootSec=2min
+OnBootSec=5min
+OnBootSec=10min
+AccuracySec=5s
+Unit=tushios-bootlog.service
+
+[Install]
+WantedBy=timers.target

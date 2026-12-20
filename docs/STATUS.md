@@ -1,23 +1,17 @@
 # TushiOS — Stato del progetto
 
 > **Punto unico di verità sullo stato, aggiornato al 2026-12-20
-> (~20:20 CET): ISO10 buildata con Wine integrato (SHA256
-> `eaad0297…aeb`, 3.077.603.328 byte, 1103 pkg, contenuto
-> 42 PASS/0 FAIL + squashfs reale). Verdetto ISO9: installato
-> PASS 2/2 leva `glfinish,triple`; live TCG/llvmpipe kwin crash
-> loop, desktop visibile mai vinto da nessuna variabile — limite
-> emulatore TCG documentato, non dimostrato KVM/virgl/hardware.
-> Boot VM ISO10 e kit e2e Wine NON ancora dimostrati.
-> Sorgenti ISO10 RC pubblicate su https://github.com/Tushi01/tushios
-> commit `35a2d483787ff84967ac0d8cd1b39c5e70e32333` (snapshot 319 file,
-> verificato online; questa riga è successiva al push e andrà online
-> col prossimo snapshot).** Se questo file e un altro documento si
-> contraddicono, fa fede questo file insieme a
-> [`TEST-REPORT.md`](TEST-REPORT.md) (evidenze di test) e alle evidenze
-> in `docs/test-evidence/`. Regola di casa: qui si scrive solo ciò che è
-> stato **davvero** buildato, avviato o misurato. Il resto è marcato
-> come in verifica o mai testato.
->
+> (~23:35 CET): ISO12 buildata (SHA256 `e7873948…c96`,
+> 3.799.023.616 byte, contenuto verificato 11/11 check mirati).
+> Evidenza hardware ASUS X541U su ISO10: greeter SDDM Xorg core dump
+> (3 tentativi vt2 falliti), desktop mai arrivato; `startplasma-wayland`
+> manuale FUNZIONA. Fix ISO12: greeter SDDM Wayland (kwin_wayland,
+> solo GPU con display connesso), fallback `tushios.greeter=x11`,
+> voci boot Senza NVIDIA/Grafica sicura/Dettagliato, watchdog fallback
+> sessione, niente ldconfig bloccante in live, firstboot cap 30s,
+> bootlog su USB, vulkan-nouveau. Gate finale: riprova Tushi su X541U.
+> VM smoke ISO12 non eseguita (qemu assente su host dopo restart).
+> Sorgenti su https://github.com/Tushi01/tushios.**
 > **Naming versione (decisione 2026-12-20):** la prima release si chiama
 > ovunque **v0.1-alpha** — è il nome già presente in `os-release`, nel
 > branding Calamares e nei criteri di uscita di `TEST-PLAN.md` §8, quindi
@@ -548,7 +542,7 @@ macchina scarica, tempi non rappresentativi. Dettagli in
 |---|---|
 | Emulazione TCG | Tutti i test finora sono in TCG senza KVM: validi per correttezza, **non** per prestazioni. Servono KVM o hardware per i tempi veri |
 | RAM 4 GB | Obiettivo di prodotto, **non ancora dimostrato**: run a 3072 MB, RAM a riposo ~1,24–1,48 GB è un segnale buono ma non è il test a 4 GB pieni |
-| NVIDIA | Driver **non inclusi** nella ISO; di serie driver open Mesa/Nouveau, installazione guidata di `nvidia-open-lts` dalla welcome (mai testata su hardware). Schede pre-GTX 900 non supportate dal driver open |
+| NVIDIA | Driver **non inclusi** nella ISO; di serie driver open Mesa/Nouveau, installazione guidata di `nvidia-open-lts` dalla welcome (mai testata su hardware). Schede pre-GTX 900 non supportate dal driver open. Primo boot hardware reale (ASUS X541U, ISO10 live): Plymouth ~70 s poi nero, forense e protocollo in [`HARDWARE-ASUS-X541U.md`](HARDWARE-ASUS-X541U.md) |
 | Secure Boot | **Non supportato** in v0.1-alpha: la ISO non è firmata per Secure Boot, potrebbe servire disattivarlo nel firmware |
 | LUKS | **Sperimentale** (luks1, da ISO4): configurato anche in ISO7, installazione cifrata mai eseguita (in verifica VM su ISO7), mai registrata come riuscita |
 | Firma GPG | **Nessuna chiave generata** (decisione/custodia umana, F0-4): pacchetti locali e ISO non firmati. Il repo `[tushios]` è `Optional TrustAll` **solo** nel `pacman.conf` di build; nella live la sezione è disattivata. Mai distribuire una ISO con TrustAll attivo sul sistema installato |

@@ -32,4 +32,10 @@ GRUB_DISABLE_OS_PROBER=false
 # "single" di 10_linux, non si aggiunge. Se nemmeno la recovery
 # parte (GRUB stesso rotto), si usa la live USB con TushiOS Emergenza.
 GRUB_DISABLE_RECOVERY=false
-GRUB_CMDLINE_LINUX_RECOVERY="single plymouth.enable=0 systemd.show_status=true"
+GRUB_CMDLINE_LINUX_RECOVERY="single plymouth.enable=0 systemd.show_status=true loglevel=7"
+# Ibrido Intel+NVIDIA con schermo nero da installato (bug ASUS
+# X541U/920MX in live): NON blacklist nouveau per tutti di default
+# (chi usa la discreta la perderebbe). Su quella macchina aggiungere
+# a GRUB_CMDLINE_LINUX_DEFAULT e rigenerare grub.cfg:
+#   nouveau.modeset=0 modprobe.blacklist=nouveau rd.driver.blacklist=nouveau
+# (stessi parametri della voce live "Senza NVIDIA - solo Intel").

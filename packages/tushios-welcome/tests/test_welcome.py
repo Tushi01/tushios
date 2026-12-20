@@ -283,6 +283,32 @@ class TestAssistantSuggestions(unittest.TestCase):
         # In live Broadcom non propone il driver proprietario.
         self.assertFalse(s["wifi"]["opt_in"])
 
+    def test_maxwell_920mx_niente_nvidia_open(self):
+        # ASUS X541U: GeForce 920MX (Maxwell GM108) NON è supportata
+        # da nvidia-open (solo Turing+): suggerimento = nouveau
+        # resta, legacy AUR solo nominato con avvisi, niente opt-in
+        # verso il comando open. Anche in live.
+        lspci = ("00:02.0 VGA compatible controller: Intel Corporation "
+                 "HD Graphics 620\n"
+                 "01:00.0 3D controller: NVIDIA Corporation GM108M "
+                 "[GeForce 920MX]\n")
+        for live in (False, True):
+            s = self._by_id(_hw(lspci=lspci), live=live)
+            self.assertEqual(s["gpu"]["stato"], "ok")
+            self.assertFalse(s["gpu"]["opt_in"])
+            self.assertIn("nouveau", s["gpu"]["testo"])
+            self.assertIn("nvidia-580xx-dkms", s["gpu"]["testo"])
+            self.assertIn("non la supporta", s["gpu"]["testo"])
+            self.assertNotIn("nvidia-open-lts", s["gpu"]["testo"])
+
+    def test_nvidia_generazione_sconosciuta_niente_open(self):
+        lspci = ("01:00.0 VGA compatible controller: NVIDIA "
+                 "Corporation Quadro K620\n")
+        s = self._by_id(_hw(lspci=lspci))
+        self.assertFalse(s["gpu"]["opt_in"])
+        self.assertIn("nouveau", s["gpu"]["testo"])
+        self.assertNotIn("nvidia-open-lts", s["gpu"]["testo"])
+
     def test_sconosciuto_nessun_suggerimento_rischioso(self):
         hw = welcome.detect_hardware(which=lambda n: None)
         s = self._by_id(hw, kup=False, discover=False)
@@ -435,13 +461,129 @@ def run_welcome(live: bool, autostart: bool = False,
 
 
 class TestAutostartDelay(unittest.TestCase):
-    def test_ritardo_solo_live_autostart(self):
+    def test_ritardo_autostart_live_e_installato(self):
+        # Mai bloccante a login (ASUS X541U nero dopo Plymouth):
+        # in autostart la finestra arriva a desktop assestato, in
+        # live più tardi che installato; a mano subito.
         self.assertEqual(welcome.autostart_delay_ms(True, True), 25000)
-        self.assertEqual(welcome.autostart_delay_ms(True, False), 0)
+        self.assertEqual(welcome.autostart_delay_ms(True, False), 8000)
         self.assertEqual(welcome.autostart_delay_ms(False, True), 0)
+        self.assertEqual(welcome.autostart_delay_ms(False, False), 0)
         src = SRC.read_text(encoding="utf-8")
         self.assertIn("vede i tuoi file", src)
         self.assertNotIn("qui non si usano", src)
+
+    def test_main_dorme_prima_della_gui_e_antiloop(self):
+        # Ordine in main(): claim sessione -> sleep -> run_gui.
+        # Seconda copia nella stessa sessione: esce senza GUI.
+        eventi = []
+        with mock.patch.object(welcome, "is_live", return_value=True), \
+             mock.patch.object(
+                 welcome, "claim_autostart_session",
+                 side_effect=lambda: eventi.append("claim") or True), \
+             mock.patch.object(
+                 welcome.time, "sleep",
+                 side_effect=lambda s: eventi.append(("sleep", s))), \
+             mock.patch.object(
+                 welcome, "run_gui",
+                 side_effect=lambda **kw: eventi.append("gui") or 0):
+            self.assertEqual(welcome.main(["--autostart"]), 0)
+        self.assertEqual(eventi, ["claim", ("sleep", 25.0), "gui"])
+        with mock.patch.object(welcome, "is_live", return_value=True), \
+             mock.patch.object(welcome, "claim_autostart_session",
+                               return_value=False), \
+             mock.patch.object(welcome, "run_gui") as gui:
+            self.assertEqual(welcome.main(["--autostart"]), 0)
+            gui.assert_not_called()
+
+    def test_main_autostart_crash_gui_non_propaga(self):
+        with mock.patch.object(welcome, "is_live", return_value=False), \
+             mock.patch.object(welcome, "claim_autostart_session",
+                               return_value=True), \
+             mock.patch.object(welcome.time, "sleep"), \
+             mock.patch.object(welcome, "run_gui",
+                               side_effect=RuntimeError("boom")), \
+             mock.patch.object(welcome, "DONE_FILE",
+                               Path("/nonexistent-welcome-done")):
+            self.assertEqual(welcome.main(["--autostart"]), 0)
+            # A mano l'errore si segnala (rc 2), niente traceback.
+            self.assertEqual(welcome.main([]), 2)
+
+
+class TestClaimAutostartSession(unittest.TestCase):
+    def test_una_sola_per_sessione(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = {"XDG_RUNTIME_DIR": d, "XDG_SESSION_ID": "3"}
+            self.assertTrue(welcome.claim_autostart_session(env))
+            # Crash + rilancio nella stessa sessione: niente loop.
+            self.assertFalse(welcome.claim_autostart_session(env))
+            # Nuovo login = nuova sessione: si mostra di nuovo.
+            env2 = {"XDG_RUNTIME_DIR": d, "XDG_SESSION_ID": "4"}
+            self.assertTrue(welcome.claim_autostart_session(env2))
+
+    def test_senza_runtime_best_effort(self):
+        # Senza XDG_RUNTIME_DIR assoluto niente stamp (uno in /tmp
+        # sopravviverebbe alla sessione): si mostra comunque.
+        self.assertTrue(welcome.claim_autostart_session({}))
+        self.assertTrue(welcome.claim_autostart_session(
+            {"XDG_RUNTIME_DIR": "relativo"}))
+
+
+class TestNvidiaGeneration(unittest.TestCase):
+    def test_codename_chip(self):
+        casi = {
+            # ASUS X541U: 920MX = Maxwell GM108, nvidia-open NO.
+            "NVIDIA Corporation GM108M [GeForce 920MX]":
+                "maxwell-pascal-volta",
+            "NVIDIA Corporation GP107 [GeForce GTX 1050 Ti]":
+                "maxwell-pascal-volta",
+            "NVIDIA Corporation GV100 [TITAN V]":
+                "maxwell-pascal-volta",
+            "NVIDIA Corporation GK107 [GeForce GT 730]":
+                "kepler-o-prima",
+            "NVIDIA Corporation TU117 [GeForce GTX 1650]": "turing+",
+            "NVIDIA Corporation GA107M [GeForce RTX 3050]": "turing+",
+            "NVIDIA Corporation AD106 [GeForce RTX 4060]": "turing+",
+            "NVIDIA Corporation GB202 [GeForce RTX 5090]": "turing+",
+            "NVIDIA Corporation NV110": "maxwell-pascal-volta",
+            "NVIDIA Corporation NV160": "turing+",
+        }
+        for nome, atteso in casi.items():
+            self.assertEqual(welcome.nvidia_generation(nome), atteso, nome)
+
+    def test_modello_senza_codename(self):
+        self.assertEqual(
+            welcome.nvidia_generation("NVIDIA GeForce 920MX"),
+            "maxwell-pascal-volta")
+        self.assertEqual(
+            welcome.nvidia_generation("NVIDIA GeForce GTX 1060"),
+            "maxwell-pascal-volta")
+        self.assertEqual(
+            welcome.nvidia_generation("NVIDIA GeForce GTX 1660 Ti"),
+            "turing+")
+        self.assertEqual(
+            welcome.nvidia_generation("NVIDIA GeForce RTX 3060"),
+            "turing+")
+        # Serie ambigua/sconosciuta: mai nvidia-open alla cieca.
+        self.assertEqual(
+            welcome.nvidia_generation("NVIDIA Quadro K620"),
+            "sconosciuta")
+        self.assertEqual(
+            welcome.nvidia_generation("NVIDIA GeForce GTX 780"),
+            "sconosciuta")
+
+    def test_nvidia_status_timeout_breve(self):
+        def run(argv, **kw):
+            self.assertLessEqual(kw.get("timeout", 99), 2)
+            return mock.Mock(stdout="01:00.0 3D controller: "
+                             "NVIDIA Corporation GM108M [GeForce 920MX]\n")
+        with mock.patch.object(welcome.shutil, "which",
+                               return_value="/usr/bin/lspci"), \
+             mock.patch.object(welcome.subprocess, "run", run):
+            stato, gpu = welcome.nvidia_status()
+        self.assertEqual(stato, "presente")
+        self.assertEqual(welcome.nvidia_generation(gpu),
+                         "maxwell-pascal-volta")
 
 
 class TestUpdateLaunch(unittest.TestCase):

@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# tushios-bootlog - dump diagnostico di boot salvabile su USB (best-effort).
+#
+# Perche': bug hardware ASUS X541U (ISO10 live: Plymouth ~70 s poi
+# schermo nero, desktop mai arrivato). Da una live con schermo nero
+# non si puo' leggere il journal: questo script lo copia, insieme a
+# GPU/DRM/cmdline/stato SDDM-KWin, in un file leggibile da un altro PC.
+#
+# Quando gira: tushios-bootlog.timer a uptime 45 s, 2, 5 e 10 min
+# (ogni giro sovrascrive il file con lo stato piu' recente; dopo i
+# 10 min smette, niente scritture periodiche sulla USB in sessione).
+# A mano da TTY (Ctrl+Alt+F3, login tushios):
+#   sudo systemctl start tushios-bootlog.service
+#   cat /run/tushios/bootlog.txt        # copia sempre presente in RAM
+#
+# Dove scrive (primo bersaglio che riesce, in quest'ordine):
+#   1. partizione etichettata TUSHIOS-LOG (FAT/exFAT/ext4), se esiste:
+#      il modo consigliato per raccogliere log su hardware vero -
+#      crea una piccola partizione FAT con quella etichetta sulla USB.
+#   2. cowspace persistente archiso (cmdline cow_label/cow_device e
+#      /run/archiso/cowspace non tmpfs): sopravvive al riavvio live.
+#   3. solo live: partizione FAT sullo STESSO disco da cui e' partita
+#      la live (di solito la ESP della USB archiso): il file
+#      tushios-bootlog.txt si legge poi da Windows/Linux sulla USB.
+#      Mai dischi interni: il disco e' derivato dalla sorgente di
+#      /run/archiso/bootmnt, e si scrive solo se c'e' spazio libero
+#      abbondante (dump cappato a 2 MiB, richiesta 1 MiB di margine).
+#   4. fallback: solo /run/tushios/bootlog.txt (RAM) + riga nel journal.
+#
+# Sicurezza: mai bloccare il boot (timer, priorita' idle, timeout su
+# ogni comando esterno, uscita sempre 0, flock anti-sovrapposizione).
+# Niente fsck, niente NTFS, mount solo di partizioni FAT/exFAT/ext4
+# non gia' montate in sola lettura; se montiamo noi, smontiamo noi
+# dopo sync. Un fallimento ovunque = si tiene la copia in /run.
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+log() { printf '[tushios-bootlog] %s\n' "$*"; }
+RUN_DIR=/run/tushios
+DUMP="$RUN_DIR/bootlog.txt"
+MAX_BYTES=2097152
+
+install -d -m 0755 "$RUN_DIR" 2>/dev/null || exit 0
+exec 9>"$RUN_DIR/bootlog.lock" 2>/dev/null || exit 0
+flock -n 9 || { log "gia' in corso, salto"; exit 0; }
+
+is_live() { grep -qs 'archisolabel' /proc/cmdline; }
+cmdline_param() { tr ' ' '\n' < /proc/cmdline | sed -n "s/^$1=//p" | head -n1; }
+
+# --- Raccolta: informazioni chiave PRIMA, journal per ultimo, cosi' il
+# cap a 2 MiB taglia la coda del journal e non i dati GPU/SDDM.
+collect() {
+    echo "=== TushiOS bootlog ==="
+    echo "data: $(date -Is 2>/dev/null)  uptime_s: $(cut -d. -f1 /proc/uptime)"
+    echo "kernel: $(uname -a)"
+    echo "cmdline: $(cat /proc/cmdline)"
+    echo "modello: $(cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null) / $(cat /sys/devices/virtual/dmi/id/sys_vendor 2>/dev/null)"
+    echo "recupero: Ctrl+Alt+F3, login, 'sudo systemctl start tushios-bootlog.service',"
+    echo "          file in /run/tushios/bootlog.txt e (se possibile) tushios-bootlog.txt sulla USB"
+    echo
+    echo "--- GPU (lspci -k) ---"
+    timeout 10 lspci -nnk 2>/dev/null | grep -A3 -iE 'vga|3d controller|display' || echo "(lspci non disponibile)"
+    echo "--- moduli grafici caricati ---"
+    lsmod 2>/dev/null | grep -E '^(i915|xe|nouveau|nvidia|amdgpu|radeon|drm|simpledrm)' || echo "(nessuno)"
+    echo "--- /sys/class/drm ---"
+    for d in /sys/class/drm/card* /sys/class/drm/renderD*; do
+        [ -e "$d" ] || continue
+        echo "$d -> $(readlink -f "$d/device" 2>/dev/null) driver=$(basename "$(readlink -f "$d/device/driver" 2>/dev/null)")"
+    done
+    for s in /sys/class/drm/card*-*/status; do
+        [ -e "$s" ] && echo "$s: $(cat "$s" 2>/dev/null) modes: $(head -n3 "${s%/status}/modes" 2>/dev/null | tr '\n' ' ')"
+    done
+    echo "--- processi grafici ---"
+    pgrep -a -x 'sddm|kwin_wayland|kwin_x11|plasmashell|Xorg' 2>/dev/null || echo "(nessun sddm/kwin/plasmashell)"
+    echo "--- stato unit grafiche ---"
+    timeout 15 systemctl --no-pager -l status \
+        display-manager.service sddm.service graphical.target \
+        tushios-firstboot.service plymouth-quit.service 2>&1 | head -n 120
+    echo "--- unit fallite ---"
+    timeout 10 systemctl --failed --no-pager 2>&1 | head -n 40
+    echo "--- sessioni ---"
+    timeout 10 loginctl --no-pager list-sessions 2>&1 | head -n 20
+    echo "--- systemd-analyze blame (top 25) ---"
+    timeout 15 systemd-analyze blame 2>/dev/null | head -n 25 || echo "(non disponibile)"
+    echo "--- dischi ---"
+    timeout 10 lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS 2>/dev/null | head -n 40
+    echo "--- memoria ---"
+    free -m 2>/dev/null | head -n 3
+    echo "--- journal sddm/firstboot/bootlog (boot corrente) ---"
+    timeout 20 journalctl -b --no-pager -o short-iso \
+        -u sddm.service -u display-manager.service \
+        -u tushios-firstboot.service -u tushios-bootlog.service \
+        2>/dev/null | tail -n 300
+    echo "--- dmesg (coda) ---"
+    timeout 10 dmesg 2>/dev/null | tail -n 400
+    echo "--- journal completo boot corrente (coda, puo' essere troncato dal cap 2 MiB) ---"
+    timeout 30 journalctl -b --no-pager -o short-iso 2>/dev/null | tail -n 3000
+}
+
+tmp="$RUN_DIR/.bootlog.tmp"
+collect > "$tmp" 2>/dev/null
+head -c "$MAX_BYTES" "$tmp" > "$DUMP" 2>/dev/null
+rm -f "$tmp"
+chmod 0644 "$DUMP" 2>/dev/null || true
+log "dump in $DUMP ($(stat -c%s "$DUMP" 2>/dev/null || echo '?') byte, uptime $(cut -d. -f1 /proc/uptime)s)"
+
+# --- Scrittura su supporto persistente, best-effort.
+# write_to_dir <dir>: copia se c'e' spazio libero abbondante.
+write_to_dir() {
+    local dir="$1" avail_kb need_kb
+    [ -d "$dir" ] && [ -w "$dir" ] || return 1
+    avail_kb=$(df -Pk "$dir" 2>/dev/null | awk 'NR==2 {print $4}')
+    need_kb=$(( $(stat -c%s "$DUMP" 2>/dev/null || echo 0) / 1024 + 1024 ))
+    case "$avail_kb" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$avail_kb" -gt "$need_kb" ] || { log "spazio insufficiente in $dir (${avail_kb}K liberi), salto"; return 1; }
+    cp "$DUMP" "$dir/tushios-bootlog.txt" 2>/dev/null || return 1
+    timeout 10 sync "$dir/tushios-bootlog.txt" 2>/dev/null || true
+    log "dump salvato in $dir/tushios-bootlog.txt"
+    return 0
+}
+
+# write_to_device <dev> <fstype>: usa il mount esistente se rw,
+# altrimenti monta noi in un mountpoint temporaneo e smonta dopo.
+write_to_device() {
+    local dev="$1" fstype="$2" mnt opts rc=1
+    case "$fstype" in vfat|exfat|ext4) ;; *) return 1 ;; esac
+    [ -b "$dev" ] || return 1
+    mnt=$(timeout 10 findmnt -n -o TARGET --source "$dev" 2>/dev/null | head -n1)
+    if [ -n "$mnt" ]; then
+        opts=$(timeout 10 findmnt -n -o OPTIONS --source "$dev" 2>/dev/null | head -n1)
+        case ",$opts," in *,ro,*) log "$dev montata in sola lettura su $mnt, salto"; return 1 ;; esac
+        write_to_dir "$mnt" && return 0
+        return 1
+    fi
+    mnt="$RUN_DIR/bootlog-mnt"
+    install -d -m 0755 "$mnt" 2>/dev/null || return 1
+    if timeout 15 mount -t "$fstype" -o rw,noatime "$dev" "$mnt" 2>/dev/null; then
+        write_to_dir "$mnt" && rc=0
+        timeout 15 umount "$mnt" 2>/dev/null \
+            || log "umount di $dev fallito: resta montata su $mnt (innocuo)"
+    else
+        log "mount di $dev ($fstype) fallito, salto"
+    fi
+    return $rc
+}
+
+saved=0
+
+# 1. Partizione dedicata TUSHIOS-LOG.
+dev=$(timeout 10 blkid -L TUSHIOS-LOG 2>/dev/null | head -n1)
+if [ -n "$dev" ]; then
+    fstype=$(timeout 10 blkid -o value -s TYPE "$dev" 2>/dev/null)
+    write_to_device "$dev" "$fstype" && saved=1
+fi
+
+# 2. Cowspace persistente archiso (solo se non e' tmpfs in RAM).
+if [ "$saved" -eq 0 ] && is_live \
+        && { [ -n "$(cmdline_param cow_label)" ] || [ -n "$(cmdline_param cow_device)" ]; } \
+        && [ -d /run/archiso/cowspace ]; then
+    cow_fstype=$(timeout 10 findmnt -n -o FSTYPE /run/archiso/cowspace 2>/dev/null)
+    if [ -n "$cow_fstype" ] && [ "$cow_fstype" != tmpfs ]; then
+        write_to_dir /run/archiso/cowspace && saved=1
+    fi
+fi
+
+# 3. Solo live: FAT sullo stesso disco della live (ESP della USB).
+if [ "$saved" -eq 0 ] && is_live; then
+    boot_src=$(timeout 10 findmnt -n -o SOURCE /run/archiso/bootmnt 2>/dev/null | head -n1)
+    if [ -z "$boot_src" ]; then
+        label=$(cmdline_param archisolabel)
+        [ -n "$label" ] && boot_src=$(timeout 10 blkid -L "$label" 2>/dev/null | head -n1)
+    fi
+    disk=""
+    [ -n "$boot_src" ] && disk=$(timeout 10 lsblk -n -o PKNAME "$boot_src" 2>/dev/null | head -n1)
+    if [ -n "$disk" ]; then
+        # Partizioni sorelle FAT, esclusa la sorgente stessa (ISO9660).
+        timeout 10 lsblk -ln -o NAME,FSTYPE,TYPE "/dev/$disk" 2>/dev/null \
+        | while read -r name fstype type; do
+            [ "$type" = part ] && [ "$fstype" = vfat ] || continue
+            [ "/dev/$name" = "$boot_src" ] && continue
+            write_to_device "/dev/$name" vfat && echo saved > "$RUN_DIR/.bootlog-saved"
+          done
+        [ -e "$RUN_DIR/.bootlog-saved" ] && { saved=1; rm -f "$RUN_DIR/.bootlog-saved"; }
+    fi
+fi
+
+[ "$saved" -eq 1 ] || log "nessun supporto persistente trovato: dump solo in $DUMP (RAM)"
+exit 0

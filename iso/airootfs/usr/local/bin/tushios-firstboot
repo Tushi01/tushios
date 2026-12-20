@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 # tushios-firstboot - setup leggero al primo avvio (live e installato).
-# Tre modalita', tre servizi:
-#   tushios-firstboot            locale + home live, PRIMA di SDDM
-#                                (tushios-firstboot.service, marker su disco)
+# Modalita':
+#   tushios-firstboot            SOLO home live, PRIMA di SDDM, percorso
+#                                veloce con timeout stretti (servizio
+#                                tushios-firstboot.service, cap 30 s)
+#   tushios-firstboot locale     locale-gen in BACKGROUND (unita'
+#                                transitoria tushios-locale-gen lanciata
+#                                dal percorso veloce se it_IT manca):
+#                                su hardware lento/USB locale-gen puo'
+#                                richiedere minuti e NON deve ritardare
+#                                SDDM (bug ASUS X541U ISO10: Plymouth
+#                                ~70 s poi nero, desktop mai arrivato;
+#                                firstboot Before=display-manager con
+#                                locale-gen senza timeout interno poteva
+#                                tenere SDDM fermo fino al cap di 120 s)
 #   tushios-firstboot flathub    remote Flathub per Discover, in parallelo
 #                                al login (tushios-flathub.service)
 #   tushios-firstboot reflector  mirrorlist, SOLO live
@@ -40,12 +51,37 @@ wait_default_route() {
     return 1
 }
 
+# Lavoro pesante (rete+disco) solo dopo i primi ~2 minuti di uptime:
+# flathub/reflector non hanno Before=display-manager, ma su USB lenta
+# contendevano I/O/CPU a SDDM+Plasma proprio mentre il desktop si
+# caricava. I retry da dispatcher NetworkManager a sessione avviata
+# (uptime alto) non vengono ritardati.
+bg_delay() {
+    local up target=120
+    up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+    case "$up" in ''|*[!0-9]*) return 0 ;; esac
+    if [ "$up" -lt "$target" ]; then
+        log "rimando il lavoro pesante a uptime ${target}s (ora ${up}s): prima il desktop"
+        sleep $((target - up))
+    fi
+}
+
+# --- Modalita' locale: locale-gen in background, mai prima di SDDM.
+if [ "${1:-}" = "locale" ]; then
+    command -v locale-gen >/dev/null 2>&1 || exit 0
+    locale -a 2>/dev/null | grep -qiE '^it_IT\.utf-?8$' && exit 0
+    log "genero le locale da /etc/locale.gen (background, priorita' bassa)"
+    timeout 600 locale-gen || log "locale-gen fallito/timeout: riprovo al prossimo avvio"
+    exit 0
+fi
+
 # --- Modalita' flathub: remote di sistema + catalogo appstream.
 # Niente app preinstallate: solo il remote, da spec.
 if [ "${1:-}" = "flathub" ]; then
     stamp=/var/lib/tushios/flathub-done
     [ -e "$stamp" ] && exit 0
     command -v flatpak >/dev/null 2>&1 || exit 0
+    bg_delay
     if ! wait_default_route; then
         log "nessuna rete: rimando Flathub (retry a connessione attiva, tra 30 min o al prossimo avvio)"
         exit 0
@@ -89,6 +125,7 @@ if [ "${1:-}" = "reflector" ]; then
     [ -e "$stamp" ] && exit 0
     is_live || exit 0
     command -v reflector >/dev/null 2>&1 || exit 0
+    bg_delay
     # Al boot il Wi-Fi live di solito non e' ancora collegato: senza
     # attesa reflector falliva subito e non riprovava mai in sessione,
     # vanificando il servizio per chi usa il Wi-Fi. Ora: attesa rotta,
@@ -113,13 +150,27 @@ fi
 marker=/var/lib/tushios/firstboot-done
 status=0
 
-# 1. Locale: in build dovrebbe gia' averlo fatto locale-gen; fallback qui.
-#    (airootfs/etc/locale.gen viene copiato prima di pacstrap: l'hook
-#    glibc puo' aver generato solo le locale di default.)
-if command -v locale-gen >/dev/null 2>&1; then
-    if ! locale -a 2>/dev/null | grep -qiE '^it_IT\.utf-?8$'; then
-        log "genero le locale da /etc/locale.gen"
-        locale-gen || status=1
+# 1. Locale: in build dovrebbe gia' averlo fatto locale-gen; se manca
+#    NON generarla qui (siamo Before=SDDM): lancio la modalita' locale
+#    in background a priorita' bassa e proseguo subito. Il marker
+#    firstboot-done non viene scritto finche' la locale non esiste
+#    davvero, cosi' al prossimo avvio il controllo si ripete (costa
+#    millisecondi) e il marker si chiude. Tradeoff accettato: la prima
+#    sessione puo' partire con locale di fallback invece di aspettare
+#    minuti davanti a uno schermo nero.
+locale_ok=1
+if command -v locale-gen >/dev/null 2>&1 \
+        && ! locale -a 2>/dev/null | grep -qiE '^it_IT\.utf-?8$'; then
+    locale_ok=0
+    if systemctl is-active --quiet tushios-locale-gen.service 2>/dev/null; then
+        log "locale it_IT mancante: generazione gia' in corso in background"
+    elif systemd-run --no-block --collect --unit=tushios-locale-gen \
+            -p Nice=10 -p IOSchedulingClass=idle \
+            /usr/local/bin/tushios-firstboot locale >/dev/null 2>&1; then
+        log "locale it_IT mancante: locale-gen avviato in background, SDDM non aspetta"
+    else
+        setsid /usr/local/bin/tushios-firstboot locale >/dev/null 2>&1 < /dev/null &
+        log "locale it_IT mancante: locale-gen avviato in background (fallback setsid)"
     fi
 fi
 
@@ -141,7 +192,10 @@ if id tushios >/dev/null 2>&1; then
     # marker). cp -n non sovrascrive scelte gia' fatte dall'utente.
     skel_marker="$home/.config/tushios-skel-done"
     if [ -d /etc/skel ] && [ ! -e "$skel_marker" ]; then
-        if runuser -u tushios -- cp -rn --preserve=mode,timestamps /etc/skel/. "$home"/; then
+        # timeout 15: skel e' ~144K/28 file; oltre, e' il disco a essere
+        # in difficolta' e SDDM deve partire comunque (cp -n riprende
+        # al prossimo avvio, marker skel non scritto).
+        if timeout 15 runuser -u tushios -- cp -rn --preserve=mode,timestamps /etc/skel/. "$home"/; then
             runuser -u tushios -- sh -c \
                 'mkdir -p "$1/.config" && touch "$1/.config/tushios-skel-done"' \
                 sh "$home" || status=1
@@ -175,17 +229,19 @@ if id tushios >/dev/null 2>&1; then
         chown tushios:tushios "$home/.config/kxkbrc" 2>/dev/null || true
     fi
     if command -v xdg-user-dirs-update >/dev/null 2>&1; then
-        runuser -u tushios -- env HOME="$home" LANG=it_IT.UTF-8 \
+        timeout 5 runuser -u tushios -- env HOME="$home" LANG=it_IT.UTF-8 \
             xdg-user-dirs-update || true
     fi
 fi
 
-if [ "$status" -eq 0 ]; then
+if [ "$status" -eq 0 ] && [ "$locale_ok" -eq 1 ]; then
     if install -d -m 0755 /var/lib/tushios && touch "$marker"; then
         log "completato"
     else
         log "passi riusciti ma marker non scritto (disco pieno?): riprovo al prossimo avvio"
     fi
+elif [ "$status" -eq 0 ]; then
+    log "home pronta; marker rimandato finche' la locale non e' generata"
 else
     log "alcuni passi non riusciti: riprovo al prossimo avvio"
 fi

@@ -22,6 +22,12 @@
 # Su GPU vera (o leva non configurata) entrambi vengono rimossi:
 # l'hardware puo' cambiare tra un login e l'altro.
 #
+# Oltre alla leva software: (a) su ibrido Optimus mette per prima
+# in KWIN_DRM_DEVICES la GPU con display connessi (kwin sulla
+# render-only nouveau = schermo nero, ASUS X541U); (b) applica
+# l'env di fallback scritta da tushios-session-watchdog quando la
+# sessione non parte (solo-Intel, poi renderer software).
+#
 # GATE A/B: di default /etc/tushios/kwin-software-renderer.conf ha
 # TUSHIOs_KWIN_LEVER=none -> il meccanismo gira ma non imposta
 # nessuna variabile (ininfluente su qualunque hardware). Quando
@@ -41,6 +47,12 @@ SYSFS_DRM=${TUSHIOs_KWIN_SYSFS_DRM:-/sys/class/drm}
 CONFIG=${TUSHIOs_KWIN_CONFIG:-/etc/tushios/kwin-software-renderer.conf}
 USER_CONFIG=${TUSHIOs_KWIN_USER_CONFIG:-${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/tushios/kwin-software-renderer.conf}
 SYSTEMCTL=${TUSHIOs_KWIN_SYSTEMCTL:-systemctl}
+# Fallback sessione (tushios-session-watchdog): env per-boot in
+# /run, livello noto-buono persistito in /var/lib. Applicati qui
+# perche' questo oneshot e' l'unico canale env verso kwin prima
+# del suo avvio. Override test: TUSHIOs_KWIN_FALLBACK_RUN/VAR.
+FALLBACK_RUN=${TUSHIOs_KWIN_FALLBACK_RUN:-/run/tushios/session-fallback.env}
+FALLBACK_VAR=${TUSHIOs_KWIN_FALLBACK_VAR:-/var/lib/tushios/session-fallback.env}
 
 # --- classificazione DRM da sysfs -------------------------------------
 # CLASS: software | hardware | unknown | none ; REASON per il journal.
@@ -129,6 +141,82 @@ classify() {
   elif [ -n "$unk_reason" ]; then CLASS=unknown; REASON=$unk_reason; fi
 }
 
+# --- inventario schede, ibrido Optimus, fallback sessione -------------
+# Righe: cardN|driver|vendor|connected(0/1)|device-path (by-path PCI
+# se disponibile: cardN puo' rinumerarsi tra boot). Stesso formato
+# di tushios-session-watchdog: fingerprint deve coincidere.
+cards() {
+  local card base dev driver vendor conn c pci
+  for card in "$SYSFS_DRM"/card[0-9]*; do
+    base=${card##*/}
+    case "$base" in card*[!0-9]) continue ;; esac
+    dev=$card/device
+    [ -e "$dev" ] || [ -L "$dev" ] || continue
+    driver=""; vendor=""; conn=0
+    [ -L "$dev/driver" ] && { driver=$(readlink "$dev/driver"); driver=${driver##*/}; }
+    [ -r "$dev/vendor" ] && vendor=$(tr -d ' \t\r\n' <"$dev/vendor")
+    for c in "$SYSFS_DRM/$base"-*/status; do
+      [ -r "$c" ] && [ "$(cat "$c" 2>/dev/null)" = connected ] && conn=1
+    done
+    pci=$(readlink -f "$dev" 2>/dev/null); pci=${pci##*/}
+    case "$pci" in
+      [0-9a-f]*:[0-9a-f]*:[0-9a-f]*.[0-9]*)
+        printf '%s|%s|%s|%s|/dev/dri/by-path/pci-%s-card\n' \
+          "$base" "$driver" "$vendor" "$conn" "$pci" ;;
+      *) printf '%s|%s|%s|%s|/dev/dri/%s\n' "$base" "$driver" "$vendor" "$conn" "$base" ;;
+    esac
+  done
+}
+
+gpu_fingerprint() { cards | cut -d'|' -f2,3 | sort | tr '\n' ','; }
+
+# Ibrido tipo Optimus (ASUS X541U: i915 con display + nouveau senza
+# uscite): kwin puo' scegliere la GPU render-only come primaria ->
+# schermo nero a sessione viva. Se ci sono 2+ GPU hardware e una
+# sola ha display connessi, KWIN_DRM_DEVICES la mette prima (le
+# altre restano disponibili per offload). Se kwin hanga comunque
+# sulla secondaria, il watchdog esclude la NVIDIA (livello 1).
+# Casi limite volutamente senza intervento: nouveau da sola (i915
+# assente/non bound: e' l'unica GPU, nessuna leva software; copre
+# il watchdog), 0 o 2+ schede con display (dock multi-GPU: decide
+# kwin), scheda singola.
+hybrid_order_line() {
+  local list hw conn first rest
+  list=$(cards)
+  hw=$(printf '%s\n' "$list" | awk -F'|' '$2!="" {print}' |
+       while IFS='|' read -r _ d _ _ _; do is_hardware_driver "$d" && echo x; done | wc -l)
+  [ "$hw" -ge 2 ] || return 0
+  conn=$(printf '%s\n' "$list" | awk -F'|' '$4==1 {print $5}')
+  [ "$(printf '%s\n' "$conn" | grep -c .)" -eq 1 ] || return 0
+  first=$conn
+  rest=$(printf '%s\n' "$list" | awk -F'|' -v f="$first" '$5!=f {print $5}' | paste -sd: -)
+  [ -n "$rest" ] && printf 'KWIN_DRM_DEVICES=%s:%s\n' "$first" "$rest"
+}
+
+# Env dal watchdog: /run (questo boot) vince su /var/lib (noto
+# buono), quest'ultimo solo se il fingerprint GPU coincide ancora.
+# Allowlist stretta: il file e' scritto da root, ma niente source.
+FALLBACK_REASON=""
+fallback_file() { # stampa il file env da applicare, o niente
+  local f fp
+  for f in "$FALLBACK_RUN" "$FALLBACK_VAR"; do
+    [ -r "$f" ] || continue
+    if [ "$f" = "$FALLBACK_VAR" ]; then
+      fp=$(grep -E '^TUSHIOs_GPU_FINGERPRINT=' "$f" | tail -n1 | cut -d= -f2-)
+      [ "$fp" = "$(gpu_fingerprint)" ] || continue
+    fi
+    printf '%s' "$f"; return 0
+  done
+}
+
+# Unione righe KEY=VALUE: l'ultima occorrenza vince (fallback >
+# ordine ibrido > leva), ordine di prima apparizione stabile.
+merge_env_lines() {
+  printf '%s\n' "$@" | grep -E '^[A-Z_]+=' | awk -F= '
+    { if (!($1 in seen)) { seen[$1]=1; order[++n]=$1 } val[$1]=$0 }
+    END { for (i=1; i<=n; i++) print val[order[i]] }'
+}
+
 # --- configurazione leva ----------------------------------------------
 config_value() { # $1=file $2=chiave -> valore o vuoto; niente source
   [ -r "$1" ] || return 0
@@ -157,7 +245,7 @@ lever_env_lines() { # $1=lista leve -> righe KEY=VALUE
       draw-no-llvm) printf 'DRAW_USE_LLVM=0\n' ;;
       glfinish)     printf 'KWIN_DRM_FORCE_GL_FINISH_PRESENT=1\n' ;;
       triple)       printf 'KWIN_DRM_DISABLE_TRIPLE_BUFFERING=1\n' ;;
-      *) log "leva sconosciuta ignorata: $lever" ;;
+      *) log "leva sconosciuta ignorata: $lever" >&2 ;; # stdout = righe env
     esac
   done
   IFS=$oldifs
@@ -182,10 +270,19 @@ apply() {
   classify
   local lever env_lines runtime_dir env_file dropin dropin_content reload
   lever=$(lever_config)
-  env_lines=""
+  local lever_lines="" hybrid_lines="" fallback_lines=""
   if [ "$CLASS" = software ]; then
-    env_lines=$(lever_env_lines "$lever")
+    lever_lines=$(lever_env_lines "$lever")
   fi
+  # Ordine ibrido preventivo + env watchdog: valgono anche su GPU
+  # hardware (e' li' che serve: Optimus). Il fallback vince.
+  hybrid_lines=$(hybrid_order_line)
+  local fb_file; fb_file=$(fallback_file)
+  if [ -n "$fb_file" ]; then
+    FALLBACK_REASON="fallback sessione da $fb_file"
+    fallback_lines=$(grep -E '^(KWIN_DRM_DEVICES|LIBGL_ALWAYS_SOFTWARE|GALLIUM_DRIVER|KWIN_DRM_FORCE_GL_FINISH_PRESENT|KWIN_DRM_DISABLE_TRIPLE_BUFFERING|QT_QUICK_BACKEND)=' "$fb_file")
+  fi
+  env_lines=$(merge_env_lines "$lever_lines" "$hybrid_lines" "$fallback_lines")
 
   runtime_dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
   env_file=$runtime_dir/tushios/kwin-software-renderer.env
@@ -214,8 +311,10 @@ $(printf '%s\n' "$env_lines" | sed 's/^/Environment=/')"
       log "daemon-reload fallito/timeout (ignorato: EnvironmentFile copre questo login)"
   fi
 
-  if [ -n "$env_lines" ]; then
+  if [ -n "$env_lines" ] && [ "$CLASS" = software ]; then
     log "renderer software ($REASON): leva '$lever' applicata a kwin: $(printf '%s' "$env_lines" | tr '\n' ' ')"
+  elif [ -n "$env_lines" ]; then
+    log "env kwin applicata (class=$CLASS, $REASON${FALLBACK_REASON:+; $FALLBACK_REASON}): $(printf '%s' "$env_lines" | tr '\n' ' ')"
   else
     log "nessuna leva kwin: class=$CLASS ($REASON), leva configurata='$lever'"
   fi

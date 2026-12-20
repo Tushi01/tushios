@@ -95,6 +95,13 @@ fwupd
 mesa
 vulkan-intel
 vulkan-radeon
+# vulkan-nouveau (NVK): mancava, unico ICD GPU assente. NVK e'
+# conformante Vulkan 1.4 da Maxwell in su (Mesa >=25.1), inclusa
+# GeForce 920MX/GM108 (ASUS X541U, schermo nero ISO10); da Mesa
+# 25.2 l'OpenGL nouveau su Maxwell+ passa di default da Zink su
+# NVK, quindi senza questo pacchetto il percorso GL della dGPU
+# ibrida e' monco/fallback. Piccolo, dipendenze gia' in ISO.
+vulkan-nouveau
 # vulkan-swrast (lavapipe, audit docs/VULKAN-ICD-AUDIT.md 2026-12-20):
 # ICD Vulkan su CPU. Senza, in VM senza virgl/Venus (QEMU virtio-vga,
 # VirtualBox, VMware senza 3D) e su GPU senza driver Vulkan non esiste
@@ -169,6 +176,20 @@ xorg-xwayland
 # Wayland); migrazione da valutare, non in questa lista.
 sddm
 sddm-kcm
+# Greeter SDDM Wayland di default (ISO12, foto ASUS X541U: Xorg
+# dumped core su ibrido Intel+nouveau). kwin + qt6-wayland +
+# xorg-xwayland gia' sopra; layer-shell-qt serve a
+# QT_WAYLAND_SHELL_INTEGRATION=layer-shell del greeter Qt6
+# (ArchWiki SDDM#Wayland). Gia' in ISO come dipendenza
+# plasma-workspace (verificato extra.db: layer-shell-qt 6.8.4-1),
+# esplicito perche' ora e' dipendenza diretta del greeter.
+layer-shell-qt
+# Fallback greeter X11 per-boot (tushios.greeter=x11): xorg-server
+# e xorg-xauth sono dipendenze dirette sddm 0.21.0-7 (extra.db),
+# espliciti cosi' il fallback sopravvive se upstream li rendesse
+# opzionali. Costo zero: gia' in ISO.
+xorg-server
+xorg-xauth
 
 # --- Tema Windows 11 con soli pacchetti ufficiali ------------------------
 # Niente sweet-kde / win11os-kde / win11-icon-theme (AUR): look ottenuto

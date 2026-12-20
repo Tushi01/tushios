@@ -970,3 +970,40 @@ in airootfs ISO11. Boot live UEFI TCG 4 GiB (`boot-uefi-11/`):
 Plymouth 60 s PASS, desktop nero 180/300 s = limite noto llvmpipe
 ISO9/10, autotest BLOCCATO (desktop non raggiungibile in TCG).
 Gate KVM/hardware: I1-I5/S1/S2 e2e non dimostrati.
+
+## Foto ASUS X541U (2026-12-20 sera) — greeter Xorg core, fix ISO12
+
+Evidenza foto Tushi su ASUS X541U (Intel+NVIDIA 920MX/nouveau,
+ibrido Optimus): `sddm` **active**, greeter Xorg
+`/usr/bin/X -nolisten tcp -seat seat0 vt2` **dumped core**,
+"Attempt 2/3: Display server vt2 failed", "Could not start
+Display server". Diagnosi: non e' la sessione Plasma Wayland ne'
+il watchdog — Xorg del greeter crasha sull'ibrido prima
+dell'autologin. In VM virtio/std Xorg funzionava, quindi i test
+VM non potevano vederlo. Questo smentisce la scelta precedente
+(greeter Xorg esplicito, motivata in 20-tushios-theme.conf) e il
+watchdog da solo non basta: al livello 3 ripresenta lo stesso
+greeter Xorg morto.
+
+Fix ISO12 (workstream K): greeter SDDM **Wayland** di default,
+coerente con Plasma Wayland-only —
+`DisplayServer=wayland`,
+`GreeterEnvironment=QT_QUICK_BACKEND=software,QT_WAYLAND_SHELL_INTEGRATION=layer-shell`,
+`CompositorCommand=/bin/sh /etc/sddm/tushios-greeter-compositor`
+(wrapper: `KWIN_DRM_DEVICES`=solo schede con display connesso,
+nouveau render-only esclusa; `XKB_DEFAULT_*` da
+00-keyboard.conf; exec `kwin_wayland --drm --no-lockscreen
+--no-global-shortcuts --locale1`). Sintassi ArchWiki SDDM#Wayland
+verificata 2026-12-20. Pacchetti: kwin/qt6-wayland/xorg-xwayland
+gia' presenti; `layer-shell-qt` esplicito (gia' dipendenza
+plasma-workspace); `xorg-server`/`xorg-xauth` espliciti (gia'
+dipendenze sddm 0.21.0-7) per il fallback per-boot
+`tushios.greeter=x11` (ExecStartPre drop-in sddm.service.d/30-*,
+override generato rimosso al boot senza parametro). Autologin
+live invariato. Test host-side: parse config sddm.conf.d PASS,
+wrapper dry-run Optimus (`KWIN_DRM_DEVICES=/dev/dri/card0`,
+layout it) e nessuna-connessa (nessun vincolo) PASS, select
+x11/normale/wayland PASS, `systemd-analyze verify` drop-in PASS.
+**Non ancora validato**: boot VM greeter Wayland (tema layer-shell,
+autologin, layout) e hardware X541U restano il gate ISO12; SDDM
+dichiara il greeter Wayland sperimentale.

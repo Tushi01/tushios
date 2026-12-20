@@ -72,6 +72,11 @@ file_permissions=(
   # Oneshot utente leva kwin renderer-software: senza 755 mkarchiso
   # lo copierebbe 644 e l'unit fallirebbe a ogni login.
   ["/usr/local/bin/tushios-kwin-renderer"]="0:0:755"
+  # Watchdog fallback sessione + bootlog (ASUS X541U): ExecStart
+  # diretto nelle unit, senza 755 mkarchiso li copierebbe 644 e la
+  # rete di fallback non partirebbe mai (audit BOOT-CHAIN 2026-12-20).
+  ["/usr/local/bin/tushios-session-watchdog"]="0:0:755"
+  ["/usr/local/bin/tushios-bootlog"]="0:0:755"
   # DisplayCommand SDDM (layout greeter): eseguibile, altrimenti SDDM
   # non lo lancia e l'indicatore resta US al primo boot installato.
   ["/etc/sddm/Xsetup-tushios"]="0:0:755"

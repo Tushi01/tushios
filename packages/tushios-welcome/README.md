@@ -94,12 +94,20 @@ invece di un traceback.
   assente/timeout) nessun avviso: mai falsi allarmi; se l'utente ha
   rimosso il remote a mano dopo il firstboot, la sua scelta è
   rispettata.
-- **Driver NVIDIA opzionali** (solo installato: in live il driver
-  sparirebbe al riavvio): spiega a cosa servono, rileva la scheda con
-  `lspci` distinguendo "assente" da "non riesco a verificare", mostra il
-  comando guidato `sudo pacman -Syu nvidia-open-lts nvidia-utils`
-  (kernel LTS predefinito) con pulsanti "Copia comando e apri Konsole"
-  e "Guida Arch Wiki". **Non installa nulla da solo.**
+- **Driver NVIDIA opzionali**: rileva la scheda e la sua **generazione**
+  con `lspci` (codename chip GM/GP/TU/GA/AD/GB…, distinguendo "assente"
+  da "non riesco a verificare"). Il comando guidato
+  `sudo pacman -Syu nvidia-open-lts nvidia-utils` (kernel LTS
+  predefinito, pulsanti "Copia comando e apri Konsole" e "Guida Arch
+  Wiki") si mostra **solo a GPU verificate Turing+** (GTX 16xx, RTX
+  20xx+): `nvidia-open` su Maxwell/Pascal/Volta (es. GeForce 920MX
+  dell'ASUS X541U) non si carica e lascerebbe il PC senza grafica. Lì
+  (e a generazione non verificata) la finestra dice che resta
+  **nouveau** (incluso, consigliato) e nomina solo con avvisi il legacy
+  proprietario AUR (`nvidia-580xx-dkms` Maxwell/Pascal/Volta,
+  `nvidia-470xx-dkms` Kepler non più supportato; non ufficiale, DKMS,
+  snapshot prima). In live niente installazione driver (sparirebbe al
+  riavvio). **Non installa nulla da solo.**
 - **Configura il tuo PC** (Assistant leggero I3, entrambe le modalità,
   da 0.3.0): finestra saltabile e richiamabile (`--assistant`), non un
   wizard. Rilevamento solo in lettura (`lspci`/`lsusb`/`lpstat -p`,
@@ -120,7 +128,17 @@ invece di un traceback.
 ## Avvio automatico
 
 Il pacchetto installa `/etc/xdg/autostart/tushios-welcome.desktop` con
-`Exec=tushios-welcome --autostart`:
+`Exec=tushios-welcome --autostart` (`X-KDE-autostart-after=panel`).
+La welcome non deve mai bloccare la sessione: in autostart aspetta
+**25 s in live / 8 s installato prima di creare la finestra Qt**
+(desktop/pannello assestati, nessuna contesa con plasmashell/KWin ai
+primi frame), si mostra **una sola volta per sessione** (stamp in
+`XDG_RUNTIME_DIR` con `XDG_SESSION_ID`: se crasha e l'autostart viene
+rieseguito non entra in loop; da menu resta sempre apribile), cattura
+le eccezioni degli slot Qt senza abortire e in autostart esce in
+silenzio (rc 0) se la GUI non parte. Le sonde hardware girano solo al
+clic, in parallelo e con timeout 2 s (`lspci`/`lsusb`/`lpstat`;
+Flathub asincrono con timeout 3 s): mai all'avvio, mai senza timeout.
 
 - **in live** la finestra si mostra **sempre** (è da lì che si installa);
   la checkbox "Non mostrare più" non compare, perché in live non avrebbe

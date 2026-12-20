@@ -1,0 +1,29 @@
+# TushiOS: fallback sessione grafica anti-schermo-nero.
+# Caso ASUS X541U (i915+nouveau Optimus): Plymouth ok, poi nero.
+# Osserva il primo avvio sessione dopo SDDM; se kwin+plasmashell
+# non arrivano stabili riprova solo-Intel -> renderer software ->
+# greeter senza autologin, max un tentativo per livello per boot.
+# Livelli esauriti senza sessione sana: messaggio di soccorso in
+# italiano su tty2/tty3 (una volta per boot; getty@tty2/tty3
+# abilitate, istruzioni anche in /etc/issue e /etc/motd).
+# Dettagli e disattivazione (tushios.nofallback) nello script.
+# Before=sddm + ExecStartPre reset: lo stato per-boot e il conf
+# livello-3 del boot precedente spariscono PRIMA che SDDM legga la
+# configurazione; il processo principale poi osserva in parallelo
+# (Type=simple: SDDM non aspetta la fine dell'osservazione).
+[Unit]
+Description=TushiOS: watchdog fallback sessione grafica
+Before=sddm.service
+After=systemd-logind.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/local/bin/tushios-session-watchdog reset
+ExecStart=/usr/local/bin/tushios-session-watchdog run
+# Osservazione lunga solo nel caso greeter idle senza autologin
+# (GREETER_WAIT 900 s); a sessione sana esce in pochi secondi.
+TimeoutStopSec=10
+Nice=10
+
+[Install]
+WantedBy=graphical.target

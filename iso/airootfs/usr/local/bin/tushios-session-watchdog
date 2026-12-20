@@ -1,0 +1,417 @@
+#!/usr/bin/env bash
+# tushios-session-watchdog - fallback sessione grafica (schermo nero).
+#
+# Caso reale ASUS X541U (Intel i915 + NVIDIA 920MX/nouveau Optimus):
+# Plymouth ok, poi nero, desktop mai arrivato. Cause candidate:
+# greeter SDDM su Xorg che muore/hanga su nouveau prima
+# dell'autologin, oppure kwin_wayland che sceglie nouveau (GPU
+# senza uscite display su Optimus) come primaria. In entrambi i
+# casi l'utente resta davanti a uno schermo nero senza diagnosi.
+#
+# Questo watchdog (sistema, root) osserva il primo avvio sessione
+# dopo SDDM e, se kwin+plasmashell non arrivano stabili (o kwin ha
+# aperto solo schede senza display connesso), riprova in sequenza,
+# al massimo una volta per livello e per boot (mai loop infinito):
+#   livello 1: KWIN_DRM_DEVICES solo GPU Intel (i915/xe), NVIDIA
+#              esclusa del tutto da kwin;
+#   livello 2: renderer software (LIBGL_ALWAYS_SOFTWARE=1,
+#              llvmpipe, leve glfinish+triple, QtQuick software),
+#              sempre solo-Intel se presente;
+#   livello 3: greeter SDDM senza autologin (diagnosi manuale),
+#              con l'env del livello 2 per il login manuale.
+# Se anche il livello 3 non porta a una sessione sana (greeter
+# grigio/morto, login manuale mai riuscito), scrive UNA volta per
+# boot su tty2/tty3 un messaggio di soccorso in italiano: login
+# live senza password, comandi utili, voci di boot da provare.
+# Le stesse istruzioni brevi sono in /etc/issue (prima del login
+# su console) e /etc/motd (dopo il login).
+# L'env di fallback va in /run/tushios/session-fallback.env e lo
+# applica tushios-kwin-renderer (oneshot utente Before=kwin) al
+# login successivo; a sessione sana il livello vincente viene
+# persistito in /var/lib/tushios/ (con fingerprint GPU: se
+# l'hardware cambia viene ignorato) cosi' il boot successivo parte
+# gia' dal livello buono. Ogni passo e' nel journal:
+#   journalctl -u tushios-session-watchdog
+# Disattivabile con parametro kernel: tushios.nofallback
+#
+# Senza autologin (sistema installato) NON tocca il greeter idle:
+# aspetta che una sessione parta davvero, poi applica la stessa
+# logica. PC lenti: se kwin e' vivo la grazia e' lunga (300 s);
+# escalation rapida solo se non parte nulla o kwin crasha in loop.
+# Best-effort: exit sempre 0, mai bloccare il boot.
+#
+# Modi: reset (ExecStartPre, prima di SDDM: pulisce stato per-boot
+# e il conf livello-3 di un boot precedente) | run | selftest.
+# Override test: TUSHIOs_WD_* (vedi sotto).
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+log() { printf '[tushios-session-watchdog] %s\n' "$*"; }
+
+CMDLINE=${TUSHIOs_WD_CMDLINE:-/proc/cmdline}
+SYSFS_DRM=${TUSHIOs_WD_SYSFS_DRM:-/sys/class/drm}
+PROC=${TUSHIOs_WD_PROC:-/proc}
+RUN_ENV=${TUSHIOs_WD_RUN_ENV:-/run/tushios/session-fallback.env}
+VAR_ENV=${TUSHIOs_WD_VAR_ENV:-/var/lib/tushios/session-fallback.env}
+SDDM_CONF_DIR=${TUSHIOs_WD_SDDM_CONF_DIR:-/etc/sddm.conf.d}
+SDDM_FALLBACK_CONF=$SDDM_CONF_DIR/99-tushios-session-fallback.conf
+SYSTEMCTL=${TUSHIOs_WD_SYSTEMCTL:-systemctl}
+PGREP=${TUSHIOs_WD_PGREP:-pgrep}
+POLL=${TUSHIOs_WD_POLL:-5}
+FAST_FAIL=${TUSHIOs_WD_FAST_FAIL:-90}        # nulla partito: escalation
+HARD_DEADLINE=${TUSHIOs_WD_HARD_DEADLINE:-300} # kwin vivo ma shell no
+GREETER_WAIT=${TUSHIOs_WD_GREETER_WAIT:-900} # greeter idle (no autologin)
+STABLE_POLLS=${TUSHIOs_WD_STABLE_POLLS:-3}   # poll sani consecutivi
+MAX_KWIN_PIDS=${TUSHIOs_WD_MAX_KWIN_PIDS:-3}  # pid kwin distinti = crash loop
+L3_WAIT=${TUSHIOs_WD_L3_WAIT:-120}   # greeter manuale L3: attesa login sano
+TTY_DEVS=${TUSHIOs_WD_TTY_DEVS:-"/dev/tty2 /dev/tty3"}
+TTY_MARKER=${TUSHIOs_WD_TTY_MARKER:-/run/tushios/tty-fallback-shown}
+
+nofallback() { grep -qw 'tushios.nofallback' "$CMDLINE" 2>/dev/null; }
+
+# --- inventario schede DRM da sysfs (niente probe GL) ------------------
+# Righe: cardN|driver|vendor|connected(0/1)|device-path
+cards() {
+  local card base dev driver vendor conn c pci
+  for card in "$SYSFS_DRM"/card[0-9]*; do
+    base=${card##*/}
+    case "$base" in card*[!0-9]) continue ;; esac
+    dev=$card/device
+    [ -e "$dev" ] || [ -L "$dev" ] || continue
+    driver=""; vendor=""; conn=0
+    [ -L "$dev/driver" ] && { driver=$(readlink "$dev/driver"); driver=${driver##*/}; }
+    [ -r "$dev/vendor" ] && vendor=$(tr -d ' \t\r\n' <"$dev/vendor")
+    for c in "$SYSFS_DRM/$base"-*/status; do
+      [ -r "$c" ] && [ "$(cat "$c" 2>/dev/null)" = connected ] && conn=1
+    done
+    # by-path PCI: stabile tra boot (cardN puo' rinumerarsi)
+    pci=$(readlink -f "$dev" 2>/dev/null); pci=${pci##*/}
+    case "$pci" in
+      [0-9a-f]*:[0-9a-f]*:[0-9a-f]*.[0-9]*)
+        printf '%s|%s|%s|%s|/dev/dri/by-path/pci-%s-card\n' \
+          "$base" "$driver" "$vendor" "$conn" "$pci" ;;
+      *) printf '%s|%s|%s|%s|/dev/dri/%s\n' "$base" "$driver" "$vendor" "$conn" "$base" ;;
+    esac
+  done
+}
+
+fingerprint() { cards | cut -d'|' -f2,3 | sort | tr '\n' ','; }
+
+intel_device() { # prima scheda i915/xe, o vuoto
+  cards | awk -F'|' '$2=="i915" || $2=="xe" {print $5; exit}'
+}
+
+connected_cards() { cards | awk -F'|' '$4==1 {print $1}'; }
+
+autologin_user() { # ultimo User= in [Autologin] tra i conf, o vuoto
+  local f
+  for f in "$SDDM_CONF_DIR"/*.conf; do [ -r "$f" ] && printf '%s\n' "$f"; done |
+  sort | while IFS= read -r f; do
+    awk '/^\[Autologin\]/{s=1;next} /^\[/{s=0} s && /^[[:space:]]*User=/{sub(/^[^=]*=/,"");print}' "$f"
+  done | tail -n 1
+}
+
+# --- salute sessione ----------------------------------------------------
+pid_of() { "$PGREP" -x "$1" 2>/dev/null | head -n 1; }
+
+# kwin ha aperto una scheda con display connesso? Se nessuna scheda
+# ha display connessi (VM, nomodeset) il controllo non si applica.
+kwin_on_connected() { # $1=pid kwin
+  local conn fd target base
+  conn=$(connected_cards)
+  [ -n "$conn" ] || return 0
+  for fd in "$PROC/$1/fd"/*; do
+    target=$(readlink "$fd" 2>/dev/null) || continue
+    case "$target" in /dev/dri/card[0-9]*)
+      base=${target##*/}
+      printf '%s\n' "$conn" | grep -qx "$base" && return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# Attende sessione sana. Ritorna: 0 sana, 1 fallita, 2 greeter idle
+# (nessuna sessione tentata entro GREETER_WAIT, solo no-autologin).
+wait_healthy() { # $1=autologin(0/1) $2=attesa idle senza autologin
+  local t=0 stable=0 seen=0 kwin_pids="" n_pids kpid spid
+  local idle_wait=${2:-$GREETER_WAIT}
+  while :; do
+    kpid=$(pid_of kwin_wayland); spid=$(pid_of plasmashell)
+    [ -n "$kpid" ] || [ -n "$spid" ] && seen=1
+    if [ -n "$kpid" ]; then
+      case " $kwin_pids " in *" $kpid "*) ;; *) kwin_pids="$kwin_pids $kpid" ;; esac
+    fi
+    if [ -n "$kpid" ] && [ -n "$spid" ] && kwin_on_connected "$kpid"; then
+      stable=$((stable+1))
+      [ "$stable" -ge "$STABLE_POLLS" ] && return 0
+    else
+      stable=0
+    fi
+    n_pids=$(printf '%s' "$kwin_pids" | wc -w)
+    if [ "$n_pids" -ge "$MAX_KWIN_PIDS" ] && [ "$stable" -eq 0 ]; then
+      log "kwin crash-loop ($n_pids pid distinti in ${t}s)"; return 1
+    fi
+    if [ "$seen" -eq 0 ]; then
+      if [ "$1" = 1 ] && [ "$t" -ge "$FAST_FAIL" ]; then
+        log "nessuna sessione dopo ${t}s (greeter/autologin morti?)"; return 1
+      fi
+      if [ "$1" = 0 ] && [ "$t" -ge "$idle_wait" ]; then return 2; fi
+    elif [ "$t" -ge "$HARD_DEADLINE" ]; then
+      log "sessione non stabile dopo ${t}s (kwin=${kpid:-no} plasmashell=${spid:-no})"
+      return 1
+    fi
+    sleep "$POLL"; t=$((t+POLL))
+  done
+}
+
+# --- livelli di fallback -------------------------------------------------
+write_env() { # $1=livello $2=file
+  local intel; intel=$(intel_device)
+  mkdir -p "$(dirname "$2")" 2>/dev/null || return 1
+  {
+    printf 'TUSHIOs_FALLBACK_LEVEL=%s\n' "$1"
+    printf 'TUSHIOs_GPU_FINGERPRINT=%s\n' "$(fingerprint)"
+    [ -n "$intel" ] && printf 'KWIN_DRM_DEVICES=%s\n' "$intel"
+    if [ "$1" -ge 2 ]; then
+      printf 'LIBGL_ALWAYS_SOFTWARE=1\nGALLIUM_DRIVER=llvmpipe\n'
+      printf 'KWIN_DRM_FORCE_GL_FINISH_PRESENT=1\n'
+      printf 'KWIN_DRM_DISABLE_TRIPLE_BUFFERING=1\n'
+      printf 'QT_QUICK_BACKEND=software\n'
+    fi
+  } >"$2.tmp.$$" && mv -f "$2.tmp.$$" "$2"
+}
+
+escalate() { # $1=livello -> 0 se applicato (SDDM riavviato)
+  local level=$1
+  case "$level" in
+    1)
+      if [ -z "$(intel_device)" ]; then
+        log "livello 1 saltato: nessuna GPU Intel i915/xe in sysfs"; return 1
+      fi
+      log "livello 1: sessione solo-Intel (KWIN_DRM_DEVICES=$(intel_device), NVIDIA esclusa)"
+      write_env 1 "$RUN_ENV" || return 1 ;;
+    2)
+      log "livello 2: renderer software (llvmpipe) per kwin"
+      write_env 2 "$RUN_ENV" || return 1 ;;
+    3)
+      log "livello 3: greeter SDDM senza autologin per diagnosi (env livello 2 attiva)"
+      write_env 2 "$RUN_ENV"
+      mkdir -p "$SDDM_CONF_DIR" 2>/dev/null
+      printf '%s\n' '# Generato da tushios-session-watchdog (livello 3):' \
+        '# sessione non partita ai livelli 1-2, greeter per diagnosi.' \
+        '# Rimosso automaticamente al boot successivo (reset).' \
+        '[Autologin]' 'User=' 'Session=' >"$SDDM_FALLBACK_CONF" || return 1 ;;
+    *) return 1 ;;
+  esac
+  timeout 30 "$SYSTEMCTL" restart sddm.service 2>/dev/null ||
+    log "restart sddm fallito/timeout (continuo a osservare)"
+  return 0
+}
+
+persisted_level() { # livello noto-buono se fingerprint coincide
+  local lvl fp
+  [ -r "$VAR_ENV" ] || { printf '0'; return; }
+  lvl=$(grep -E '^TUSHIOs_FALLBACK_LEVEL=' "$VAR_ENV" | tail -n1 | cut -d= -f2)
+  fp=$(grep -E '^TUSHIOs_GPU_FINGERPRINT=' "$VAR_ENV" | tail -n1 | cut -d= -f2-)
+  if [ "$fp" = "$(fingerprint)" ]; then printf '%s' "${lvl:-0}"; else printf '0'; fi
+}
+
+# --- fallback umano su TTY (livelli esauriti) ---------------------------
+# Una sola volta per boot: marker in /run (tmpfs). reset NON lo
+# rimuove, cosi' neanche un restart del watchdog rispamma il
+# messaggio. Testo ASCII (console senza font UTF-8 sicuro), stesse
+# istruzioni di /etc/issue. Best-effort: TTY non scrivibile = salto.
+tty_fallback_text() {
+  cat <<'EOF'
+
+================================================================
+ TushiOS: la sessione grafica non e' partita
+================================================================
+Ho gia' provato in automatico, senza successo:
+  1) sessione solo sulla scheda Intel (NVIDIA esclusa)
+  2) grafica software (piu' lenta, ma compatibile)
+  3) schermata di accesso manuale
+Il desktop non e' arrivato, ma il sistema sotto funziona:
+sei su una console di soccorso. Se il login non si vede,
+premi Invio per farlo ricomparire.
+
+Login: in live utente "tushios" senza password (Invio vuoto
+alla richiesta). Su sistema installato usa il tuo utente.
+
+Comandi utili, dopo il login:
+  sudo systemctl restart sddm
+      riprova ad avviare la schermata grafica
+  journalctl -u sddm -u tushios-session-watchdog
+      log: cosa e' andato storto in questo avvio
+  sudo systemctl start tushios-bootlog.service
+      salva il rapporto diagnostico (GPU, display, log)
+
+Se non riparte: riavvia e nel menu di avvio prova, in ordine:
+  "Senza NVIDIA - solo Intel"
+  "Grafica sicura (nomodeset)"
+  "Avvio dettagliato (no Plymouth)"  (errori a video)
+================================================================
+EOF
+}
+
+show_tty_fallback() {
+  local dev shown=""
+  if [ -e "$TTY_MARKER" ]; then
+    log "messaggio TTY gia' mostrato in questo boot: non ripeto"; return 0
+  fi
+  mkdir -p "$(dirname "$TTY_MARKER")" 2>/dev/null
+  : >"$TTY_MARKER" 2>/dev/null
+  for dev in $TTY_DEVS; do
+    tty_fallback_text >>"$dev" 2>/dev/null && shown="$shown $dev"
+  done
+  log "messaggio di soccorso scritto su:${shown:- nessuna TTY scrivibile}"
+}
+
+run() {
+  if nofallback; then log "tushios.nofallback: watchdog disattivato"; return 0; fi
+  local level auto rc
+  level=$(persisted_level)
+  case "$level" in ''|*[!0-9]*) level=0 ;; esac
+  [ "$level" -gt 0 ] && log "parto dal livello noto-buono $level (fingerprint GPU coincide)"
+  while :; do
+    auto=0; [ -n "$(autologin_user)" ] && auto=1
+    # al livello 3 il greeter e' manuale: attesa breve (L3_WAIT),
+    # poi e' "esaurito" anche se nessuno ha tentato il login
+    # (greeter grigio/morto: l'utente non puo' tentare nulla)
+    if [ "$level" -ge 3 ]; then wait_healthy "$auto" "$L3_WAIT"; else wait_healthy "$auto"; fi
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+      log "sessione sana al livello $level (kwin+plasmashell stabili)"
+      # persistito al massimo il livello 2: il 3 e' solo diagnosi
+      if [ "$level" -gt 0 ]; then write_env "$((level>2?2:level))" "$VAR_ENV"; else rm -f "$VAR_ENV"; fi
+      return 0
+    fi
+    if [ "$level" -ge 3 ]; then
+      log "livelli 1-3 esauriti senza sessione sana: fallback umano su TTY"
+      show_tty_fallback
+      return 0
+    fi
+    if [ "$rc" -eq 2 ]; then log "greeter idle, nessuna sessione tentata: esco"; return 0; fi
+    # sessione fallita: prossimo livello, mai oltre il 3
+    while [ "$level" -lt 3 ]; do
+      level=$((level+1))
+      escalate "$level" && break
+    done
+  done
+}
+
+reset() {
+  # il marker TTY resta: messaggio una sola volta per boot
+  rm -f "$RUN_ENV" "$SDDM_FALLBACK_CONF"
+  log "reset stato per-boot (env fallback e conf livello-3 rimossi)"
+}
+
+# --- selftest con mock (nessun systemd/GL veri) --------------------------
+selftest() {
+  local T pass=0 fail=0
+  T=$(mktemp -d); trap "rm -rf '$T'" EXIT
+  ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
+  bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+  # sysfs finto: card0 i915 con eDP connesso, card1 nouveau senza uscite
+  mkdir -p "$T/drm/card0/device" "$T/drm/card1/device" \
+           "$T/drm/card0-eDP-1" "$T/drm/card1-DP-1" "$T/sddm" "$T/proc/111/fd" "$T/proc/222/fd"
+  ln -s ../../bus/pci/drivers/i915    "$T/drm/card0/device/driver"
+  ln -s ../../bus/pci/drivers/nouveau "$T/drm/card1/device/driver"
+  printf '0x8086\n' >"$T/drm/card0/device/vendor"
+  printf '0x10de\n' >"$T/drm/card1/device/vendor"
+  printf 'connected\n'    >"$T/drm/card0-eDP-1/status"
+  printf 'disconnected\n' >"$T/drm/card1-DP-1/status"
+  printf '[Autologin]\nUser=tushios\nSession=plasma\n' >"$T/sddm/10-live.conf"
+  printf 'quiet splash\n' >"$T/cmdline"
+  ln -s /dev/dri/card0 "$T/proc/111/fd/5"; ln -s /dev/dri/card1 "$T/proc/222/fd/5"
+  # stub: stato in $T/state (0=morto,1=sano-intel,2=kwin-su-nouveau)
+  printf '0\n' >"$T/state"; : >"$T/systemctl.log"; : >"$T/tty2"; : >"$T/tty3"
+  cat >"$T/pgrep" <<EOF
+#!/bin/sh
+s=\$(cat "$T/state")
+case "\$2:\$s" in
+  kwin_wayland:1) echo 111 ;; plasmashell:1) echo 333 ;;
+  kwin_wayland:2) echo 222 ;; plasmashell:2) echo 333 ;;
+esac
+EOF
+  cat >"$T/systemctl" <<EOF
+#!/bin/sh
+echo "\$@" >>"$T/systemctl.log"
+n=\$(grep -c 'restart sddm' "$T/systemctl.log")
+[ -n "\${TUSHIOs_WD_TEST_HEAL:-}" ] && printf '1\n' >"$T/state"
+[ -n "\${TUSHIOs_WD_TEST_HEAL_AT:-}" ] && [ "\$n" -ge "\$TUSHIOs_WD_TEST_HEAL_AT" ] \
+  && printf '1\n' >"$T/state"
+exit 0
+EOF
+  chmod +x "$T/pgrep" "$T/systemctl"
+  wd() { # $@=modo ; env mock comune
+    env TUSHIOs_WD_CMDLINE="$T/cmdline" TUSHIOs_WD_SYSFS_DRM="$T/drm" \
+      TUSHIOs_WD_PROC="$T/proc" TUSHIOs_WD_RUN_ENV="$T/run.env" \
+      TUSHIOs_WD_VAR_ENV="$T/var.env" TUSHIOs_WD_SDDM_CONF_DIR="$T/sddm" \
+      TUSHIOs_WD_SYSTEMCTL="$T/systemctl" TUSHIOs_WD_PGREP="$T/pgrep" \
+      TUSHIOs_WD_TTY_DEVS="$T/tty2 $T/tty3" TUSHIOs_WD_TTY_MARKER="$T/tty-shown" \
+      TUSHIOs_WD_POLL=1 TUSHIOs_WD_FAST_FAIL=1 TUSHIOs_WD_HARD_DEADLINE=2 \
+      TUSHIOs_WD_GREETER_WAIT=2 TUSHIOs_WD_L3_WAIT=1 TUSHIOs_WD_STABLE_POLLS=2 \
+      TUSHIOs_WD_TEST_HEAL="${HEAL:-}" TUSHIOs_WD_TEST_HEAL_AT="${HEAL_AT:-}" \
+      bash "$0" "$@" >"$T/out.log" 2>&1
+  }
+  restarts() { grep -c 'restart sddm' "$T/systemctl.log" || true; }
+
+  # 1. sessione sana subito: nessun restart, nessun env persistito
+  printf '1\n' >"$T/state"; HEAL= HEAL_AT= wd run
+  [ "$(restarts)" = 0 ] && [ ! -e "$T/var.env" ] && [ ! -e "$T/tty-shown" ] \
+    && ok "sana subito: nessun intervento, nessun messaggio TTY" || bad "sana subito"
+  # 2. kwin solo su nouveau (schermo nero) -> livello 1 solo-Intel, poi sana
+  printf '2\n' >"$T/state"; : >"$T/systemctl.log"; HEAL=1 HEAL_AT= wd run
+  grep -q '^KWIN_DRM_DEVICES=/dev/dri/card0$' "$T/run.env" && [ "$(restarts)" = 1 ] \
+    && grep -q '^TUSHIOs_FALLBACK_LEVEL=1$' "$T/var.env" \
+    && ok "kwin su nouveau: livello 1 solo-Intel, persistito" || bad "kwin su nouveau"
+  # 3. mai nessuna sessione: 1->2->3, greeter senza autologin,
+  #    poi messaggio di soccorso su tty2+tty3 e stop
+  rm -f "$T/var.env" "$T/run.env"; printf '0\n' >"$T/state"; : >"$T/systemctl.log"; HEAL= HEAL_AT= wd run
+  [ "$(restarts)" = 3 ] && grep -q '^User=$' "$T/sddm/99-tushios-session-fallback.conf" \
+    && grep -q '^LIBGL_ALWAYS_SOFTWARE=1$' "$T/run.env" \
+    && grep -q 'la sessione grafica non' "$T/tty2" \
+    && grep -q '"tushios" senza password' "$T/tty2" \
+    && grep -q 'sudo systemctl restart sddm' "$T/tty2" \
+    && grep -q 'journalctl -u sddm -u tushios-session-watchdog' "$T/tty2" \
+    && grep -q 'sudo systemctl start tushios-bootlog.service' "$T/tty3" \
+    && grep -q 'Senza NVIDIA' "$T/tty3" && grep -q 'Grafica sicura' "$T/tty3" \
+    && grep -q 'Avvio dettagliato' "$T/tty3" && [ -e "$T/tty-shown" ] \
+    && ok "mai partita: livelli 1-2-3, messaggio TTY, stop (niente loop)" || bad "mai partita"
+  # 3b. secondo run stesso boot (dopo reset): messaggio NON ripetuto
+  wd reset; printf '0\n' >"$T/state"; HEAL= HEAL_AT= wd run
+  [ "$(grep -c 'la sessione grafica non' "$T/tty2")" = 1 ] \
+    && [ "$(grep -c 'la sessione grafica non' "$T/tty3")" = 1 ] \
+    && ok "messaggio TTY una sola volta per boot (niente spam)" || bad "anti-spam TTY"
+  # 4. reset rimuove stato per-boot e conf livello 3, marker resta
+  wd reset
+  [ ! -e "$T/run.env" ] && [ ! -e "$T/sddm/99-tushios-session-fallback.conf" ] \
+    && [ -e "$T/tty-shown" ] \
+    && ok "reset pulisce stato per-boot (marker TTY resta)" || bad "reset"
+  # 5. tushios.nofallback: nessun intervento anche a sessione morta
+  printf 'quiet tushios.nofallback\n' >"$T/cmdline"; : >"$T/systemctl.log"; HEAL= HEAL_AT= wd run
+  [ "$(restarts)" = 0 ] && ok "tushios.nofallback disattiva" || bad "nofallback"
+  printf 'quiet splash\n' >"$T/cmdline"
+  # 6. login manuale al livello 3 riesce: nessun messaggio TTY
+  rm -f "$T/var.env" "$T/run.env" "$T/tty-shown"; : >"$T/tty2"; : >"$T/tty3"
+  printf '0\n' >"$T/state"; : >"$T/systemctl.log"; HEAL= HEAL_AT=3 wd run
+  [ "$(restarts)" = 3 ] && [ ! -e "$T/tty-shown" ] && [ ! -s "$T/tty2" ] \
+    && grep -q '^TUSHIOs_FALLBACK_LEVEL=2$' "$T/var.env" \
+    && ok "L3 manuale sano: nessun messaggio TTY, livello 2 persistito" || bad "L3 sano"
+  # 7. greeter idle senza autologin: non riavvia SDDM sotto l'utente
+  rm -f "$T/var.env" "$T/sddm/99-tushios-session-fallback.conf"
+  printf '[Autologin]\nUser=\n' >"$T/sddm/10-live.conf"
+  printf '0\n' >"$T/state"; : >"$T/systemctl.log"; HEAL= HEAL_AT= wd run
+  [ "$(restarts)" = 0 ] && ok "greeter idle (installato): nessun restart" || bad "greeter idle"
+  printf 'selftest: %d PASS, %d FAIL\n' "$pass" "$fail"
+  [ "$fail" -eq 0 ]
+}
+
+case "${1:-run}" in
+  run) run ;;
+  reset) reset ;;
+  selftest) selftest ;;
+  *) printf 'uso: %s [run|reset|selftest]\n' "$0" >&2; exit 2 ;;
+esac
+exit 0

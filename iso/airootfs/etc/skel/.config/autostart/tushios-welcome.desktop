@@ -12,9 +12,10 @@ Icon=tushios
 Terminal=false
 X-GNOME-Autostart-enabled=true
 X-KDE-autostart-after=panel
-# Ritardo vero (25 s, solo live+autostart) in tushios-welcome.py:
-# il desktop si assesta prima della finestra (igiene live ISO10).
-X-GNOME-Autostart-Delay=25
+# Ritardo unico in tushios-welcome.py (25 s live, 8 s installato,
+# prima di creare la finestra Qt): il desktop si assesta prima.
+# Niente X-GNOME-Autostart-Delay qui: chi lo onora lo sommerebbe a
+# quello interno (doppia attesa). Niente StartupNotify: durante
+# l'attesa il cursore "in avvio" sembrerebbe un blocco.
 OnlyShowIn=KDE;
 Categories=System;Settings;
-StartupNotify=true

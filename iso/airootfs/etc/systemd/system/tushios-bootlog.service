@@ -1,0 +1,20 @@
+[Unit]
+Description=TushiOS: dump diagnostico di boot salvabile su USB
+# Best-effort, mai nel percorso critico: nessun Before=/After= verso
+# display-manager, priorita' idle, uscita sempre 0. Scrive journal +
+# GPU/DRM + stato SDDM/KWin in /run/tushios/bootlog.txt e, se riesce,
+# in tushios-bootlog.txt su partizione TUSHIOS-LOG / cow persistente /
+# FAT della stessa USB live (dettagli e istruzioni TTY nello script).
+# Nato dal bug ASUS X541U ISO10 (Plymouth poi nero): senza questo, da
+# una live con schermo nero non resta nessuna evidenza leggibile.
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+# /bin/bash esplicito: finche' profiledef.sh non ha una riga
+# file_permissions per tushios-bootlog, airootfs lo copia 644 e un
+# ExecStart diretto fallirebbe con Permission denied. Quando la riga
+# ci sara' (0:0:755 come tushios-firstboot) si puo' semplificare.
+ExecStart=/bin/bash /usr/local/bin/tushios-bootlog
+TimeoutStartSec=90

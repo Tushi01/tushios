@@ -34,11 +34,16 @@ terminal-box: "menu_*.png"
     left = 27%
     width = 46%
     top = 34%
-    # Altezza fissa a misura delle 4 voci (run uefi-02: box 40% =
-    # 320px a 800p, molto piu' alto delle voci): 4*38 + 3*8 spacing
-    # + 2*14 padding = 204, piu' margine = 216. Anche il submenu
-    # Opzioni avanzate ha 4 voci. A 480p resta sopra la progress bar.
-    height = 216
+    # Altezza fissa a misura delle 5 voci top-level (Avvia / Senza
+    # NVIDIA / Grafica sicura / Avvio dettagliato / Opzioni avanzate,
+    # workstream A ASUS X541U): 5*38 + 4*8 spacing + 2*14 padding =
+    # 250, piu' margine = 262. Con scrollbar=false una voce oltre
+    # l'altezza sarebbe invisibile finche' non ci si arriva con le
+    # frecce: i fallback DEVONO vedersi subito. Il submenu Opzioni
+    # avanzate ha max 4 voci (204px): stesso box, spazio vuoto sotto.
+    # Layout: 1024x768 menu 261..523, 1920x1080 menu 367..629,
+    # sottotitolo finisce ~156/191px: nessuna sovrapposizione.
+    height = 262
     item_font = "TushiOS Sans Regular 16"
     selected_item_font = "TushiOS Sans Bold 16"
     item_color = "#f4f7ff"
@@ -55,7 +60,12 @@ terminal-box: "menu_*.png"
     id = "__timeout__"
     left = 27%
     width = 46%
-    top = 77%
+    # Ancorata al menu (top 34% + altezza 262 + 20 di gap) invece di
+    # una % fissa: con 5 voci a 77% restava solo a risoluzioni alte
+    # e a 800x600 si sovrapponeva al box. Cosi' il countdown segue
+    # sempre il menu: 1024x768 a 543..567, 1920x1080 a 649..673,
+    # footer a 100%-46 (722/1034): nessuna sovrapposizione.
+    top = 34%+282
     height = 24
     font = "TushiOS Sans Regular 14"
     text_color = "#a8b3c7"
