@@ -24,6 +24,13 @@ import time
 from pathlib import Path
 
 VERSION = "0.2.0"
+# Ritardo welcome in live+autostart (ISO10): lascia assestare
+# pannello/desktop prima della finestra; installato/manuale subito.
+AUTOSTART_LIVE_DELAY_MS = 25000
+
+
+def autostart_delay_ms(autostart: bool, live: bool) -> int:
+    return AUTOSTART_LIVE_DELAY_MS if autostart and live else 0
 APP_NAME = "Benvenuto in TushiOS"
 
 
@@ -186,6 +193,7 @@ def tool_status() -> dict[str, str | None]:
         "flatpak": shutil.which("flatpak"),
         "kup-daemon": shutil.which("kup-daemon"),
         "dolphin": shutil.which("dolphin"),
+        "tushios-windows": shutil.which("tushios-windows"),
     }
 
 
@@ -764,6 +772,31 @@ def run_gui(autostart: bool = False) -> int:
                 "aggiornamenti andati male, ma non i tuoi file: per "
                 "quelli serve una copia su un altro disco.")
 
+    def act_windows() -> None:
+        box = QMessageBox(win)
+        box.setWindowTitle("Hai un programma Windows?")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(
+            "Fai doppio click sul suo file .exe o .msi: TushiOS prova "
+            "a farlo funzionare, senza Windows e senza emulazione.\n\n"
+            "Molti programmi vanno bene, alcuni no — soprattutto giochi "
+            "con anti-cheat e programmi che richiedono driver Windows. "
+            "Prima cerca l'alternativa in Discover: è gratis, si "
+            "aggiorna da sola ed è pensata per TushiOS.\n\n"
+            "Installa solo programmi scaricati dal sito ufficiale: un "
+            "programma Windows su TushiOS vede i tuoi file, proprio "
+            "come su Windows.")
+        btn_open = None
+        if tools.get("tushios-windows"):
+            btn_open = box.addButton(
+                "Apri Programmi Windows",
+                QMessageBox.ButtonRole.ActionRole)
+        box.addButton("Ho capito", QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
+        if btn_open is not None and box.clickedButton() is btn_open:
+            avvia("windows", [tools["tushios-windows"]],
+                  "Programmi Windows")
+
     def act_help() -> None:
         dialog = QDialog(win)
         dialog.setWindowTitle("Primi passi in TushiOS")
@@ -807,9 +840,14 @@ def run_gui(autostart: bool = False) -> int:
              "questa finestra: prima viene creata una copia di sicurezza "
              "del sistema (snapshot), così puoi tornare indietro se "
              "qualcosa va storto."),
-            ("Programmi .exe",
-             "qui non si usano e non serve scaricare installer dai siti: "
-             "le app si installano da Discover, gratis e senza account."),
+            ("Hai un programma Windows?",
+             "fai doppio click sul suo file .exe o .msi: TushiOS prova "
+             "a farlo funzionare senza Windows e senza emulazione. "
+             "Molti programmi vanno bene, alcuni no (giochi con "
+             "anti-cheat, programmi che richiedono driver Windows). "
+             "Prima cerca l'alternativa in Discover. Installa solo "
+             "programmi dal sito ufficiale: un programma Windows su "
+             "TushiOS vede i tuoi file, proprio come su Windows."),
             ("Copia, incolla, scorciatoie",
              "Ctrl+C, Ctrl+V, Alt+Tab e tasto destro funzionano come "
              "sempre."),
@@ -953,7 +991,7 @@ def run_gui(autostart: bool = False) -> int:
              accento: str, tinta: str, primario: bool = False) -> QPushButton:
         btn = QPushButton()
         btn.setObjectName("primario" if primario else "card")
-        # Installato: 7 schede in 4 righe (Aiuto a tutta larghezza),
+        # Installato: 8 schede in 4 righe,
         # altezza minima più bassa così tutto sta in finestra senza
         # scorrere a 1280×720; a 800×600 il corpo scorre (per design).
         btn.setMinimumHeight(round(
@@ -1077,13 +1115,19 @@ def run_gui(autostart: bool = False) -> int:
                  act_nvidia, PURPLE, "#FAE8FF"),
         ]
     schede.append(
+        card("⊞", "Hai un programma Windows?",
+             "Doppio click su .exe/.msi: TushiOS prova a farlo "
+             "funzionare, senza Windows. Solo da siti ufficiali: "
+             "vede i tuoi file.",
+             act_windows, BLUE, "#DBEAFE"))
+    schede.append(
         card("?", "Aiuto e primi passi",
              "Dove sono Start, file e app, più le guide in italiano.",
              act_help, BLUE_DARK, "#DBEAFE"))
     for riga in range((len(schede) + 1) // 2):
         griglia.setRowStretch(riga, 1)
     for indice, scheda in enumerate(schede):
-        # Ultima scheda dispari (Aiuto, installato): tutta la larghezza,
+        # Ultima scheda dispari (Aiuto, live): tutta la larghezza,
         # niente mezza riga vuota.
         span = 2 if indice == len(schede) - 1 and len(schede) % 2 else 1
         griglia.addWidget(scheda, indice // 2, indice % 2, 1, span)
@@ -1215,12 +1259,19 @@ def run_gui(autostart: bool = False) -> int:
 
         QTimer.singleShot(300, raccogli_flathub)
 
-    win.show()
-    if segna_mostrata:
-        try:
-            set_done(True)
-        except OSError:
-            pass
+    def mostra() -> None:
+        win.show()
+        if segna_mostrata:
+            try:
+                set_done(True)
+            except OSError:
+                pass
+
+    ritardo = autostart_delay_ms(autostart, live)
+    if ritardo:
+        QTimer.singleShot(ritardo, mostra)
+    else:
+        mostra()
     return app.exec()
 
 

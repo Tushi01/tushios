@@ -27,11 +27,19 @@ e vuole usare il computer senza imparare il terminale.
 > segfault del greeter SDDM sul percorso OpenGL/Mesa llvmpipe in
 > emulazione). La bisezione ha dimostrato il fix in guest — greeter e
 > ksplash in rendering **software**, CPU del greeter 183% → 1,5%,
-> controllo ISO5 PASS — e la settima ISO (ISO7) lo contiene: buildata
-> e verificata nel contenuto (2,6 GiB, 1073 pacchetti, SHA256
-> `fb5fc1b95bbfda54389dd492e4a3cfeaf9731dc367b6e387dff4e890e6ad71e1`),
-> con la **validazione GUI in VM in corso ora**: finché non è
-> registrata, non dichiariamo alcun boot ISO7.
+> controllo ISO5 PASS — e la settima ISO (ISO7) lo contiene. L'ottava
+> ISO (ISO8, 2,6 GiB, 1074 pacchetti) ha però mostrato la sessione
+> live **instabile** in VM (desktop raggiunto 1 volta su 6 login):
+> il discriminante su sistema installato ha isolato la leva
+> `glfinish,triple` per il renderer software, con desktop visibile
+> **PASS 2/2** a fresh boot. La **nona ISO (ISO9) è la release
+> candidate** con quella leva: build lanciata, **validazione live
+> pendente** — finché non è registrata con evidenze, non dichiariamo
+> alcun boot live ISO9. **Wine/programmi Windows sono
+> integrati in ISO10** (buildata 2026-12-20 sera, 1103 pacchetti,
+> 2,87 GiB): doppio click su `.exe`/`.msi`, icona nel menu Start,
+> disinstallazione grafica; boot VM ISO10 e installer Windows veri
+> non ancora dimostrati (limite live in emulazione TCG, vedi stato).
 > **Nessuna ISO è stata pubblicata**: non c'è ancora nulla da scaricare,
 > e installazione end-to-end da Calamares, LUKS, dual boot e hardware
 > fisico non sono **mai** stati dimostrati. Stato reale e dettagli in
@@ -53,9 +61,9 @@ Screenshot della live **ISO5** sono in
 screenshot GRUB/Plymouth/diagnostica e di bisezione (greeter/sessione
 su installato host-side) in `docs/test-evidence/boot-uefi-06/` — il
 desktop live ISO6 non è mai stato raggiunto per il crash GUI — e
-**nessuno screenshot ISO7 esiste ancora**: quelli qui sopra restano
-dichiarati ISO4 finché la validazione GUI di ISO7 non sarà
-registrata.*
+**nessuno screenshot live ISO9/ISO10 esiste** (desktop live in
+emulazione TCG mai visibile, limite documentato): quelli qui
+sopra restano dichiarati ISO4.*
 
 ## Perché TushiOS
 
@@ -91,8 +99,11 @@ TushiOS aggiunge quello che manca a chi arriva da Windows:
 
 ### Cosa TushiOS non è (v0.1-alpha)
 
-- Non è un clone di Windows e non esegue i programmi `.exe` di Windows
-  (alcuni possono funzionare con Wine/Proton, ma non è l'obiettivo).
+- Non è un clone di Windows. Da ISO10 esegue molti programmi
+  `.exe` di Windows via Wine (doppio click su `.exe`/`.msi`, icona
+  nel menu Start, disinstallazione grafica), senza emulazione;
+  non tutti funzionano (anti-cheat kernel e driver Windows no) e
+  l'e2e con installer veri in VM è ancora da dimostrare.
 - Non è pensata per il gaming competitivo con anti-cheat che rifiuta Linux.
 - Non offre supporto aziendale o certificazioni.
 - Ha un solo desktop (KDE Plasma, sessione Wayland) e un solo bootloader
@@ -111,10 +122,11 @@ TushiOS aggiunge quello che manca a chi arriva da Windows:
 | Grafica | GPU con driver open (Intel, AMD, NVIDIA recenti) | — |
 | Per la live | Chiavetta USB da almeno 8 GB | USB 3 |
 
-La ISO corrente (ISO7, interna) pesa **2,6 GiB**
-(2.786.983.936 byte, 1073 pacchetti nel live, SHA256
-`fb5fc1b95bbfda54389dd492e4a3cfeaf9731dc367b6e387dff4e890e6ad71e1`),
-dentro l'obiettivo 2,5–3,5 GB della spec. I driver NVIDIA proprietari **non** sono inclusi: di serie
+L'ultima ISO buildata e verificata nel contenuto (ISO8, interna)
+pesa **2,6 GiB** (2.789.687.296 byte, 1074 pacchetti nel live,
+SHA256 `4802c7da7c775889512ebe241bf6c23cb729f376af0b66ec5592ded8b0d09922`),
+dentro l'obiettivo 2,5–3,5 GB della spec; la RC ISO9 è in build e
+non è ancora validata in VM. I driver NVIDIA proprietari **non** sono inclusi: di serie
 si usa il driver open; la finestra di benvenuto spiega come installare
 `nvidia-open-lts` se serve (vedi [`docs/FAQ.md`](docs/FAQ.md)).
 
@@ -319,18 +331,18 @@ sintesi:
   (boot ISO4 in `docs/test-evidence/boot-uefi-04/`, live ISO5 in
   `docs/test-evidence/boot-uefi-05/`, crash+bisezione ISO6 in
   `docs/test-evidence/boot-uefi-06/`; screenshot qui sopra dichiarati
-  ISO4, nessuno desktop live ISO6, nessuno ISO7 ancora).
-- 🔄 **Settima ISO (ISO7) buildata e verificata nel contenuto**
-  (2,6 GiB, 1073 pacchetti, SHA256 in testa a questo file, contenuto
-  63 PASS / 0 FAIL; componenti invariati da ISO6:
-  `tushios-branding 0.1.0-6`, `tushios-welcome 0.2.0-7`,
-  `tushios-updater 0.1.3-2`, `tushios-calamares-config 0.1.0-13`):
-  unico delta il **fix del crash GUI ISO6** — greeter SDDM e ksplash
-  in rendering software QtQuick (`QT_QUICK_BACKEND=software`,
-  plasmashell/kwin restano GL) — più `Exec=` nella maschera
-  autostart Discover. **Validazione GUI in VM in corso ora**: boot,
-  desktop, installazione, update/rollback e LUKS su ISO7 non sono
-  ancora registrati e non li diamo per fatti.
+  ISO4, nessuno desktop live ISO6, nessuno live ISO9 ancora).
+- ⚠️ **ISO7/ISO8: greeter risolto, sessione live ancora instabile.**
+  ISO7 contiene il fix greeter/ksplash software; ISO8 (1074
+  pacchetti, SHA256 in testa) aggiunge `LP_NUM_THREADS=1` e
+  lavapipe, ma in VM la sessione live è morta 5 volte su 6 login
+  (welcome raggiunta 1/6). Il discriminante su installato ISO8 ha
+  dichiarato la leva **`glfinish,triple`** (renderer software):
+  desktop visibile **PASS 2/2** a fresh boot; `softpipe` scartata
+  (schermo nero su virtio).
+- 🔄 **RC ISO9 in build** con la leva `glfinish,triple` in repo:
+  **validazione live pendente**, nessun boot ISO9 dichiarato.
+  **Wine fuori da ISO9, dentro ISO10** dopo il gate.
 - ⬜ **Mai testati**: esecuzione Calamares end-to-end, installazione
   e avvio LUKS, dual boot reale con Windows, hardware fisico, Wi-Fi
   reale, GPU NVIDIA, Secure Boot firmato (non supportato in

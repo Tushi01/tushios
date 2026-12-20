@@ -33,7 +33,7 @@ default dichiarato non esisteva). Corretto in skel.
 | .txt/.md/.json | Kate | |
 | .epub/.mobi | Okular (`okularApplication_epub/mobi`) | aggiunti; nessun lettore dedicato necessario |
 | .ttf/.otf | KFontView | già in ISO (verificato ISO4), associazione aggiunta |
-| .exe/.msi | `tushios-exe-info` (nuovo) | Wine non è in spec v1: dialogo italiano che spiega e rimanda a Discover, invece di "nessuna applicazione associata" |
+| .exe/.msi | `tushios-windows-handler` (ISO10) | Wine preinstallato: doppio click → avviso fiducia IT → installer vero → icona menu Start/desktop, disinstallazione GUI «Programmi Windows». 4 MIME: x-msdownload, x-msi, vnd.microsoft.portable-executable, x-ms-dos-executable |
 | http/https, .html | Firefox (i18n-it) | |
 | cartelle | Dolphin | doppio click già impostato (`SingleClick=false`) |
 | mailto:, .eml | — nessuno | **buco noto**, vedi sotto |
@@ -92,8 +92,8 @@ default dichiarato non esisteva). Corretto in skel.
 3. **Condivisione cartelle verso Windows**: serve `samba` + config +
    regole ufw. Gravità bassa-media.
 4. **Stampanti legacy non-IPP**: `gutenprint` proposto (36 MB).
-5. **.exe**: messaggio sensato ora presente; esecuzione vera = Wine,
-   fuori spec v1.
+5. **.exe**: da ISO10 handler Wine vero (`tushios-windows-handler`);
+   resta da dimostrare e2e in VM installata (kit 7-Zip/Notepad++).
 
 ## Pacchetti aggiunti in questo audit (prefetch obbligatorio pre-ISO5)
 
@@ -110,7 +110,7 @@ dipendenze quasi tutte già in ISO: `skanpage` 26.12.0-1,
 - [ ] .mp4/.mkv/.mp3/.flac/.wmv in VLC (controlla che parta proprio VLC)
 - [ ] .zip/.rar/.7z estratti da Ark (menu contestuale "Estrai qui")
 - [ ] .txt/.md in Kate, .epub in Okular, .ttf in KFontView, .iso in Ark
-- [ ] .exe e .msi: dialogo italiano `tushios-exe-info`, nessun errore criptico
+- [ ] .exe e .msi: handler `tushios-windows-handler` (4 MIME), avviso fiducia IT, installer vero, icona menu, disinstallazione GUI
 - [ ] link http/https da un documento → Firefox; `mailto:` → annotare il comportamento
 - [ ] chiavetta exFAT e NTFS: monta, scrive, espelle
 - [ ] `smb://` verso una condivisione Windows/altro PC in LAN

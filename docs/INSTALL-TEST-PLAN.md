@@ -92,7 +92,7 @@ Regole di interazione (imparate dalle run 01/02):
 |---|---|---|
 | Utente | `tester` | Non collide con l'utente live `tushios` (già esistente in `/etc/passwd` copiato da unpackfs: non selezionabile, uid nuovo sarà 1001, cosmetico) |
 | Nome completo | `Utente Test` | `doFullName: true`; verificare che l'autosuggest username venga sovrascritto con `tester` |
-| Password | `MareBlu2026Luna` | 15 caratteri, maiuscole+minuscole+cifre: supera `requireStrongPasswords`/`allowWeakPasswords: false`. **Nessun simbolo**: sendkey invia scancode posizione-US, i simboli cambiano col layout guest IT; lettere (QWERTY) e cifre unshifted coincidono. Non contiene lo username |
+| Password | `<password-di-test>` | 15 caratteri, maiuscole+minuscole+cifre: supera `requireStrongPasswords`/`allowWeakPasswords: false`. **Nessun simbolo**: sendkey invia scancode posizione-US, i simboli cambiano col layout guest IT; lettere (QWERTY) e cifre unshifted coincidono. Non contiene lo username |
 | Hostname | `tushios-pc` (default, non toccare) | Template `users.conf` |
 | Autologin | **deselezionato** (default `setAutoLogin: false`, verificare visivamente) | Post-install deve chiedere password a SDDM (T-INS-04) |
 | Lingua/locale | Italiano (Italia), Europe/Rome | Default stock; verifica T-INS-07 nella run livello 1 |
@@ -100,8 +100,13 @@ Regole di interazione (imparate dalle run 01/02):
 | Partizionamento | Cancella disco intero, GPT, ESP 512 MiB FAT32 `/boot/efi`, root **btrfs** resto del disco, swap **nessuno** | `partition.conf`; atteso §7 |
 | Rete | NAT QEMU attiva (installazione offline-capable: unpackfs da squashfs, `packages` senza update) | L'avviso "non connesso" in welcome è stato rimosso dal check (falso positivo run uefi-02); se ricompare è un bug da riportare, non un blocco |
 
-La password è di test, pubblica in questo piano: mai riusarla altrove, e
-la VM non va esposta (hostfwd ssh solo su 127.0.0.1 host).
+La password è di test e **non è più scritta in chiaro in questo piano**
+(segnaposto `<password-di-test>`: valore forte senza simboli, annotato
+fuori repo; nessuna procedura automatizzata dipende dal valore nei
+documenti): mai riusarla altrove, e la VM non va esposta (hostfwd ssh
+solo su 127.0.0.1 host). Nota: il valore storico resta nella storia
+GitHub già pubblicata — è una password usa-e-getta da VM di test, da
+considerare bruciata e mai riusare.
 
 ## 4. Preparazione (host)
 
@@ -159,7 +164,7 @@ ripetibile.
 | P6 | Avanti | 30–60 s | `06-keyboard` | Layout italiano selezionato; campo di prova vuoto (non digitare: eviterebbe solo confusione layout) |
 | P7 | Avanti → pagina Partizioni. Selezionare **"Cancella disco"** (frecce/Tab+spc, o click calibrato sulla riga) | 60–120 s dopo selezione | `07-partition` | Barra anteprima: ESP 512 MiB + root btrfs resto disco; dropdown filesystem = **btrfs**; swap = **nessuno**; disco = /dev/vda 20 (o 60) GiB. Se btrfs/swap differiscono: correggerli dai dropdown e annotare (default sbagliato = bug config) |
 | P8 | Avanti | 30–60 s | `08-users` | Pagina utenti vuota, autologin deselezionato |
-| P9 | Compilare in ordine con Tab tra i campi, shot dopo ogni campo critico: Nome completo `Utente Test` → username (cancellare autosuggest: `key ctrl-a`, `type tester`) → hostname verificare `tushios-pc` → password `MareBlu2026Luna` → conferma identica. **Non** toccare autologin | 15–30 s/campo | `09-users-compilato` | Nessun indicatore rosso (password forte accettata, username valido); autologin ancora deselezionato. Rosso su password = annotare messaggio esatto (T-INS-09), correggere solo se è un errore di digitazione |
+| P9 | Compilare in ordine con Tab tra i campi, shot dopo ogni campo critico: Nome completo `Utente Test` → username (cancellare autosuggest: `key ctrl-a`, `type tester`) → hostname verificare `tushios-pc` → password `<password-di-test>` → conferma identica. **Non** toccare autologin | 15–30 s/campo | `09-users-compilato` | Nessun indicatore rosso (password forte accettata, username valido); autologin ancora deselezionato. Rosso su password = annotare messaggio esatto (T-INS-09), correggere solo se è un errore di digitazione |
 | P10 | Avanti → Riepilogo | 30–60 s | `10-summary` | Riepilogo coerente: disco intero, ESP+btrfs, utente tester, locale IT. **Ultimo punto di non ritorno**: ricontrollare disco/size prima di procedere |
 | P11 | "Installa" + conferma dialogo `prompt-install` | 60 s | `11-install-inizio` | Progress bar/slideshow partiti, percentuale >0 o fase partition/mount |
 | P12 | Nessuna interazione. Shot ogni ~5 min | vedi §6 | `12-install-<min>m` | Fasi in ordine: partition/mount → **unpackfs (la lunga)** → … → postinstall/mkinitcpio → grubcfg/bootloader → packages (rimozione) → umount. Annotare % e fase a ogni shot nel log tempi |
@@ -219,7 +224,7 @@ attaccata**: se parte una live, è un errore di procedura.
 |---|---|---|---|
 | V1 | Menu GRUB | Shot ravvicinati nei primi ~30 s (timeout GRUB 5 s, in TCG la finestra è più larga); se serve fermarlo: `key down` appena compare, poi `key up`+`ret` per partire | Voci TushiOS (linux-lts) + opzioni avanzate; niente voce live/ISO. Shot `20-grub` |
 | V2 | Boot da disco senza ISO | Attesa §6, shot | SDDM tema TushiOS, **richiesta password** (niente autologin), utente tester presente. Shot `21-sddm` |
-| V3 | Login con password | Click/Tab su campo password, `type MareBlu2026Luna`, `key ret` | Desktop Win11, skel applicato (pannello centrato, sfondo, icone), **nessuna icona installer**, nessuna welcome live. Shot `22-desktop-installato` |
+| V3 | Login con password | Click/Tab su campo password, `type <password-di-test>`, `key ret` | Desktop Win11, skel applicato (pannello centrato, sfondo, icone), **nessuna icona installer**, nessuna welcome live. Shot `22-desktop-installato` |
 | V4 | Autotest installed | Konsole `ctrl-alt-t`; portare lo script via HTTP NAT come in §4 (`curl -O http://10.0.2.2:18080/tushios-autotest.sh` servendo `scripts/autotest/`), poi `sudo bash tushios-autotest.sh --mode installed --wait 120 --serial /dev/ttyS0` (password sudo = quella di tester: **deve chiederla**) | Exit 0, nessun FAIL. In particolare INST-01 root btrfs `subvol=@`, INST-02 subvolumi `@ @home @snapshots` (+`@var_log`), INST-03 snapper config root, INST-05 fstab coerente, INST-06 niente autologin/residui live, INST-06b root bloccato. INST-04 WARN atteso finché non c'è uno snapshot (V7). Parser host su `serial-disk.log` |
 | V5 | Residui live (mirati) | In Konsole: `pacman -Q calamares tushios-calamares-config` (assenti), `ls /etc/sudoers.d/` (niente `*live*`, sì regola wheel), `ls /etc/sddm.conf.d/` (niente `10-tushios-live.conf`), `id tushios` (assente), `hostname` (`tushios-pc`), `localectl`/`timedatectl` (it_IT, Europe/Rome), `zramctl` (~1,4 GiB zstd su 3072 MB), `sudo ufw status` (deny incoming), `flatpak remotes` (flathub; se assente per timeout rete in postinstall: WARN documentato, riprovare a mano), `df -h /` (spazio utile su 20 GB) | Come atteso a sinistra; ogni scarto = bug o WARN motivato nel report |
 | V6 | Partizionamento reale | `lsblk -f`, `btrfs subvolume list /`, `findmnt / /home /.snapshots /var/log /boot/efi` | GPT: vda1 ESP 512 MiB vfat `/boot/efi`, vda2 btrfs resto disco; subvolumi `@ @home @snapshots @var_log` montati ai rispettivi mountpoint, opzioni `compress=zstd:1,noatime` |

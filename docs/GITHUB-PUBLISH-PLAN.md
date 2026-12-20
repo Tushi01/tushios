@@ -1,12 +1,46 @@
-# TushiOS — Piano di pubblicazione GitHub (preparazione, nessun push)
+# TushiOS — Piano di pubblicazione GitHub
 
-Stato al 2026-12-20 ~14:10 CET. Decisione di Mannadi (2026-12-20 14:06):
-appena l'OS è finito, caricare su GitHub tutto ciò che è opportuno in una
-repository. **L'OS non è ancora finito/validato** (bisezione crash kwin in
-corso, ISO successiva da buildare/verificare, integrazione Wine post-gate):
-questo documento è solo preparazione. **Nessuna repository è stata creata,
-nessun push è stato fatto.** Il push avviene a OS validato, su via libera
-del coordinatore.
+## Stato reale (aggiornato 2026-12-20 ~16:55 CET, prevale sul resto)
+
+La repository **esiste**: https://github.com/Tushi01/tushios (creata da
+Mannadi, l'app Muse non può creare repository). Il **primo snapshot è
+già stato pushato e verificato**: commit `2106fea`, selezione **300
+file, 1,91 MiB** (sorgenti/docs UTF-8; fuori binari, symlink, ISO,
+build-env, segreti), directory sorgente snapshot
+`~/workspace/tushios-github-snapshot`, record di sincronizzazione
+`~/workspace/tushios-github-snapshot.muse-github-snapshot-sync.json`
+(fuori repo, **da non modificare a mano**: lo aggiorna solo il push
+riuscito) e lista path NUL `~/workspace/tushios-github-snapshot.paths`.
+
+**Prossimo push: alla milestone ISO9 validata** (leva kwin
+`glfinish,triple` PASS 2/2 su installato ISO8, build ISO9 RC lanciata,
+validazione live pendente — `docs/STATUS.md`, `docs/TEST-REPORT.md`
+Run 08 cont./Run 09). Nessun push prima del gate, su via libera del
+coordinatore. Preparazione già fatta: README/STATUS/TEST-REPORT
+allineati allo stato reale (RC ISO9, Wine fuori ISO9 dentro ISO10),
+password di test VM **rimossa dai docs** (segnaposto
+`<password-di-test>` in `INSTALL-TEST-PLAN.md` e
+`ISO5-VM-CHECKLIST.md`; il valore storico resta nella storia GitHub
+già pubblicata: password usa-e-getta da VM, considerata bruciata, mai
+riusare), secret scan altrimenti pulito.
+
+**Rigenerazione snapshot**: `scripts/github-snapshot.sh` (mai push,
+mai tocca il record di sync). Parte dal manifest esistente, aggiunge
+nuovi file secondo le regole di selezione (tracciati/non ignorati,
+non symlink, UTF-8; `docs/test-evidence/` solo `*.md`), ricopia da
+sorgente, rigenera manifest (`_PUSH-MANIFEST.txt` nello snapshot) e
+paths NUL (fuori sorgente), verifica conteggio/dimensione/UTF-8/
+assenza symlink e fa secret scan. `--dry-run` per la sola anteprima
+delta. Checklist al gate ISO9: 1) validazione live ISO9 registrata;
+2) `scripts/github-snapshot.sh --dry-run`, revisione delta;
+3) `scripts/github-snapshot.sh`; 4) push snapshot via connettore
+GitHub con la lista paths; 5) verifica post-push (README, conteggio,
+ultimo commit) e aggiornamento record di sync da parte del push.
+
+Il resto del documento è la preparazione originale delle ~14:10 CET
+(inventario, opzioni, hosting ISO): dove contraddice questo stato
+reale (es. «nessuna repo creata», «nessun push»), fa fede questa
+sezione.
 
 ## 1. Connessione GitHub verificata (sola lettura)
 
@@ -137,13 +171,13 @@ Sul tree tracciato e sulla storia (139 commit):
   (`iso/airootfs/etc/shadow`: root `!`, utente live senza password —
   scelta dichiarata della live, vedi `docs/SECURITY-AUDIT.md`), sudo
   NOPASSWD solo in live, esempi di password in documentazione.
-- ⚠️ Da ripulire prima della pubblicazione: nei piani di test
-  (`docs/INSTALL-TEST-PLAN.md`, `docs/ISO5-VM-CHECKLIST.md`) è scritta
-  in chiaro la password dell'utente di test usata nelle VM. Non è una
-  credenziale reale e non deve mai essere riusata fuori dalle VM di
-  test, ma pubblicarla così com'è attira scanner e confusione:
-  sostituirla con un segnaposto («password di test forte, annotata
-  fuori repo») nel commit di preparazione al push.
+- ✅ Ripulita il 2026-12-20: la password dell'utente di test VM, già
+  pubblicata in chiaro nel primo snapshot, è stata sostituita dal
+  segnaposto `<password-di-test>` in `docs/INSTALL-TEST-PLAN.md` e
+  `docs/ISO5-VM-CHECKLIST.md` (verificato: nessuno script dipende dal
+  valore nei docs). Il valore resta nella storia GitHub: è una
+  password usa-e-getta da VM di test, da considerare bruciata e mai
+  riusare altrove.
 - Nessun percorso personale o email reale nei file tracciati (solo
   `/home/tushios`, `/home/builder`, `/home/tester` di sistema/test).
 

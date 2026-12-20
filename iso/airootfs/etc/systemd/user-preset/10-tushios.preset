@@ -1,0 +1,6 @@
+# TushiOS preset utente. Come per i preset di sistema, il preset da
+# solo non crea symlink in build ISO: l'abilitazione effettiva e' il
+# symlink in etc/systemd/user/plasma-workspace.target.wants/.
+# Questo file documenta l'intento e copre eventuali
+# systemctl --user preset / first-boot preset-all.
+enable tushios-kwin-renderer.service

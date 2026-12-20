@@ -102,3 +102,10 @@ LP_NUM_THREADS=1 in user show-environment (H-A improbabile).
   13 min, "Display output is not active" dopo switch VT
   (shot-39..42), nessun discriminante A/B ancora. Rilancio in
   finestra fresca appena QEMU ripristinato.
+- A/B softpipe login1: GALLIUM_DRIVER=softpipe verificato
+  (shot-56), login 15:04:23 UTC, schermo nero continuo
+  2-17 min (shot-58..66), niente greeter ne' desktop, poller
+  pid mai caricato, tty3 non raggiungibile: sessione appesa/
+  lentissima, NON PASS utilizzabile (discriminante: niente
+  crash-loop visibile, ma niente desktop). Reset VM per
+  glFinish.

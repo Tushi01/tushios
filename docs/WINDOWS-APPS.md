@@ -13,13 +13,19 @@ Requisito primario di questo workstream: prefix, winecfg, winetricks,
 DLL e ricette **l'utente non deve mai vederli**. Doppio click su
 `.exe`/`.msi` → parte l'installer Windows, fine.
 
-Stato: **architettura a strati implementata e testata sull'host
-(default intelligenti, analisi statica PE, auto-guarigione, ricette
-curate con semaforo onesto, apprendimento locale), ntsync verificato
-sul kernel in cache, integrazione in ISO NON ancora fatta** (percorso critico
-release: bisezione crash kwin in corso; niente Wine in
-`iso/packages.x86_64` finché il coordinatore non dà il via libera e
-il test e2e VM non passa). Canonico è il pacchetto
+Stato ISO10 (2026-12-20 sera, decisione coordinatore dopo verdetto
+ISO9): **Wine integrato in ISO10** — set in `iso/packages.x86_64`
+(wine, wine-mono, wine-gecko, winetricks, vkd3d, icoutils,
+`tushios-windows-apps`), handler doppio click sostituito
+(`tushios-exe-info` rimosso, 4 MIME in skel `mimeapps.list`), scheda
+welcome «Hai un programma Windows?». Architettura a strati testata
+sull'host, ntsync verificato sul kernel in cache. **Test e2e VM con
+installer veri (7-Zip/Notepad++) non ancora dimostrato**: la live in
+emulazione TCG/llvmpipe ha un limite noto (desktop live non visibile,
+kwin crash loop; installato PASS 2/2 con leva `glfinish,triple`) —
+limite dell'emulatore, non dimostrato su KVM/virgl/hardware reale.
+Finché l'e2e non passa, Wine è «in ISO», non «dimostrato funzionante
+in VM». Canonico è il pacchetto
 `packages/tushios-windows-apps/` (GUI «Programmi Windows» + CLI
 `tushios-windows`); il prototipo logico parallelo
 `scripts/windows-apps/tushios-windows` è stato **rimosso il
@@ -46,15 +52,15 @@ allineato all'interfaccia canonica.
    programma richiede un driver Windows e non può funzionare su
    TushiOS. Cerca l'alternativa in Discover."), mai codici/stack trace.
 
-Oggi il doppio click punta a `tushios-exe-info`
-(`iso/airootfs/usr/local/bin/`, handler già registrato in
-`iso/airootfs/etc/skel/.config/mimeapps.list` per
-`application/x-msdownload`, `application/x-msi`,
-`application/vnd.microsoft.portable-executable`): dialogo che spiega
-che Wine non c'è e rimanda a Discover. All'integrazione l'handler
-diventa `tushios-windows-handler.desktop` del pacchetto canonico e
-`mimeapps.list` aggiunge il quarto tipo
-`application/x-ms-dos-executable` (passi esatti nel piano sotto).
+Da ISO10 il doppio click punta a `tushios-windows-handler.desktop`
+del pacchetto canonico, registrato in skel `mimeapps.list` per i 4
+tipi `application/x-msdownload`, `application/x-msi`,
+`application/vnd.microsoft.portable-executable`,
+`application/x-ms-dos-executable`. Il vecchio `tushios-exe-info` è
+stato rimosso (binario, desktop file, riga `profiledef.sh`). Nota:
+utenti già installati con vecchio `~/.config/mimeapps.list` non
+vengono aggiornati dallo skel: serve migrazione updater se Wine
+arriva via aggiornamento.
 
 Interfaccia canonica (`packages/tushios-windows-apps/`, comando
 `tushios-windows` installato in `/usr/bin` dal PKGBUILD):
@@ -621,11 +627,11 @@ Da misurare nel test VM: tempo prima preparazione prefix, disco per
 prefix vuoto/con app, RAM con app aperta, icona vera nel menu,
 `.msi`, sopravvivenza al riavvio, disinstallazione completa.
 
-## Piano di integrazione (prima build dopo ISO8, via libera coordinatore)
+## Piano di integrazione (eseguito in ISO10, 2026-12-20)
 
-Non in ISO8: la bisezione kwin è il percorso critico e Wine non deve
-inquinare la bisezione. Passi esatti, in ordine, alla prima build
-successiva al gate kwin:
+Passi 1–5 eseguiti in ISO10; passo 6 (gate e2e VM) **pendente**
+per limite live TCG noto — da chiudere su installato/KVM/hardware.
+Passi originali, conservati come checklist:
 
 1. **Pacchetto locale**: `scripts/repo.sh` costruisce già ogni
    `packages/*/` con PKGBUILD, quindi `tushios-windows-apps` entra nel

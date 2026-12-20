@@ -4,7 +4,7 @@
 # `makepkg -f --nodeps`.
 pkgname=tushios-welcome
 pkgver=0.2.0
-pkgrel=7
+pkgrel=8
 pkgdesc="Finestra di benvenuto di TushiOS: prime azioni senza terminale"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -21,6 +21,7 @@ optdepends=(
   'dolphin: copia manuale dei file se kup manca'
   'pciutils: rilevamento scheda NVIDIA via lspci'
   'tushios-branding: icona e tema TushiOS'
+  'tushios-windows-apps: scheda Hai un programma Windows? (Programmi Windows)'
 )
 source=(
   'tushios-welcome.py'
@@ -28,7 +29,7 @@ source=(
   'tushios-welcome-autostart.desktop'
   'README.md'
 )
-sha256sums=('cec3c1ec1246b0deb52f38956ca2e4f5e4ba521032befe3d4d05c9c56d4c790b'
+sha256sums=('7deb849b5d751fbc9ec1d54fb14acab0a7805561dba036370932142f099561a9'
             '65d46a7ba750912fac4f99161ba4316c4ba7cba1221eec3edeaf1322be2ab583'
             '56c9c8640c3b477096c331c1b09f1ee6757d15999098ed335925d87977f68d39'
             'c829774b9a1375d805ed2484b2aea91231a8340a0a94d0609e3bc3540356d011')

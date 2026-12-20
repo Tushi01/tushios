@@ -286,6 +286,16 @@ def run_welcome(live: bool, autostart: bool = False,
         return state
 
 
+class TestAutostartDelay(unittest.TestCase):
+    def test_ritardo_solo_live_autostart(self):
+        self.assertEqual(welcome.autostart_delay_ms(True, True), 25000)
+        self.assertEqual(welcome.autostart_delay_ms(True, False), 0)
+        self.assertEqual(welcome.autostart_delay_ms(False, True), 0)
+        src = SRC.read_text(encoding="utf-8")
+        self.assertIn("vede i tuoi file", src)
+        self.assertNotIn("qui non si usano", src)
+
+
 class TestUpdateLaunch(unittest.TestCase):
     def test_aggiorna_con_pause(self):
         # Regressione (audit UX aggiornamenti 2026-12-20): la welcome
@@ -303,6 +313,7 @@ SCENARIOS = {
     "double-install": dict(live=True, clicks=["Installa TushiOS"]),
     "double-update": dict(live=False, clicks=["Aggiorna il sistema"]),
     "wifi": dict(live=False, clicks=["Wi-Fi e rete"]),
+    "windows": dict(live=False, clicks=["Hai un programma Windows?"]),
     "backup": dict(live=False, clicks=["Proteggi i tuoi file"]),
     "backup-assente": dict(live=False, kup=False,
                            clicks=["Proteggi i tuoi file"]),
@@ -328,6 +339,7 @@ class TestGui(unittest.TestCase):
         self.assertEqual(s["rc"], 0)
         self.assertIn("Installa TushiOS", s["cards"])
         self.assertIn("Wi-Fi e rete", s["cards"])
+        self.assertIn("Hai un programma Windows?", s["cards"])
         # In live niente driver NVIDIA: sparirebbe al riavvio.
         self.assertNotIn("Driver NVIDIA opzionali", s["cards"])
         # In live niente backup: i file spariscono al riavvio.
@@ -339,7 +351,8 @@ class TestGui(unittest.TestCase):
         self.assertNotIn("Installa TushiOS", s["cards"])
         for name in ("Aggiorna il sistema", "Installa app", "Wi-Fi e rete",
                      "Impostazioni", "Proteggi i tuoi file",
-                     "Driver NVIDIA opzionali", "Aiuto e primi passi"):
+                     "Driver NVIDIA opzionali", "Hai un programma Windows?",
+                     "Aiuto e primi passi"):
             self.assertIn(name, s["cards"])
         # Primo avvio installato: segnata come mostrata.
         self.assertTrue(s["done_exists"])
@@ -386,7 +399,7 @@ class TestGui(unittest.TestCase):
     def test_griglia_800x600_niente_sovrapposizioni(self):
         s = self.run_welcome("small-800x600")
         rects = s["card_rects"]
-        self.assertEqual(len(rects), 7)
+        self.assertEqual(len(rects), 8)
         for x, y, w, h in rects:
             self.assertGreater(w, 0)
             self.assertGreater(h, 0)
@@ -395,6 +408,10 @@ class TestGui(unittest.TestCase):
                 overlap = (x1 < x2 + w2 and x2 < x1 + w1
                            and y1 < y2 + h2 and y2 < y1 + h1)
                 self.assertFalse(overlap, f"{rects[i]} vs {[x2,y2,w2,h2]}")
+
+    def test_scheda_windows_dialogo(self):
+        s = self.run_welcome("windows")
+        self.assertIn("Hai un programma Windows?", s["dialogs"])
 
     def test_wifi_apre_impostazioni_rete(self):
         s = self.run_welcome("wifi")

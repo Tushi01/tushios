@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# tushios-kwin-renderer - leva KWin condizionale al renderer software.
+#
+# Contesto: crash intermittente kwin/llvmpipe in VM senza GPU
+# (docs/KWIN-SOFTWARE-RENDERER.md). Le leve candidate (softpipe,
+# glFinish present, niente triple buffering) NON possono stare in
+# environment.d/drop-in incondizionati: su GPU vera forzerebbero
+# softpipe o stallerebbero ogni frame. Questo oneshot utente gira
+# Before=plasma-kwin_wayland.service a ogni login (live e
+# installato), classifica le schede DRM da sysfs SENZA avviare GL
+# (un probe EGL potrebbe crashare sullo stesso percorso llvmpipe
+# che si vuole evitare) e, solo se il renderer e' software e una
+# leva e' configurata, la applica a kwin:
+#   1. EnvironmentFile runtime (%t/tushios/kwin-software-renderer.env,
+#      referenziato dal drop-in statico 15-tushios-kwin-envfile.conf):
+#      vale gia' per il kwin di QUESTO login, senza daemon-reload
+#      in mezzo alla transazione di avvio sessione (punto fragile).
+#   2. Drop-in utente ~/.config/systemd/user/
+#      plasma-kwin_wayland.service.d/20-tushios-software-renderer.conf:
+#      persistente e ispezionabile (systemctl --user cat), vale dai
+#      login successivi anche se l'oneshot un giorno non girasse.
+# Su GPU vera (o leva non configurata) entrambi vengono rimossi:
+# l'hardware puo' cambiare tra un login e l'altro.
+#
+# GATE A/B: di default /etc/tushios/kwin-software-renderer.conf ha
+# TUSHIOs_KWIN_LEVER=none -> il meccanismo gira ma non imposta
+# nessuna variabile (ininfluente su qualunque hardware). Quando
+# l'A/B VM dichiara la leva vincente si cambia quella riga.
+#
+# Best-effort come tushios-firstboot: exit sempre 0 in modalita'
+# apply, dettaglio nel journal (journalctl --user -u
+# tushios-kwin-renderer.service), niente domande all'utente.
+# Override per test: TUSHIOs_KWIN_SYSFS_DRM, TUSHIOs_KWIN_CONFIG,
+# TUSHIOs_KWIN_USER_CONFIG, TUSHIOs_KWIN_LEVER, TUSHIOs_KWIN_SYSTEMCTL.
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+log() { printf '[tushios-kwin-renderer] %s\n' "$*"; }
+
+SYSFS_DRM=${TUSHIOs_KWIN_SYSFS_DRM:-/sys/class/drm}
+CONFIG=${TUSHIOs_KWIN_CONFIG:-/etc/tushios/kwin-software-renderer.conf}
+USER_CONFIG=${TUSHIOs_KWIN_USER_CONFIG:-${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/tushios/kwin-software-renderer.conf}
+SYSTEMCTL=${TUSHIOs_KWIN_SYSTEMCTL:-systemctl}
+
+# --- classificazione DRM da sysfs -------------------------------------
+# CLASS: software | hardware | unknown | none ; REASON per il journal.
+# Precedenza: una scheda hardware vera vince su tutto (kwin usa la
+# GPU; ibrido virtio+passthrough incluso), poi software, poi ignoto.
+# Driver sconosciuto o nessuna scheda DRM: nessuna leva (mai
+# degradare una GPU che non sappiamo riconoscere).
+CLASS=none
+REASON="nessuna scheda DRM in $SYSFS_DRM"
+
+is_hardware_driver() {
+  case "$1" in
+    amdgpu|radeon|i915|xe|nouveau|nvidia|nvidia-drm|msm|panfrost|\
+    lima|etnaviv|tegra|vc4|v3d|imagination|powervr|armada-drm|\
+    meson|sun4i-drm|rockchip|exynos|omapdrm|tilcdc|fsl-dcu-drm|\
+    ipuv3-crtc|mxsfb|stm|tidss|bridge-drm) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_software_driver() {
+  # Driver display senza accelerazione GL: Mesa ricade su
+  # llvmpipe/softpipe. vmwgfx incluso: senza 3D VMware il renderer
+  # e' llvmpipe; con 3D attivo la leva e' un costo (vedi doc).
+  case "$1" in
+    bochs-drm|simpledrm|vkms|qxl|vmwgfx|ast|cirrus|mgag200|\
+    hibmc-drm|gma500|udl|evdi|simplefb|efifb|vesafb) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# virtio-gpu con virgl ha accelerazione vera (renderer virgl, non
+# llvmpipe): non va trattato da software. Bit 0 delle feature
+# virtio = VIRTIO_GPU_F_VIRGL. Formato sysfs: bitmap hex, chunk da
+# 32 bit separati da virgola, il meno significativo e' l'ultimo.
+virtio_has_virgl() { # $1 = dir device della scheda
+  local f raw last val
+  for f in "$1"/virtio*/features; do
+    [ -r "$f" ] || continue
+    raw=$(tr -d ' \t\r\n' <"$f")
+    last=${raw##*,}
+    case "$last" in ''|*[!0-9a-fA-F]*) continue ;; esac
+    val=$((16#$last))
+    [ $((val & 1)) -eq 1 ] && return 0
+    return 1
+  done
+  return 1 # nessuna feature leggibile: QEMU senza virgl, software
+}
+
+classify() {
+  local card base dev driver vendor sw_reason="" unk_reason=""
+  for card in "$SYSFS_DRM"/card[0-9]*; do
+    base=${card##*/}
+    case "$base" in *[!0-9a-z]*) continue ;; esac # niente card0-DP-1
+    case "$base" in card*[!0-9]) continue ;; esac
+    dev=$card/device
+    [ -e "$dev" ] || [ -L "$dev" ] || continue
+    driver=""
+    if [ -L "$dev/driver" ]; then
+      driver=$(readlink "$dev/driver"); driver=${driver##*/}
+    fi
+    vendor=""
+    [ -r "$dev/vendor" ] && vendor=$(tr -d ' \t\r\n' <"$dev/vendor")
+
+    if [ "$driver" = "virtio-pci" ] || { [ -z "$driver" ] && [ "$vendor" = "0x1af4" ]; }; then
+      if virtio_has_virgl "$dev"; then
+        CLASS=hardware; REASON="$base virtio-pci con virgl (accelerazione vera)"; return
+      fi
+      [ -z "$sw_reason" ] && sw_reason="$base virtio-pci senza virgl (llvmpipe)"
+    elif is_hardware_driver "$driver"; then
+      CLASS=hardware; REASON="$base driver $driver"; return
+    elif is_software_driver "$driver"; then
+      [ -z "$sw_reason" ] && sw_reason="$base driver $driver (renderer software)"
+    elif [ -z "$driver" ]; then
+      # Vendor noti senza driver bound (nomodeset & co.): le schede
+      # VM restano software, le GPU vere restano ignote (niente leva).
+      case "$vendor" in
+        0x1234|0x15ad|0x1b36) [ -z "$sw_reason" ] && sw_reason="$base vendor $vendor senza driver (scheda VM)" ;;
+        *) [ -z "$unk_reason" ] && unk_reason="$base vendor ${vendor:-?} senza driver" ;;
+      esac
+    else
+      [ -z "$unk_reason" ] && unk_reason="$base driver sconosciuto $driver"
+    fi
+  done
+  if [ -n "$sw_reason" ]; then CLASS=software; REASON=$sw_reason
+  elif [ -n "$unk_reason" ]; then CLASS=unknown; REASON=$unk_reason; fi
+}
+
+# --- configurazione leva ----------------------------------------------
+config_value() { # $1=file $2=chiave -> valore o vuoto; niente source
+  [ -r "$1" ] || return 0
+  grep -E "^[[:space:]]*$2=" "$1" 2>/dev/null | tail -n 1 |
+    cut -d= -f2- | tr -d ' \t\r"'"'"''
+}
+
+lever_config() {
+  local v
+  if [ -n "${TUSHIOs_KWIN_LEVER:-}" ]; then printf '%s' "$TUSHIOs_KWIN_LEVER"; return; fi
+  v=$(config_value "$USER_CONFIG" TUSHIOs_KWIN_LEVER)
+  [ -n "$v" ] && { printf '%s' "$v"; return; }
+  v=$(config_value "$CONFIG" TUSHIOs_KWIN_LEVER)
+  printf '%s' "${v:-none}"
+}
+
+# Leve applicabili (una o piu', separate da virgola). Placeholder
+# esplicito per l'esito A/B: aggiungere una leva = una riga qui.
+lever_env_lines() { # $1=lista leve -> righe KEY=VALUE
+  local lever oldifs=$IFS
+  IFS=,
+  for lever in $1; do
+    case "$lever" in
+      none|off|'') ;;
+      softpipe)     printf 'GALLIUM_DRIVER=softpipe\n' ;;
+      draw-no-llvm) printf 'DRAW_USE_LLVM=0\n' ;;
+      glfinish)     printf 'KWIN_DRM_FORCE_GL_FINISH_PRESENT=1\n' ;;
+      triple)       printf 'KWIN_DRM_DISABLE_TRIPLE_BUFFERING=1\n' ;;
+      *) log "leva sconosciuta ignorata: $lever" ;;
+    esac
+  done
+  IFS=$oldifs
+}
+
+# --- applicazione idempotente ------------------------------------------
+CHANGED=0
+write_if_changed() { # $1=dest $2=contenuto (vuoto = rimuovi)
+  local dest=$1 content=$2 tmp
+  if [ -z "$content" ]; then
+    if [ -e "$dest" ]; then rm -f "$dest" && CHANGED=1; fi
+    return 0
+  fi
+  mkdir -p "$(dirname "$dest")" 2>/dev/null || { log "mkdir fallita per $dest"; return 0; }
+  tmp=$dest.tmp.$$
+  printf '%s\n' "$content" >"$tmp" 2>/dev/null || { log "scrittura fallita: $tmp"; rm -f "$tmp"; return 0; }
+  if [ -e "$dest" ] && cmp -s "$tmp" "$dest"; then rm -f "$tmp"; return 0; fi
+  mv -f "$tmp" "$dest" 2>/dev/null && CHANGED=1 || { log "mv fallita: $dest"; rm -f "$tmp"; }
+}
+
+apply() {
+  classify
+  local lever env_lines runtime_dir env_file dropin dropin_content reload
+  lever=$(lever_config)
+  env_lines=""
+  if [ "$CLASS" = software ]; then
+    env_lines=$(lever_env_lines "$lever")
+  fi
+
+  runtime_dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+  env_file=$runtime_dir/tushios/kwin-software-renderer.env
+  write_if_changed "$env_file" "$env_lines"
+
+  dropin=${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/systemd/user/plasma-kwin_wayland.service.d/20-tushios-software-renderer.conf
+  dropin_content=""
+  if [ -n "$env_lines" ]; then
+    dropin_content="# Generato da tushios-kwin-renderer a ogni login: NON modificare
+# a mano (viene riscritto/rimosso). Leva: $lever; rilevamento: $REASON.
+# Per disattivare: TUSHIOs_KWIN_LEVER=none in
+# ~/.config/tushios/kwin-software-renderer.conf e nuovo login.
+# docs/KWIN-SOFTWARE-RENDERER.md
+[Service]
+$(printf '%s\n' "$env_lines" | sed 's/^/Environment=/')"
+  fi
+  write_if_changed "$dropin" "$dropin_content"
+
+  # daemon-reload NON serve per questo login (EnvironmentFile) e in
+  # mezzo alla transazione di avvio sessione e' il punto fragile:
+  # solo se esplicitamente richiesto in configurazione.
+  reload=$(config_value "$USER_CONFIG" TUSHIOs_KWIN_DAEMON_RELOAD)
+  [ -n "$reload" ] || reload=$(config_value "$CONFIG" TUSHIOs_KWIN_DAEMON_RELOAD)
+  if [ "$CHANGED" = 1 ] && [ "$reload" = 1 ]; then
+    timeout 5 "$SYSTEMCTL" --user daemon-reload 2>/dev/null ||
+      log "daemon-reload fallito/timeout (ignorato: EnvironmentFile copre questo login)"
+  fi
+
+  if [ -n "$env_lines" ]; then
+    log "renderer software ($REASON): leva '$lever' applicata a kwin: $(printf '%s' "$env_lines" | tr '\n' ' ')"
+  else
+    log "nessuna leva kwin: class=$CLASS ($REASON), leva configurata='$lever'"
+  fi
+  return 0
+}
+
+case "${1:-apply}" in
+  apply) apply ;;
+  detect) classify; printf 'class=%s reason=%s\n' "$CLASS" "$REASON" ;;
+  *) printf 'uso: %s [apply|detect]\n' "$0" >&2; exit 2 ;;
+esac
+exit 0

@@ -235,11 +235,9 @@ sane-airscan
 # non si risolvono e la stampante di rete puo' non comparire).
 # Verificato in extra: nss-mdns 0.15.1-3. Prefetch prima di ISO5.
 nss-mdns
-# kdialog: dialoghi da script; serve all'handler .exe/.msi
-# (airootfs /usr/local/bin/tushios-exe-info) che spiega in italiano
-# perche' un programma Windows non si avvia, invece dell'errore
-# criptico "nessuna applicazione associata". Verificato in extra:
-# kdialog 26.12.0-1 (0,8 MB). Prefetch prima di ISO5.
+# kdialog: dialoghi da script (0,8 MB). Non piu' giustificato
+# dall'handler .exe (ISO10: handler = tushios-windows, GUI PyQt6);
+# resta per gli script di sistema, rimozione decisione separata.
 kdialog
 # kup: backup grafico dei file utente su disco esterno (modulo KDE
 # in Impostazioni di sistema, modalita' sincronizzata rsync: file
@@ -333,7 +331,7 @@ openssh
 python-pyqt6
 
 # --- Repo locale [tushios] — ATTIVI, richiedono repo popolato --------------
-# Questi 5 pacchetti NON sono in core/extra:
+# Questi pacchetti NON sono in core/extra:
 # - calamares: su Arch esiste solo in AUR (verificato 2026-12-19);
 #   va ricompilato dal PKGBUILD AUR (o da sorgente) e pubblicato nel
 #   repo locale firmato [tushios]. Mai AUR a runtime.
@@ -348,3 +346,16 @@ tushios-branding
 tushios-welcome
 tushios-updater
 tushios-calamares-config
+tushios-windows-apps
+
+# --- Programmi Windows (Wine, ISO10, docs/WINDOWS-APPS.md) ------------------
+# Set raccomandato: download ~205 MiB, installato ~1026 MiB, delta ISO
+# stimato ~200 MiB (ISO ~3,0 GB, target 2,5-3,5 GB). Doppio click
+# .exe/.msi -> tushios-windows-handler; prefix/winecfg/winetricks mai
+# esposti all'utente. wine-mono/gecko: niente richieste tecniche .NET/HTML.
+wine
+wine-mono
+wine-gecko
+winetricks
+vkd3d
+icoutils

@@ -1,7 +1,13 @@
 # TushiOS — Stato del progetto
 
-> **Punto unico di verità sullo stato, aggiornato al 2026-12-20 (notte),
-> dopo l'ottava ISO (ISO8, solo build+contenuto: validazione VM da fare).** Se questo file e un altro documento si
+> **Punto unico di verità sullo stato, aggiornato al 2026-12-20
+> (~20:20 CET): ISO10 buildata con Wine integrato (SHA256
+> `eaad0297…aeb`, 3.077.603.328 byte, 1103 pkg, contenuto
+> 42 PASS/0 FAIL + squashfs reale). Verdetto ISO9: installato
+> PASS 2/2 leva `glfinish,triple`; live TCG/llvmpipe kwin crash
+> loop, desktop visibile mai vinto da nessuna variabile — limite
+> emulatore TCG documentato, non dimostrato KVM/virgl/hardware.
+> Boot VM ISO10 e kit e2e Wine NON ancora dimostrati.** Se questo file e un altro documento si
 > contraddicono, fa fede questo file insieme a
 > [`TEST-REPORT.md`](TEST-REPORT.md) (evidenze di test) e alle evidenze
 > in `docs/test-evidence/`. Regola di casa: qui si scrive solo ciò che è
@@ -68,20 +74,140 @@ bisezione (greeter/sessione su installato host-side) in
 **nessuno screenshot del desktop live ISO6** (mai raggiunto) e
 **nessuno screenshot ISO7** finora.
 
-## ISO corrente (ISO8, build di sviluppo non pubblicata)
+## ISO10 Wine + igiene live (2026-12-20 sera, build completata)
+
+RC ISO9 chiusa dal coordinatore (prodotto, non perfezione
+emulatore): niente altro A/B live TCG. ISO10 contiene il set Wine
+raccomandato (`wine` 11.23-1, mono, gecko, winetricks, vkd3d,
+icoutils, `tushios-windows-apps 0.2.0-1`), handler doppio click
+`.exe`/`.msi` vero (4 MIME, `tushios-exe-info` rimosso), scheda
+welcome «Hai un programma Windows?» (welcome 0.2.0-8) e igiene
+live: welcome `X-KDE-autostart-after=panel` in skel + ritardo 25 s
+solo live, drkonqi popup soppresso solo live (drop-in
+condizionale), reflector/flathub `Nice=10`. SHA256
+`eaad029786d4ac2ba2a8646948b11966c9de2dfd3a9c577b85a32492af5d4aeb`,
+**3.077.603.328 byte (2,87 GiB, target 2,5–3,5 GB), 1103 pkg**
+(+29 vs ISO9), contenuto **42 PASS/0 FAIL** + squashfs reale,
+evidenze [`test-evidence/build/rebuild-10/`](test-evidence/build/rebuild-10/).
+ISO9 preservata in `out/…iso.175a911b.bak-iso9`. Test veri
+nell'airootfs ISO10 (chroot, non VM): welcome GUI 37/37,
+windows-apps 34/34, `wine cmd` eseguito (prefix 200 MiB).
+**Non dimostrato**: boot live/installato ISO10, desktop in VM,
+installer Windows veri 7-Zip/Notepad++ (kit e2e pendente, gate
+su installato/KVM/hardware; live TCG resta il limite noto).
+
+## Piano RC ISO9 (2026-12-20: discriminante chiuso, build completata)
+
+**Aggiornamento ~16:55 CET — fatti veri finora.** Il discriminante A/B
+su installato ISO8 (evidenze `test-evidence/install-hostside-08/`,
+`TEST-REPORT.md` Run 08 cont.) ha dichiarato la leva vincente
+**`glfinish,triple`** condizionale al renderer software: login1 fresh
+boot desktop visibile, kwin 318 s + plasmashell 278 s stesso pid;
+login2 fresh boot desktop riprodotto (kwin 211 s, plasmashell 183 s,
+0 failed) — **PASS 2/2**. Baseline freddo crash ~47 s, `glfinish` da
+solo 194 s senza desktop, `softpipe` sopravvive ma output buffer
+fail/schermo nero su virtio (non usabile). Leva applicata in repo
+(`iso/airootfs/etc/tushios/kwin-software-renderer.conf`,
+`TUSHIOs_KWIN_LEVER=glfinish,triple`, commit `2c57b50`; riproduzione
+`8190ae7`) e **build ISO9 RC completata** 16:54–17:09 CET da
+`8190ae7` (`FORCE=1 CLEAN_WORK=1`, rc=0): SHA256
+`175a911bb61535531e5a1ad8c748ec56db97afe59932cf02a3661a9a04eabaf0`,
+2.789.687.296 byte, pkglist 1074 identica a ISO8, gate
+`glfinish,triple`+drop-in+renderer 755 verificati in squashfs reale
+(57 PASS/0 FAIL, evidenze `test-evidence/build/rebuild-9/`); ISO8
+preservata in `out/…iso.4802c7da.bak-iso8`. **Validazione live ISO9
+pendente**: nessun boot/desktop live ISO9 è dichiarato finché non ci
+sono evidenze registrate (caveat A/B: installato, 2 login, contesa
+host). Il testo sotto è il piano delle 16:05, conservato come
+riferimento per delta/checklist/comandi.
+
+Delta ISO9 vs ISO8 **già in repo, zero pacchetti nuovi** (pkglist
+attesa identica: 1074): drop-in kwin `LP_NUM_THREADS=1`
+(`057c6a3`, garanzia oltre `environment.d`) + meccanismo leva
+condizionale renderer software (`28331b9`, 44 test PASS riverificati;
+gate `TUSHIOs_KWIN_LEVER=none` in
+`iso/airootfs/etc/tushios/kwin-software-renderer.conf`,
+`docs/KWIN-SOFTWARE-RENDERER.md`). **Attivazione = una riga**: quando
+l'A/B VM dichiara la leva vincente (criterio: ≥3 login ≥10 min,
+stesso pid kwin, zero coredump) si cambia quella riga in
+`softpipe`/`glfinish`/`triple`/combo, commit pathspec, build. Al
+16:05 CET l'A/B softpipe era appena partito (greeter ~16:04): nessun
+vincitore dichiarato, **niente GO build finché il discriminante non
+chiude** (build con `lever=none` = ISO8 + drop-in, non risolve
+l'intermittenza dimostrata su ISO8 live e installato).
+
+**Wine FUORI da ISO9 RC, dentro la build subito dopo (ISO10).**
+Motivo: non è solo aggiungere pacchetti — integrazione completa
+(`docs/WINDOWS-APPS.md` «Piano di integrazione» passi 1–6) richiede
+build pacchetto `tushios-windows-apps` (non ancora in `repo/`),
+sostituzione handler `.exe`/`.msi` + `mimeapps.list`, scheda welcome
+nuova (rebuild `tushios-welcome`), PRIVACY/FAQ e **gate e2e VM**
+(installer Windows veri, `TEST_MSI=1`) mai eseguito: non sta nella
+finestra RC ~1 h insieme ad A/B 3×10 min + validazione ISO9, e
+inquinerebbe la variabile unica del fix grafico (se ISO9 crasha,
+deve essere colpa di una cosa sola). Il set è già prefetched in
+cache (wine 11.23-1, mono, gecko, winetricks, vkd3d, icoutils,
+ntsync-autoload: ~205 MiB download, delta ISO stimato ~200 MiB →
+~3,0 GB, dentro target), quindi ISO10 parte in minuti dopo il gate
+ISO9 senza attese di rete; tempo extra build stimato +3–5 min
+(squashfs +~1 GB installato), validazione e2e a parte.
+
+**Build readiness verificata 16:05 CET**: cache pacchetti completa
+(1074/1074 pkglist ISO8 presenti in cache/repo locale, sync DB
+core/extra/multilib presenti, niente re-sync/prefetch per ISO9);
+disco 113 GiB liberi; RAM disponibile ~4,1 GiB; in `out/` resta solo
+ISO8 (backup ISO7 rimosso in cleanup) e ISO9 avrà **lo stesso nome
+file** (`iso_version` da data): preservare ISO8 prima della build.
+Workdir mkarchiso con marker `_run_once`: serve `CLEAN_WORK=1`,
+quindi build piena ~15 min come rebuild-8 (13:16:39–13:31:15 UTC),
+niente scorciatoia incrementale sicura. Comando esatto al GO:
+
+```sh
+cd ~/workspace/tushios
+# 1. leva vincente (una riga) + commit pathspec
+sed -i 's/^TUSHIOs_KWIN_LEVER=.*/TUSHIOs_KWIN_LEVER=<leva>/' \
+  iso/airootfs/etc/tushios/kwin-software-renderer.conf
+git commit -m "kwin: leva <leva> attiva (A/B PASS)" -- \
+  iso/airootfs/etc/tushios/kwin-software-renderer.conf
+# 2. preserva ISO8 (stesso nome file)
+cp -a out/tushios-2026.12.20-x86_64.iso \
+  out/tushios-2026.12.20-x86_64.iso.4802c7da.bak-iso8
+# 3. build (FORCE solo se RAM disponibile < 2048 MB)
+FORCE=1 CLEAN_WORK=1 .build-env/build-iso.sh
+```
+
+Checklist contenuto rebuild-9 (da `rebuild-8/content-checks.txt`,
+adattata): pkglist 1074 identica a ISO8; drop-in
+`plasma-kwin_wayland.service.d/10-` (LP) e `15-` (EnvironmentFile)
+identici ad airootfs; `tushios-kwin-renderer` 755 in squashfs +
+unit/symlink wants/preset presenti; gate conf con leva vincente
+(non `none`); anti-regressione ISO8 (LP environment.d, coredump cap,
+skel kwinrc/breezerc, lavapipe ICD, greeter software); Wine assente;
+boot UEFI/BIOS; `sha256sum -c out/SHA256SUMS` + `airootfs.sha512`;
+niente segreti/docs in ISO. Poi validazione VM: live+installato
+3 login ≥10 min stesso pid kwin, journal renderer «leva applicata»,
+environ kwin con la variabile, Calamares/BIOS secondo gate RC.
+
+## ISO corrente (ISO9 RC, build di sviluppo non pubblicata)
 
 | Voce | Valore |
 |---|---|
-| File | `out/tushios-2026.12.20-x86_64.iso` (stesso nome di ISO6/ISO7, stessa data; ISO7 preservata in `out/tushios-2026.12.20-x86_64.iso.fb5fc1b9.bak-iso7`, ISO6 in `.b15e649f.bak`) |
-| Dimensione | 2.789.687.296 byte (**2,6 GiB**, +2.703.360 vs ISO7, dentro l'obiettivo 2,5–3,5 GB) |
-| SHA256 | `4802c7da7c775889512ebe241bf6c23cb729f376af0b66ec5592ded8b0d09922` (`sha256sum -c out/SHA256SUMS` OK, `airootfs.sha512` OK) |
-| Pacchetti | **1074** nel sistema live (+1 vs ISO7: `vulkan-swrast 1:26.3.2-2`; bump da refresh sync DB: mesa/vulkan 26.3.2-2, kwin 6.8.4-3, cracklib 2.10.4-1, libdisplay-info 0.4.0-1, libnvme 1.17-1, tesseract 5.5.6-1), di cui 5 pacchetti locali TushiOS/Calamares invariati. **Wine NON incluso** (integrazione post-gate) |
+| File | `out/tushios-2026.12.20-x86_64.iso` (stesso nome di ISO8, stessa data; ISO8 preservata in `out/tushios-2026.12.20-x86_64.iso.4802c7da.bak-iso8`, SHA verificata) |
+| Dimensione | 2.789.687.296 byte (**2,6 GiB**, identica a ISO8, dentro l'obiettivo 2,5–3,5 GB) |
+| SHA256 | `175a911bb61535531e5a1ad8c748ec56db97afe59932cf02a3661a9a04eabaf0` (`sha256sum -c out/SHA256SUMS` OK, `airootfs.sha512` OK) |
+| Pacchetti | **1074** nel sistema live, **pkglist identica a ISO8** (zero pacchetti nuovi), di cui 5 pacchetti locali TushiOS/Calamares invariati. **Wine NON incluso** (ISO10) |
 | Componenti chiave | Kernel `linux-lts 6.18.68-2`, Plasma 6.8.4 (Wayland, kwin 6.8.4-3), Mesa 1:26.3.2-2, Calamares 3.4.3-1, `tushios-branding 0.1.0-6`, `tushios-welcome 0.2.0-7`, `tushios-updater 0.1.3-2`, `tushios-calamares-config 0.1.0-13` |
-| Fix ISO8 | `LP_NUM_THREADS=1` via `etc/environment.d/10-tushios-llvmpipe.conf` (fix crash-loop kwin llvmpipe virtio, bisezione ISO7 3/3 PASS ≥10 min); `vulkan-swrast` (lavapipe); cap coredump `etc/systemd/coredump.conf.d/10-tushios.conf`; skel kwinrc Plasma 6 (BlurStrength 4) + breezerc RoundedCorners. Greeter/ksplash software ISO7 invariati |
-| Sorgente build | HEAD `32aaca2` (durante la build HEAD avanzato a `e7e844c` solo docs/windows-apps, `git diff -- iso/` vuoto) |
-| Evidenze build | [`test-evidence/build/rebuild-8/`](test-evidence/build/rebuild-8/) (`summary.md`, `content-checks.txt`, log, `pkglist.x86_64.txt`) |
-| Verifica contenuto | ✅ **0 FAIL reali**: delta ISO8 presente e identico a `iso/airootfs` (prova su squashfs reale), Wine assente, anti-regressione ISO7, boot UEFI/BIOS file presenti, niente segreti/docs in ISO |
-| Boot/GUI/install/update/LUKS | ⏳ **validazione VM ISO8 da fare** (passo separato): live ≥10 min virtio, Calamares, installato. Nessun claim di boot ISO8 finché mancano le evidenze |
+| Fix ISO9 | Leva condizionale renderer software `TUSHIOs_KWIN_LEVER=glfinish,triple` (A/B installato ISO8 PASS 2/2) + drop-in kwin `10-` `LP_NUM_THREADS=1` e `15-` EnvironmentFile + `tushios-kwin-renderer` 755/unit/wants/preset; invariati da ISO8: LP `environment.d`, `vulkan-swrast`, cap coredump, skel kwinrc/breezerc, greeter/ksplash software |
+| Sorgente build | HEAD `8190ae7` (durante la build HEAD avanzato a `83ce8a8` solo docs/scripts, `git diff 8190ae7 HEAD -- iso/` vuoto) |
+| Evidenze build | [`test-evidence/build/rebuild-9/`](test-evidence/build/rebuild-9/) (`summary.md`, `content-checks.txt`, log, `pkglist.x86_64.txt`) |
+| Verifica contenuto | ✅ **57 PASS / 0 FAIL**: delta ISO9 identico a `iso/airootfs` (prova su squashfs reale), Wine assente, anti-regressione ISO8, boot UEFI/BIOS file presenti, niente segreti/docs in ISO |
+| Boot/GUI/install/update/LUKS | ⚠️ **live ISO8 instabile** (Run 08); installato ISO8 con leva `glfinish,triple` desktop **PASS 2/2** fresh boot. ISO9 RC buildata: **validazione live ISO9 pendente**, nessun claim finché mancano le evidenze |
+
+ISO precedente (ISO8): SHA256
+`4802c7da7c775889512ebe241bf6c23cb729f376af0b66ec5592ded8b0d09922`,
+2.789.687.296 byte, 1074 pacchetti, build da `32aaca2`, evidenze
+build [`test-evidence/build/rebuild-8/`](test-evidence/build/rebuild-8/),
+preservata in `out/tushios-2026.12.20-x86_64.iso.4802c7da.bak-iso8`.
 
 ISO precedente (ISO7): SHA256
 `fb5fc1b95bbfda54389dd492e4a3cfeaf9731dc367b6e387dff4e890e6ad71e1`,

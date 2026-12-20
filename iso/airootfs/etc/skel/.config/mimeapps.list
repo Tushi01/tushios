@@ -82,9 +82,10 @@ application/vnd.openxmlformats-officedocument.wordprocessingml.template=libreoff
 application/vnd.ms-word.document.macroEnabled.12=libreoffice-writer.desktop
 application/vnd.ms-excel.sheet.macroEnabled.12=libreoffice-calc.desktop
 application/vnd.ms-powerpoint.presentation.macroEnabled.12=libreoffice-impress.desktop
-application/x-msdownload=tushios-exe-info.desktop
-application/x-msi=tushios-exe-info.desktop
-application/vnd.microsoft.portable-executable=tushios-exe-info.desktop
+application/x-msdownload=tushios-windows-handler.desktop
+application/x-msi=tushios-windows-handler.desktop
+application/vnd.microsoft.portable-executable=tushios-windows-handler.desktop
+application/x-ms-dos-executable=tushios-windows-handler.desktop
 
 [Added Associations]
 text/html=firefox.desktop;

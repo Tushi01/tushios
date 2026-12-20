@@ -1,0 +1,26 @@
+# TushiOS: leva KWin condizionale al renderer software.
+# Oneshot a ogni login, PRIMA di kwin: classifica le schede DRM da
+# sysfs (niente probe GL) e applica la leva configurata solo se il
+# renderer e' software (virtio senza virgl, bochs, simpledrm...).
+# Di default la leva e' 'none' (gate A/B in
+# /etc/tushios/kwin-software-renderer.conf): gira ma non imposta
+# nulla, ininfluente su GPU vera. Dettagli e attivazione:
+# docs/KWIN-SOFTWARE-RENDERER.md.
+# Tirato da plasma-workspace.target.wants/ (symlink in airootfs,
+# come le altre abilitazioni: il preset da solo non crea symlink in
+# build ISO; preset utente in etc/systemd/user-preset/10-tushios.preset).
+# Niente RemainAfterExit: a ogni nuovo login (anche con manager
+# utente persistente) deve rigirare, l'hardware puo' essere cambiato.
+# TimeoutStartSec corto: nel peggiore dei casi ritarda kwin di 15 s,
+# mai blocca la sessione (lo script esce sempre 0).
+[Unit]
+Description=TushiOS: leva KWin per renderer software (condizionale)
+Before=plasma-kwin_wayland.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/tushios-kwin-renderer
+TimeoutStartSec=15
+
+[Install]
+WantedBy=plasma-workspace.target

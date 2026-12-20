@@ -21,6 +21,9 @@ After=NetworkManager.service
 
 [Service]
 Type=oneshot
+# ISO10: priorita' bassa, non deve contendere CPU/IO al primo desktop.
+Nice=10
+IOSchedulingClass=idle
 ExecStart=/usr/local/bin/tushios-firstboot reflector
 # 60 s attesa rotta + 150 s reflector + margine.
 TimeoutStartSec=240

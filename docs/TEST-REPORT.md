@@ -843,3 +843,119 @@ updater, Orca, BIOS legacy, hardware reale/NVIDIA/Wi-Fi/4GB.
 Gate Wine/GitHub: bloccati da stabilita' sessione live non
 affidabile; prossimo discriminante installato ISO8 skel intatto
 (live-vs-installato) e/o fix startup-load, poi ISO9.
+
+### Run 08 (cont.) — Discriminante installato ISO8: leva `glfinish,triple` PASS 2/2 (2026-12-20)
+
+Evidenze `test-evidence/install-hostside-08/NOTES.md` (commit
+`2c57b50`, `8190ae7`). Installato host-side ISO8, fresh boot per
+login, una variabile per volta. Baseline freddo: kwin morto ~47 s
+(SIGSEGV llvmpipe, come live: discriminante NON live-only,
+`LP_NUM_THREADS=1` non basta al primo login freddo). `glfinish` da
+solo: sopravvissuto 194 s, poi SIGSEGV, desktop mai raggiunto.
+`softpipe`: kwin+plasmashell sopravvivono ma "Preparing test buffer
+failed"/schermo nero su virtio — non usabile come leva prodotto.
+Combo **`glfinish,triple`**: login1 desktop visibile (kwin 318 s,
+plasmashell 278 s, stesso pid, cores fermi), login2 fresh boot
+desktop riprodotto (kwin 211 s, plasmashell 183 s, kded6 211 s,
+0 failed) — **PASS 2/2**. Leva applicata in repo condizionale al
+renderer software (`TUSHIOs_KWIN_LEVER=glfinish,triple`,
+`docs/KWIN-SOFTWARE-RENDERER.md`). Caveat: installato (non live),
+2 login, contesa host dichiarata.
+
+## Run 09 — ISO9 RC: build completata, validazione live pendente (2026-12-20)
+
+Build ISO9 RC completata 16:54–17:09 CET da `8190ae7`
+(`FORCE=1 CLEAN_WORK=1`, rc=0, QEMU installato residuo fermato
+prima: contendeva RAM, evidenze già salvate): SHA256
+`175a911bb61535531e5a1ad8c748ec56db97afe59932cf02a3661a9a04eabaf0`,
+2.789.687.296 byte, pkglist **1074 identica a ISO8**, ISO8
+preservata `.4802c7da.bak-iso8` (SHA verificata). Verifica
+contenuto **57 PASS / 0 FAIL** (`test-evidence/build/rebuild-9/`):
+gate `glfinish,triple`, drop-in LP/envfile, renderer 755 +
+unit/wants/preset in squashfs reale, anti-regressione ISO8, Wine
+assente, boot UEFI/BIOS file presenti, niente segreti/docs.
+Leva `glfinish,triple` in repo;
+**Wine fuori da ISO9, dentro ISO10** (vedi `STATUS.md` «Piano RC
+ISO9»). Al momento di questa nota **nessun esito VM ISO9 è
+registrato**: boot live, desktop ≥10 min stesso pid kwin, Calamares,
+installato e BIOS restano da validare con evidenze prima di
+qualsiasi claim. Il push GitHub di milestone segue la validazione
+ISO9 (preparazione in `docs/GITHUB-PUBLISH-PLAN.md`).
+
+### Run 09 (cont.) — Live UEFI ISO9: sessione viva, desktop visibile NO (2026-12-20)
+
+Evidenze `test-evidence/boot-uefi-09/NOTES.md`,
+`test-evidence/calamares-09/notes.md`. Due boot UEFI virtio
+TCG smp2 guest 3072 MiB, contesa host dichiarata (VM parallele,
+reboot host 17:33 CET tra boot1 e boot2). PASS: GRUB IT,
+Plymouth, autologin SDDM, login tty3 senza password, leva
+`glfinish,triple` scritta in envfile renderer in 2/2 boot,
+kwin/plasmashell/kded6 vivi (boot1 pid 1067/1194/1039,
+boot2 plasmashell 1173/kded6 932 a up 16 min), nessun crash
+kwin osservato. FAIL/non dimostrato: desktop visibile
+(nero+cursore 12-18 min boot2), welcome, Start, autotest
+live, pagine Calamares ed exec (bloccate dal desktop).
+Environ kwin e journal renderer non raccolti. Sotto TCG
+conteso non distinguibile rendering lentissimo vs desktop
+nero live; installato con stessa leva resta il discriminante.
+
+### Run 09 (cont.) — Installato ISO9 PASS 2/2, BIOS greeter pendente (2026-12-20)
+
+Evidenze `test-evidence/install-hostside-09/NOTES.md`,
+`test-evidence/boot-bios-09/notes.md`. Installato: riuso dichiarato
+disco C1 ISO8 + soli file delta leva ISO9 iniettati pre-login
+(hash verificati, env A/B tester rimossa), UEFI TCG smp2 2304 MiB
+virtio, contesa dichiarata. Leva `glfinish,triple` applicata dal
+meccanismo di sistema in 2/2 boot (journal + environ kwin).
+Boot1 stesso pid kwin 661 s/plasmashell 593 s/kded6 660 s, cores
+fermi, welcome IT una volta (shot), autotest installed
+48 PASS/1 FAIL (INST-17 Orca noto)/6 WARN/3 SKIP, snapshot
+snapper #1 + grub-btrfsd active, RAM used ~885 MiB, zram 1,1G
+presente installato (live assente). Boot2 kwin 353 s/plasmashell
+273 s/kded6 351 s, welcome assente, 0 failed. Pannello desktop
+non catturato (present nero TCG), welcome renderizzata.
+**Installato ISO9: PASS stabilità.**
+BIOS legacy ISO9 virtio 2304 smp2: syslinux+Plymouth PASS,
+greeter/desktop non raggiunto entro t+13 min TCG conteso,
+criterio 3 min non valutabile/pendente (non FAIL prodotto).
+
+### Run 09 (cont.) — Live UEFI ISO9 senza contesa: desktop NO, crash loop kwin (2026-12-20)
+
+Evidenze `test-evidence/boot-uefi-09b/NOTES.md` (+ journal
+testuali `diag-prelogin.txt`, `diag-login2.txt`). Boot unico
+QEMU sull'host (slot BIOS atteso), UEFI virtio TCG smp2 guest
+3072 MiB: Plymouth t45s–t2min, nero t4/t6min, greeter SDDM
+visibile t8/t10min, desktop/welcome/Start mai. Causa
+identificata dal journal: leva `glfinish,triple` applicata
+(renderer software virtio senza virgl) e presente nell'environ
+di kwin, ma **kwin crasha in loop** (KCrash ~10 s dall'avvio,
+restart 1→10, 11 crash) e la sessione autologin si chiude a
+18:05:43 tornando al greeter; login manuale identico (altri
+11 KCrash, totale 22, 2/2 login). Il nero dei boot contesi era
+questa sessione in crash, non rendering lento. Autotest live e
+pagine GUI Calamares restano bloccati dal desktop.
+**Live ISO9: FAIL desktop** (installato stessa leva PASS sopra:
+guasto specifico del percorso live, da correggere prima di RC).
+
+### Run 09c — Live A/B discriminante: nessuna variabile vince (2026-12-20)
+
+Evidenze `test-evidence/boot-uefi-09c/NOTES.md` (+ `diag.txt`,
+`reporter.txt`, shot). Tre boot live UEFI TCG smp2 3072 MiB,
+login freschi una variabile alla volta, criterio desktop
+visibile + plasmashell/kded6 ≥3 min. Baseline 3/3: 11 KCrash
+kwin combo `glfinish,triple`, greeter; zram live attiva 1,4G,
+output-config+cache già presenti dopo login1 e crash identico
+ai login seguenti. **Welcome off: crash loop identico.
+Effetti/blur off: identico. Triple-only (environ verificato):
+identico. Backend=QPainter: non supportato su piattaforma DRM,
+fallback OpenGL, identico. Softpipe: sessione stabile
+kwin 331 s/plasmashell 298 s/kded6 330 s, 0 KCrash, ma schermo
+nero (present fail virtio).** Timer/settle già esclusi
+(servizi finiti, login2 idle 09b), glfinish-only già negativo
+installato. Verdetto: limite live+llvmpipe sotto TCG, nessuna
+fix provata, nessun rebuild giustificato; prossimi passi
+A/B-1 utente vergine installato, cattura stack kwin, igiene
+live (welcome after=panel+ritardo, drkonqi mascherato in live
+per storm load 11–18 osservato), validazione KVM/virgl o
+hardware reale per Calamares GUI. **Live ISO9 desktop: FAIL
+in TCG, installato PASS invariato.**

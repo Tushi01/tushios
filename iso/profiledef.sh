@@ -69,7 +69,9 @@ file_permissions=(
   # NetworkManager lo ignorerebbe in silenzio (retry Flathub/reflector
   # a connessione attiva, audit firstboot 2026-12-20).
   ["/etc/NetworkManager/dispatcher.d/99-tushios-firstboot"]="0:0:755"
-  ["/usr/local/bin/tushios-exe-info"]="0:0:755"
+  # Oneshot utente leva kwin renderer-software: senza 755 mkarchiso
+  # lo copierebbe 644 e l'unit fallirebbe a ogni login.
+  ["/usr/local/bin/tushios-kwin-renderer"]="0:0:755"
   # DisplayCommand SDDM (layout greeter): eseguibile, altrimenti SDDM
   # non lo lancia e l'indicatore resta US al primo boot installato.
   ["/etc/sddm/Xsetup-tushios"]="0:0:755"

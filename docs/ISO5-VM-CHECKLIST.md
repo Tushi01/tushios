@@ -119,7 +119,7 @@ annotano e si prosegue. Timeout postinstall 900 s solo-TCG e abort per tempi
       per-run; non riusare quella ISO4 con boot entry vecchie se lo script
       non la sovrascrive (verificare timestamp).
 - [ ] **PASS / FAIL** — Parametri fissi pronti (INSTALL-TEST-PLAN §3):
-      utente `tester`, nome `Utente Test`, password `MareBlu2026Luna`,
+      utente `tester`, nome `Utente Test`, password `<password-di-test>`,
       hostname default `tushios-pc`, autologin **OFF**, disco intero Btrfs,
       swap nessuno, **no LUKS in questa run** (fase 6 separata).
 
@@ -251,7 +251,7 @@ Registrare nel report il metodo che ha funzionato a ogni pagina.
 | P5 | Avanti → Tastiera | 30–60 s | `13-calamares-tastiera` | Layout **italiano** selezionato (pc105); **nessun warning/errore xkb** (ricontrollo ISO4 §2.2); campo prova: digitare `àèéìòù@` via `mon key` se fattibile, shot con risultato — layout sbagliato qui = FAIL i18n |
 | P6 | Avanti → Partizioni: selezionare **"Cancella disco"**; **cifratura OFF** (checkbox LUKS presente ma deselezionata — verificarne l'esistenza, §0.3.4) | 60–120 s dopo selezione | `14-calamares-partizioni` | Anteprima: ESP 512 MiB + root **btrfs** resto disco (/dev/vda 20 GiB), dropdown filesystem=btrfs, swap=**nessuno**. Default diversi = bug config: correggere dai dropdown e annotare FAIL |
 | P7 | Avanti → Utenti | 30–60 s | `15-calamares-utenti-vuoto` | Campi vuoti, **autologin deselezionato** (B6: la checkbox deve esistere ed essere OFF) |
-| P8 | Compilare con Tab: Nome `Utente Test` → username (cancella autosuggest `ctrl-a`, `type tester`) → hostname verificare `tushios-pc` → password `type MareBlu2026Luna` → conferma identica. Non toccare autologin | 15–30 s/campo | `16-calamares-utenti` | Nessun indicatore rosso; autologin ancora OFF. Rosso su password: annotare messaggio esatto, correggere solo se errore di digitazione |
+| P8 | Compilare con Tab: Nome `Utente Test` → username (cancella autosuggest `ctrl-a`, `type tester`) → hostname verificare `tushios-pc` → password `type <password-di-test>` → conferma identica. Non toccare autologin | 15–30 s/campo | `16-calamares-utenti` | Nessun indicatore rosso; autologin ancora OFF. Rosso su password: annotare messaggio esatto, correggere solo se errore di digitazione |
 | P9 | Avanti → Riepilogo | 30–60 s | `17-calamares-riepilogo` | Coerente: disco intero, ESP+btrfs, tester, locale IT, no cifratura. **Ultimo punto di non ritorno**: ricontrollare disco/size |
 | P10 | "Installa" + conferma dialogo | 60 s | `18-install-inizio` | Progress/slideshow partiti, % >0 o fase partition/mount; slideshow leggibile, testi non tagliati |
 | P11 | Nessuna interazione; shot ogni ~5 min, annotare % e fase | vedi tempi sotto | `19-install-<min>m` | Fasi in ordine: partition/mount → **unpackfs (lunga)** → machineid/fstab/locale/keyboard/users/networkcfg → **postinstall/mkinitcpio (B1)** → grubcfg/bootloader (B2/B5) → packages → umount |
@@ -316,7 +316,7 @@ SDDM 4–9 min (>15 = problema), login→desktop 2–5 min (>10).
       in italiano. **Richiesta password, niente autologin**, utente tester
       presente. FAIL: tema Breeze stock, inglese, card tagliata.
       Extra se fattibile: Bloc Maiusc → avviso ambra visibile.
-- [ ] **PASS / FAIL** — Login: campo password, `mon type MareBlu2026Luna`,
+- [ ] **PASS / FAIL** — Login: campo password, `mon type <password-di-test>`,
       `mon key ret` → 📸 `23-desktop-installato`: desktop Win11 con skel
       (pannello centrato, wallpaper, accento blu, niente showdesktop),
       **nessuna icona installer**, avatar Start = logo.
@@ -441,7 +441,7 @@ Seconda installazione completa UEFI su disco/run-dir propri (es.
 Checklist sorgente: LUKS.md "Test VM obbligatorio" punti 1–9; qui quelli
 eseguibili in questa run (7 dual-boot e 9 solo-/home: fuori, vedi §7/report).
 Passphrase di test senza simboli ambigui per il percorso principale:
-`MareBlu2026Luna` (come password utente, digitabile con `mon type`);
+`<password-di-test>` (come password utente, digitabile con `mon type`);
 simboli provati a parte al punto L3. Layout: GRUB prompt ≈ US, initramfs =
 layout scelto (IT): passphrase con simboli layout-dipendenti possono
 differire tra i due prompt — è esattamente ciò che L3 deve osservare.

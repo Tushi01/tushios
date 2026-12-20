@@ -11,6 +11,10 @@ Exec=tushios-welcome --autostart
 Icon=tushios
 Terminal=false
 X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel
+# Ritardo vero (25 s, solo live+autostart) in tushios-welcome.py:
+# il desktop si assesta prima della finestra (igiene live ISO10).
+X-GNOME-Autostart-Delay=25
 OnlyShowIn=KDE;
 Categories=System;Settings;
 StartupNotify=true

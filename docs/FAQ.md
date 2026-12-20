@@ -208,23 +208,21 @@ motivo per cui Btrfs è il default consigliato.
 
 ## Posso aprire programmi Windows .exe? I miei programmi Windows funzionano?
 
-No, non direttamente: i file `.exe`/`.msi` sono programmi per Windows e
-su TushiOS non si installano né si avviano. Se fai doppio clic su uno di
-questi file, TushiOS apre una finestra in italiano che te lo spiega e ti
-indica dove cercare l'alternativa — **Discover** (menu Start →
-Discover), dove quasi tutti i programmi hanno una versione per TushiOS o
-un equivalente gratuito. Non scaricare installer dai siti web come su
-Windows: qui non servono.
+Da ISO10 sì, molti: fai doppio click sul file `.exe` o `.msi` e
+TushiOS prova a farlo funzionare con Wine, **senza Windows e senza
+emulazione** (il programma gira nativamente sulla CPU). La prima volta
+compare un avviso in italiano, poi parte l'installer vero; alla fine il
+programma ha la sua icona nel menu Start e si disinstalla dalla
+finestra «Programmi Windows». Niente prefix, winecfg o terminale.
 
-Quasi sempre esiste un'alternativa nativa installabile da Discover:
-LibreOffice per Office, GIMP/Krita per la grafica, OBS per
-registrare/streammare, VLC per i video, Firefox/Chrome per il web.
-Alcuni programmi Windows possono girare tramite **Wine** (e i giochi
-tramite Proton in Steam), con risultati variabili da programma a
-programma; Wine non è preinstallato e non è una strada che consigliamo
-come prima scelta. I casi in cui Windows resta necessario sono noti e
-pochi: software professionale specifico senza versione Linux, macro VBA
-complesse, giochi con anti-cheat che rifiuta Linux. Per quelli, dual boot.
+Onestà: non tutto funziona. Utility leggere (7-Zip, Notepad++…)
+in genere vanno bene; giochi con anti-cheat kernel, programmi che
+richiedono driver Windows, Office/Adobe recenti in genere no. Prima
+cerca sempre l'alternativa in **Discover**: gratis, si aggiorna da
+sola, è pensata per TushiOS. E installa solo programmi dal sito
+ufficiale: un programma Windows su TushiOS **vede i tuoi file**,
+proprio come su Windows (Wine non è una sandbox). Dettagli e semaforo
+di compatibilità in [`WINDOWS-APPS.md`](WINDOWS-APPS.md).
 
 ## Come scansiono un documento?
 
