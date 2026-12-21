@@ -7,13 +7,19 @@ La cosa più importante sta in una riga:
 > dagli aggiornamenti andati male. I tuoi *file* li protegge solo una
 > copia su un altro disco.
 
-TushiOS v0.1-alpha è in sviluppo: nella ISO attuale (ISO5) **non c'è
-ancora un programma grafico di backup incluso**. Lo strumento scelto,
-**kup** (backup KDE su disco esterno), è già stato aggiunto alla lista
-pacchetti e arriverà con la **prossima ISO (ISO6)**: finché non è
-provato in VM, questa pagina non ne descrive i passi a schermo. Per
-ora la copia dei file si fa a mano con Dolphin, come spiegato sotto:
-è semplice e funziona già oggi.
+TushiOS v0.1-alpha è in sviluppo. Il programma grafico di backup
+**kup** (backup KDE su disco esterno) è **incluso in ISO da ISO6**
+(`iso/packages.x86_64`) e il Benvenuto ha la scheda «Proteggi i tuoi
+file» che apre il suo modulo nelle Impostazioni. Limiti onesti,
+dichiarati anche sotto: **nessun piano è preconfigurato** (il disco
+di destinazione lo scegli tu), la modalità usata è la **sincronizzazione
+(rsync)**: file normali leggibili ovunque, ma **niente cifratura e
+niente versioni storiche** — una cancellazione sincronizzata si
+propaga alla copia. La prova GUI completa (prima copia su USB,
+ripristino, disco assente) resta un gate da registrare: i passi qui
+sotto sono quelli del modulo kup, le etichette esatte possono variare
+con la versione di Plasma. In alternativa resta la copia manuale con
+Dolphin (sezione 3), semplice e sempre valida.
 
 ## 1. Snapshot e backup: due protezioni diverse
 
@@ -66,7 +72,29 @@ Due abitudini che contano quanto la copia:
 2. **Non tenere l'unica copia sulla stessa chiavetta** che usi per
    tutto: le chiavette si perdono e si rompono facilmente.
 
-## 3. Fare la copia dei file (oggi, con Dolphin)
+## 3. Fare la copia dei file (kup, o a mano con Dolphin)
+
+### Con kup (consigliato)
+
+1. Collega un disco esterno USB con spazio sufficiente.
+2. Apri **Benvenuto in TushiOS > Proteggi i tuoi file** (oppure
+   Impostazioni di sistema > Backup): è il modulo **kup**.
+3. Crea un piano di backup: scegli il disco esterno come destinazione
+   e le cartelle da proteggere (di solito Documenti, Immagini,
+   Musica, Video, Scaricati, Scrivania).
+4. Avvia la prima copia e aspetta che finisca. Kup può ricordarti di
+   collegare il disco quando è il momento della copia successiva.
+5. **Prova il ripristino**: apri due o tre file a caso dal disco
+   esterno e copiane uno di prova sulla Scrivania (sezione 7).
+6. Espelli e scollega il disco: un disco sempre collegato può essere
+   cifrato dallo stesso ransomware che colpisce il PC.
+
+Ricorda il limite della sincronizzazione: kup tiene la copia uguale
+all'originale, quindi **non conserva le versioni vecchie** di un file
+e una cancellazione può propagarsi. Per i file insostituibili tieni
+anche una copia datata separata (regola 3-2-1, sezione 2).
+
+### A mano con Dolphin (alternativa sempre valida)
 
 Ti serve un disco esterno USB (o una chiavetta capiente) con spazio
 sufficiente per i tuoi file. Poi:
@@ -92,10 +120,10 @@ settimana è un buon ritmo per la maggior parte delle persone, e
 sempre **prima** di un'operazione importante (installazione, cambio
 disco, aggiornamento dopo mesi di pausa: vedi sezione 5).
 
-> Nota onesta: questa copia manuale è semplice ma dipende dalla tua
-> memoria. Uno strumento che ti ricorda di collegare il disco e copia
-> da solo è esattamente ciò che manca in questa alpha: vedi la
-> proposta in fondo alla pagina.
+> Nota onesta: la copia manuale è semplice ma dipende dalla tua
+> memoria; kup aggiunge il promemoria quando colleghi il disco.
+> Nessuno dei due cifra il disco esterno né conserva versioni
+> storiche: vedi sezioni 6 e «Limiti onesti».
 
 ## 4. Ritrovare un singolo file
 
@@ -177,10 +205,11 @@ rompono, ed è un altro motivo per la regola 3-2-1.
 
 ## Limiti onesti di questa alpha
 
-- **Nessun programma grafico di backup nella ISO5**: la copia dei
-  file è manuale (sezione 3). kup arriva con la prossima ISO (ISO6),
-  da provare in VM prima di descriverne l'uso qui. Lo snapshot
-  automatico copre solo il sistema.
+- **kup è in ISO da ISO6, senza piano preconfigurato** e con prova
+  GUI completa (prima copia/ripristino/disco assente) ancora da
+  registrare come evidenza. Modalità sincronizzata: niente
+  cifratura, niente versioni storiche, cancellazioni propagate.
+  Lo snapshot automatico copre solo il sistema.
 - Gli snapshot esistono solo con installazione **Btrfs**; con ext4
   non c'è né snapshot né rollback.
 - Nessuna cifratura semplice del disco esterno da interfaccia
@@ -193,11 +222,12 @@ rompono, ed è un altro motivo per la regola 3-2-1.
 
 ## Appendice per chi sviluppa TushiOS — proposta strumento di backup
 
-*(Sezione interna: `kup` è stato **approvato e aggiunto a
-`iso/packages.x86_64`** per la prossima ISO (ISO6); in ISO5 non c'è
-ancora. Prefetch (kup/libgit2/llhttp) e prova in VM restano da fare
-al rebuild: questa pagina utente va aggiornata con i passi GUI reali
-solo dopo quella verifica.)*
+*(Sezione interna, aggiornata ISO13 G5: `kup` è in
+`iso/packages.x86_64` da ISO6, scheda welcome «Proteggi i tuoi
+file» presente. Resta da registrare la prova GUI in VM (prima copia
+su USB, ripristino file, disco assente, promemoria) e da verificare
+le etichette italiane reali del modulo: finché manca, la sezione 3
+descrive i passi senza promettere etichette esatte.)*
 
 ### Cosa c'è oggi in ISO (verificato 2026-12-20)
 
@@ -208,7 +238,8 @@ solo dopo quella verifica.)*
   interfaccia grafica; da solo non è usabile dall'utente target.
 - `ark` + `7zip`: archivi manuali (usati sopra come ripiego per i
   file sensibili).
-- Assenti in ISO5: `kup` (in arrivo in ISO6, vedi sopra), `borg`,
+- Presente da ISO6: `kup` (modulo Backup KDE, scheda welcome).
+  Assenti: `borg`,
   `deja-dup`, `pika-backup`, `vorta`,
   `timeshift`. Nessuna configurazione di backup in `/etc/skel`, la
   welcome parla solo di snapshot. QUICKSTART/FAQ dicono già
@@ -258,22 +289,20 @@ Alternative valutate e scartate per ora (stesso DB `extra`):
 | `vorta` + `borg` | 0.12.2-1 | 4,1 + 7,6 MB | Qt ma non KDE, interfaccia da utente tecnico (profili, repository): troppo per il target ex-Windows |
 | `timeshift` | 26.11.3-1 | — | Duplica snapper/Btrfs Assistant sul sistema, non risolve il backup file |
 
-### Integrazione (approvata, in corso per ISO6)
+### Integrazione (stato ISO13)
 
-1. ✅ `kup` aggiunto a `iso/packages.x86_64` (sezione app KDE);
-   resta il prefetch host-side (kup, libgit2, llhttp) prima del
-   rebuild ISO6. **Non** aggiunto `bup` in prima battuta.
-2. Welcome: scheda o riga "Proteggi i tuoi file" che apre il modulo
-   Backup delle Impostazioni e rimanda a questa guida; messaggio
-   chiave: "lo snapshot protegge il sistema, il backup protegge i
-   tuoi file".
-3. Nessun piano preconfigurato in skel finché non è provato in VM:
-   la destinazione dipende dal disco dell'utente. Verificare in VM:
-   modulo in italiano, rilevamento disco USB, prima copia, ripristino
-   di un file, comportamento a disco assente.
+1. ✅ `kup` in `iso/packages.x86_64` da ISO6. **Non** aggiunto `bup`
+   (modalità versionata) in prima battuta.
+2. ✅ Welcome: scheda "Proteggi i tuoi file" apre il modulo Backup;
+   messaggio chiave: "lo snapshot protegge il sistema, il backup
+   protegge i tuoi file".
+3. Nessun piano preconfigurato in skel: la destinazione dipende dal
+   disco dell'utente. **Da verificare/registrare in VM**: modulo in
+   italiano con etichette reali, rilevamento disco USB, prima copia,
+   ripristino di un file, comportamento a disco assente, promemoria.
 4. Discover non può installarlo (gestisce solo Flatpak/fwupd, per
    scelta anti-aggiornamenti parziali): o è in ISO, o per l'utente
-   non esiste. Da qui la proposta di includerlo.
-5. Aggiornare questa pagina: sezione 3 con i passi GUI reali di kup
-   (etichette verificate in VM, non inventate) e rimuovere i limiti
-   alpha superati.
+   non esiste. Da qui la scelta di includerlo.
+5. Questa pagina è aggiornata allo stato reale (ISO13 G5); dopo la
+   prova GUI, sostituire i passi generici con etichette/screenshot
+   verificati.

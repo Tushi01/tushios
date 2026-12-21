@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Centro di controllo TushiOS
+Name[en]=TushiOS Control Center
+GenericName=Stato e gestione del PC
+GenericName[en]=PC status and management
+Comment=Il PC sta bene? Sistema, prestazioni, gaming, manutenzione, aspetto, sicurezza e ripristino in un unico posto
+Comment[en]=Is the PC OK? System, performance, gaming, maintenance, appearance, security and recovery in one place
+Exec=tushios-welcome --control
+Icon=tushios
+Terminal=false
+Categories=System;Settings;
+Keywords=TushiOS;centro di controllo;controllo;manutenzione;prestazioni;sicurezza;aggiornamenti;driver;backup;ripristino;gaming;aspetto;configura;assistant;
+StartupNotify=true
+StartupWMClass=tushios-control

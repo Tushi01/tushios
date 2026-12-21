@@ -19,7 +19,7 @@ files/etc/calamares/
     partition.conf              ESP 512 MiB /boot/efi, Btrfs default (subvolumi in mount.conf),
                                 ext4/xfs alternativi, niente swap (zram), nessuna scelta preselezionata
     mount.conf                  subvolumi Btrfs @ @home @snapshots @var_log + opzioni mount
-                                (compress=zstd:1,noatime; discard SSD; ESP umask=0077)
+                                (compress=zstd:1,noatime; TRIM unico fstrim.timer, niente discard; ESP umask=0077)
     displaymanager.conf         SDDM + sessione plasma (autologin solo se scelto in users)
     users.conf                  password vera obbligatoria e forte, no autologin default,
                                 no password root, gruppi wheel+desktop, skel via useradd -m
@@ -27,7 +27,7 @@ files/etc/calamares/
                                 (/boot nello squashfs è vuota: mkarchiso lo sposta fuori)
     fstab.conf                  crypttab LUKS + /tmp tmpfs su SSD (opzioni mount in mount.conf)
     localecfg.conf  networkcfg.conf  hwclock.conf (UTC)
-    services-systemd.conf       sddm/NetworkManager/ufw mandatory; bluetooth/cups.socket/fstrim/snapper timer
+    services-systemd.conf       sddm/NetworkManager/ufw mandatory; bluetooth/cups.socket/fstrim/snapper/power-profiles-daemon
     grubcfg.conf                GRUB_DISABLE_OS_PROBER=false, timeout 5
     bootloader.conf             GRUB UEFI+BIOS, id TushiOS, fallback EFI
     shellprocess-postinstall.conf
@@ -154,7 +154,9 @@ in `docs/PERF-4GB.md` §3/§6 (workstream I2).
   traduzione italiana upstream di Calamares (modulo welcome), non in
   questo pacchetto: qui i testi sono già con "È". Correggerlo richiede
   una patch nel pacchetto `calamares` o upstream, fuori da questo scope.
-- URL in branding.desc sono segnaposto `example.invalid` (il PKGBUILD
-  non ha `url=`: niente placeholder, come gli altri pacchetti tushios-*).
+- Nessun URL in branding.desc (ISO13 I6): il progetto non ha ancora un
+  sito e i placeholder non devono mai essere visibili all'utente; le
+  chiavi `*Url` si aggiungono solo con pagine reali (come `url=` nei
+  PKGBUILD tushios-*).
 - `networkcfg` copia le connessioni NM della live (incluse password Wi-Fi
   salvate): comportamento voluto, come altre distro Arch-based.

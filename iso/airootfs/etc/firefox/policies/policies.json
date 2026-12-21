@@ -39,7 +39,7 @@
     "Homepage": {
       "Locked": false,
       "StartPage": "homepage",
-      "URL": "about:home"
+      "URL": "file:///usr/share/tushios/start/index.html"
     },
     "NewTabPage": true,
     "OverrideFirstRunPage": "",
@@ -55,7 +55,7 @@
       },
       "browser.startup.homepage": {
         "Status": "default",
-        "Value": "about:home"
+        "Value": "file:///usr/share/tushios/start/index.html"
       },
       "datareporting.healthreport.uploadEnabled": {
         "Status": "default",

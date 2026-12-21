@@ -7,8 +7,10 @@ org.tushios.gaming, auth_admin_keep): la finestra/CLI gira sempre
 come utente normale. Superficie volutamente minima, niente shell,
 allowlist chiusa:
 
-  tushios-gaming-helper install steam|lutris|gamemode
+  tushios-gaming-helper install steam|lutris|gamemode|mangohud|gamescope|bundle
       -> pacman -Syu --needed --noconfirm -- <pacchetti in allowlist>
+         (bundle = tutti i pacchetti gaming in UNA transazione;
+          Heroic resta Flatpak e non passa da qui)
 
 -Syu completo sempre (mai aggiornamenti parziali, regola Arch e
 TushiOS): installare un gioco aggiorna anche il sistema, e la GUI lo
@@ -31,14 +33,19 @@ import os
 import subprocess
 import sys
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 # Allowlist chiusa: id GUI -> pacchetti Arch ufficiali.
-# steam: multilib · lutris: extra · gamemode: extra+multilib
-# (verificati sui db sync locali il 2026-12-20, vedi docs/GAMING.md).
+# steam: multilib · lutris/gamescope: extra · gamemode/mangohud:
+# extra+multilib (verificati sui db sync locali il 2026-12-20,
+# audit ISO13 area D, vedi docs/GAMING.md).
 ALLOWLIST = {
     "steam": ("steam",),
     "lutris": ("lutris",),
     "gamemode": ("gamemode", "lib32-gamemode"),
+    "mangohud": ("mangohud", "lib32-mangohud"),
+    "gamescope": ("gamescope",),
+    "bundle": ("steam", "lutris", "gamemode", "lib32-gamemode",
+               "mangohud", "lib32-mangohud", "gamescope"),
 }
 PACMAN = "/usr/bin/pacman"
 
@@ -70,7 +77,8 @@ def main(argv=None) -> int:
     overrides = _test_overrides()
     if len(argv) != 2 or argv[0] != "install" or argv[1] not in ALLOWLIST:
         print("Uso: tushios-gaming-helper install "
-              "steam|lutris|gamemode", file=sys.stderr)
+              "steam|lutris|gamemode|mangohud|gamescope|bundle",
+              file=sys.stderr)
         return 2
     if os.geteuid() != 0 and not overrides.get("allow_nonroot"):
         print("Serve la password di amministratore (pkexec): "

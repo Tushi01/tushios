@@ -50,7 +50,10 @@
 
 ## Gruppi implementazione (ordine)
 
-1. **G1 Boot sicuro** (C-P0) sopra ISO12 verificata.
+1. **G1 Boot sicuro** (C-P0) sopra ISO12 verificata. Implementato in
+   sorgente (console soccorso live+installato, fallback TTY con
+   stop sddm+chvt, watchdog greeter/sessione+flip, Plymouth
+   installato): `docs/ISO13-G1-BOOT-SICURO.md`; gate VM/X541U aperti.
 2. **G2 Identità visiva** (E-I) + UI condivisa (abilita B/F deduplicazioni).
 3. **G3 Pacchetti/Vulkan/peso** (D1, F-P1) + profili prestazioni (A5).
 4. **G4 Control Center hub + Smart Update report** (B) + KDE completo (A-KDE).
@@ -61,3 +64,12 @@
 Gate ISO13: regressione boot/desktop (greeter Wayland, voci fallback),
 contenuto verificato, screenshot superfici senza FAIL P0, report onesto.
 Hardware ASUS X541U resta gate finale di Tushi finché non riprova.
+
+## Esito integrazione (2026-12-20 sera)
+
+G1-G6 implementati e buildati in ISO13
+`tushios-2026.12.20-230205-0679632-x86_64.iso` (3,02 GiB, 1188 pkg,
+SHA256 `3661f9b2…e644`): contenuto 59 PASS/0 FAIL, unit 271 PASS,
+VM TCG Plymouth PASS/desktop NOT TESTED, X541U NOT TESTED.
+Gate residui: riprova hardware Tushi, desktop KVM/hardware,
+Calamares end-to-end, screenshot superfici identità a runtime.

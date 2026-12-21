@@ -1,0 +1,36 @@
+# Tema globale TushiOS scuro (ISO13 I3): stessa identita' bloom su blu
+# notte. Splash e blocco schermo identici alla variante chiara (navy):
+# la sequenza boot -> login -> desktop non cambia faccia di sera.
+[kdeglobals][General]
+AccentColor=37,99,235
+ColorScheme=TushiOSDark
+
+[kdeglobals][Icons]
+Theme=Papirus-Dark
+
+[kdeglobals][KDE]
+SingleClick=false
+widgetStyle=Breeze
+
+[plasmarc][Theme]
+name=tushios-dark
+
+[kwinrc][org.kde.kdecoration2]
+library=org.kde.breeze
+theme=Breeze
+
+[kcminputrc][Mouse]
+cursorSize=24
+cursorTheme=breeze_cursors
+
+[ksplashrc][KSplash]
+Engine=KSplashQML
+Theme=org.tushios.desktop
+
+[kscreenlockerrc][Greeter][Wallpaper][org.kde.image][General]
+FillMode=2
+Image=file:///usr/share/backgrounds/tushios/lock.png
+PreviewImage=file:///usr/share/backgrounds/tushios/lock.png
+
+[Wallpaper]
+Image=/usr/share/wallpapers/TushiOS

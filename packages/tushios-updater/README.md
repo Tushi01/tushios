@@ -31,6 +31,15 @@ un ciclo con `tushios-recovery`, che dipende da questo pacchetto),
 (aggiornamento app Flatpak: senza, viene saltato con avviso), `konsole`
 (terminale da cui la welcome avvia l'aggiornamento).
 
+Report e cronologia (0.3.0, ISO13 G4): a fine `--check`/`--apply`
+l'esito viene registrato in `~/.local/state/tushios-update/last-report.json`
+(+ `history.jsonl`, ultime 100 righe) dell'utente invocante: data, esito,
+conteggi, critici, snapshot pre/post, problemi post, riavvio consigliato,
+`.pacnew`. Sola lettura con `tushios-update --report` (umano) o
+`--report-json` (macchina, per il Centro di controllo); report assente =
+"sconosciuto", mai "aggiornato". Sotto pkexec/sudo gli override di test
+`TUSHIOS_UPDATE_*` sono ignorati nel codice (guardia `PKEXEC_UID`).
+
 Documento di sistema (flusso utente, matrice errori, piano di test in VM
 con pacchetto dummy e rollback da GRUB): `docs/UPDATE-ROLLBACK.md` nel
 repo TushiOS.

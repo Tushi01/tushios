@@ -14,7 +14,7 @@ TryExec=calamares
 # Icona del branding TushiOS (tushios-branding: hicolor scalable SVG +
 # PNG 16-256), gia' usata dalla welcome. Prima era system-software-install,
 # resa generica con badge "!" nella run boot-uefi-01 (B-08/LIVE-03).
-Icon=tushios
+Icon=tushios-installer
 Terminal=false
 Categories=System;
 Keywords=installa;installer;calamares;disco;

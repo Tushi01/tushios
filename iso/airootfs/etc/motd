@@ -1,7 +1,13 @@
-TushiOS: se la sessione grafica non parte, comandi utili:
+TushiOS: in live il rapporto diagnostico tushios-bootlog.txt
+(log di sistema, privato) viene salvato sulla chiavetta:
+cancellalo dopo l'assistenza; opt-out tushios.nobootlog.
+Se la sessione grafica non parte, comandi utili:
   sudo systemctl restart sddm
   journalctl -u sddm -u tushios-session-watchdog
   sudo systemctl start tushios-bootlog.service
+In live, per riparare un installato: tushios-emergency scan
 Al riavvio, nel menu di avvio prova in ordine:
   "Senza NVIDIA - solo Intel", "Grafica sicura (nomodeset)",
-  "Avvio dettagliato (no Plymouth)".
+  "Avvio dettagliato (no Plymouth)",
+  "Console di soccorso (senza grafica)".
+Su installato: submenu "TushiOS: avvio di soccorso".

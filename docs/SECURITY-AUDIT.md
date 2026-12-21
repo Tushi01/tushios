@@ -1,7 +1,12 @@
 # SECURITY-AUDIT — audit di sicurezza TushiOS (workstream H3)
 
-Data: 2026-12-19. Perimetro: revisione statica del repo (niente QEMU,
-niente build). Fix applicati solo nei percorsi assegnati a H3:
+Data: 2026-12-19; **aggiornato 2026-12-20 (ISO13 G5)** con le
+superfici aggiunte dopo (helper emergency/gaming/recovery,
+windows-apps/Wine/GE-Proton, bootlog, watchdog/getty di soccorso,
+kup) e gli stati superati (LUKS offerto, SECURE-BOOT.md, cups.socket).
+Perimetro: revisione statica del repo (niente QEMU, niente build):
+«verificato» = letto in file/config, non provato su hardware, salvo
+evidenze citate in `docs/TEST-REPORT.md`. Fix applicati solo nei percorsi assegnati a H3:
 `docs/SECURITY-AUDIT.md`, `iso/airootfs/etc/ufw/**`,
 `iso/airootfs/etc/sudoers.d/**`, `iso/airootfs/etc/ssh/**`,
 `iso/airootfs/etc/sysctl.d/**`. Tutto il resto è segnalato con severità
@@ -28,9 +33,9 @@ consapevole da documentare.
 
 | ID | Finding | Severità | Stato |
 |----|---------|----------|-------|
-| SEC-01 | LUKS non offerto: `enableLuksAutomatedPartitioning: false` e initramfs installato senza hook `encrypt` → nessuna cifratura disco praticabile | Alta | Aperto (fuori scope H3) |
+| SEC-01 | LUKS **offerto** (`enableLuksAutomatedPartitioning: true`, hook `encrypt` condizionale, `docs/LUKS.md`) ma **non provato end-to-end**; LUKS1/PBKDF2 pinnato per GRUB, doppia passphrase, niente recovery key | Alta se dichiarato supportato | Aperto in validazione: test VM completo o etichetta «sperimentale» in installer (audit E S2) |
 | SEC-02 | Repo `[tushios]` non firmato/non pubblico: TrustAll solo in build (ok), ma l'installato non riceve aggiornamenti dei pacchetti `tushios-*`; chiave GPG non ancora generata, firma ISO opzionale | Media (Alta pre-release) | Aperto (processo) |
-| SEC-03 | Secure Boot non firmato: dichiarato in README/FAQ/release notes, ma la procedura `sbctl` richiesta dalla spec non è documentata da nessuna parte | Media | Parziale |
+| SEC-03 | Secure Boot non firmato (niente shim/sbctl di serie): procedura sbctl **documentata** in `docs/SECURE-BOOT.md` ma **mai provata** su hardware/VM con chiavi; initramfs non firmato anche con sbctl | Media | Chiuso lato doc, aperto lato test (audit E S5) |
 | SEC-04 | `openssh` installato (server incluso), sshd spento ma con default "login via password" se attivato a mano | Media | **Fixato in H3** (drop-in key-only) |
 | SEC-05 | Live: password vuota + autologin + sudo NOPASSWD + polkit YES (da spec). Mitigazioni verificate; rischio residuo = accesso fisico alla sessione live | Media (accettata) | Documentato |
 | SEC-06 | Caso limite installazione: se l'utente sceglie username `tushios`, l'account live viene tenuto — da verificare in VM che la password venga davvero impostata (non vuota) | Media | Da verificare |
@@ -43,12 +48,18 @@ consapevole da documentare.
 | SEC-13 | Password policy `users.conf` forte, root bloccato, faillock e yescrypt di default Arch | Info | OK |
 | SEC-14 | Aggiornamenti: controllo ogni 12 h solo-notifica, apply manuale con pkexec `auth_admin_keep`, `-Syu` completo + snapshot; nessun auto-update di sicurezza (da spec) | Bassa (accettata) | Documentato |
 | SEC-15 | Segreti nel repo: nessuno trovato (grep pattern chiavi/token + history) | Info | OK |
-| SEC-16 | GRUB senza password + niente LUKS: con accesso fisico si edita la cmdline (`init=/bin/bash`) | Bassa | Aperto (legato a SEC-01) |
+| SEC-16 | GRUB senza password: con accesso fisico si edita la cmdline (`init=/bin/bash`); mitigato solo per chi attiva LUKS (SEC-01) o password firmware | Bassa | Aperto/accettato, da dichiarare in FAQ |
 | SEC-17 | Polkit live: allowlist chiusa, solo utente live/wheel in sessione locale attiva, rimossa sull'installato | Info | OK |
 | SEC-18 | Permessi file sensibili in ISO (shadow 600, sudoers 440, ufw rules 640 via `profiledef.sh`) | Info | OK |
 | SEC-19 | `LocalFileSigLevel = Optional`: `pacman -U` accetta pacchetti locali non firmati | Bassa | Aperto (valutare) |
 | SEC-20 | Commento in `profiledef.sh` impreciso: anche `before.rules`/`before6.rules`/`after*.rules`/`sysctl.conf` di ufw sono backup file (verificato in `.PKGINFO`) | Info | Segnalato |
 | SEC-21 | KDE Connect (J8): porte 1714–1764 TCP+UDP aperte in ingresso, ma solo da LAN privata RFC1918 / ULA / link-local; qualsiasi rete privata (anche Wi-Fi pubblico dietro NAT) è fidata | Bassa (accettata) | **Implementato in J8** (nota sotto) |
+
+| SEC-22 | Bootlog diagnostico automatico: dump journal/dmesg su USB FAT non cifrata, prima 0644 world-readable e non dichiarato in PRIVACY | Bassa-Media (privacy/fiducia) | **Mitigato ISO13 G5**: automatico solo in live (timer condizionato + gate installato sano), `/run` 0700/dump 0600, redazione minima, opt-out `tushios.nobootlog`/`/etc/tushios/no-bootlog`, dichiarato in PRIVACY/issue/motd, retention un file sovrascritto; residuo: FAT senza permessi, redazione best-effort |
+| SEC-23 | Helper pkexec aggiunti dopo H3 (recovery/emergency/gaming): allowlist chiuse, `auth_admin_keep`, niente shell, override test ignorati sotto pkexec, conferme testuali anti-click | Info | OK statico; residui: finestra `auth_admin_keep` di pochi minuti, emergency potente per design (chroot/mount/GRUB) raggiungibile in live senza password (modello live, SEC-05), lock updater 0666 (DoS locale minore) |
+| SEC-24 | Windows-apps/Wine/GE-Proton: programmi Windows senza sandbox con accesso ai file utente; GE-Proton pinnato con SHA512, safe-extract, download solo su richiesta | Media (applicativa, dichiarata) | Accettato e dichiarato in PRIVACY/welcome; mai installare .exe da fonti non ufficiali |
+| SEC-25 | Backup kup in ISO da ISO6: sync rsync senza cifratura né versioni, nessun piano preconfigurato, prova GUI/ripristino non registrata | Bassa | Documentato in `docs/BACKUP.md` (aggiornato ISO13 G5); gate prova VM aperto |
+| SEC-26 | Console di soccorso getty@tty2/tty3 + watchdog sessione + `/etc/issue`/`motd` con credenziali live dichiarate | Bassa (accettata, modello live) | Inventariato: in installato login TTY normale con password; in live si somma a SEC-05 |
 
 ## Fix applicati in H3
 
@@ -89,7 +100,7 @@ consapevole da documentare.
 
 ## Dettaglio finding aperti / verifiche
 
-### SEC-01 — LUKS non offerto (Alta, fuori scope)
+### SEC-01 — LUKS offerto ma non provato end-to-end (Alta se supportato)
 
 `partition.conf`: `enableLuksAutomatedPartitioning: false`. Il
 partizionamento manuale di Calamares permetterebbe in teoria LUKS per
@@ -150,7 +161,7 @@ snapshot non aggiornabile nella parte TushiOS: accettabile per
 alpha interne, **bloccante per una release pubblica** (da qui
 "Alta pre-release").
 
-### SEC-03 — Secure Boot (Media, parziale)
+### SEC-03 — Secure Boot (Media: doc chiusa, test aperto)
 
 La v0.1-alpha non è firmata per Secure Boot ed è **dichiarato** in
 `README.md`, `docs/FAQ.md`, `docs/RELEASE-NOTES-v0.1.md` ("potrebbe
@@ -414,7 +425,7 @@ dichiarati da conoscenza upstream e marcati "da verificare".
 | systemd-resolved | 53/5353/5355 in run05 | **enabled in ISO5** (run05, in ascolto) senza symlink/preset in airootfs: abilitazione da meccanismo di build non tracciato — scarto dal design (DNS via NM). **Fix ISO6**: mask in airootfs + preset disable, come networkd | idem (mask copiato) | nessuna regola: listen solo localhost/link-local | Fix in ISO6, verificare `is-enabled` = masked e niente listen 53/5353/5355; NSS `resolve` cade su files/dns |
 | systemd-timesyncd | client NTP UDP 123 out, nessun listen | attivo (symlink sysinit) | attivo (symlink copiato) | out allow | OK; niente NTS (timesyncd non lo supporta) |
 | sshd (openssh) | TCP 22 **solo se attivato a mano** | spento; drop-in key-only | spento; drop-in copiato | nessuna regola → DROP anche se avviato | OK (SEC-04); niente `sshd.socket` nel pacchetto Arch, host key assenti da airootfs (generate da `sshdgenkeys` al primo avvio, mai condivise tra installazioni) |
-| CUPS | TCP 631 **solo localhost** + unix socket (`Listen localhost:631` default pacchetto verificato); `WebInterface Yes` ma localhost, `/admin` `@SYSTEM`, `Browsing Yes` dnssd | `cups.socket` socket-activated (symlink sockets.target.wants), cupsd esce dopo 60s idle | `cups` **service** abilitato da services-systemd → cupsd sempre attivo (NET-04) | nessuna regola 631 → DROP da LAN anche con condivisione attiva finché `Listen` resta localhost | OK esposizione; differenza live/installato da allineare |
+| CUPS | TCP 631 **solo localhost** + unix socket (`Listen localhost:631` default pacchetto verificato); `WebInterface Yes` ma localhost, `/admin` `@SYSTEM`, `Browsing Yes` dnssd | `cups.socket` socket-activated (symlink sockets.target.wants), cupsd esce dopo 60s idle | `cups.socket` anche da services-systemd (NET-04 chiuso: niente cupsd residente) | nessuna regola 631 → DROP da LAN anche con condivisione attiva finché `Listen` resta localhost | OK esposizione, live/installato allineati |
 | Avahi (dep cups, +nss-mdns) | mDNS UDP 5353 multicast tutte le interfacce, quando parte | non abilitato, **attivazione D-Bus** (`org.freedesktop.Avahi`) da cups/sane-airscan/app scoperta | idem | before/before6 lasciano passare 5353 multicast (SEC-07) | Mitigato NET-01: publish ridotto al minimo |
 | nss-mdns | — (libreria NSS, query mDNS out) | pacchetto appena aggiunto | idem | — | Probabilmente **inerte**: nessuna riga `mdns` in nsswitch (NET-05, da verificare) |
 | sane-airscan | solo client: scoperta eSCL via mDNS + WSD (UDP 3702 multicast out, risposte effimere) | presente (skanpage) | idem | risposte coperte da conntrack/multicast before | OK, nessun listen (default da verificare, pacchetto non in cache) |

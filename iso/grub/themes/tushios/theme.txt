@@ -33,17 +33,19 @@ terminal-box: "menu_*.png"
 + boot_menu {
     left = 27%
     width = 46%
-    top = 34%
-    # Altezza fissa a misura delle 5 voci top-level (Avvia / Senza
-    # NVIDIA / Grafica sicura / Avvio dettagliato / Opzioni avanzate,
-    # workstream A ASUS X541U): 5*38 + 4*8 spacing + 2*14 padding =
-    # 250, piu' margine = 262. Con scrollbar=false una voce oltre
-    # l'altezza sarebbe invisibile finche' non ci si arriva con le
-    # frecce: i fallback DEVONO vedersi subito. Il submenu Opzioni
-    # avanzate ha max 4 voci (204px): stesso box, spazio vuoto sotto.
-    # Layout: 1024x768 menu 261..523, 1920x1080 menu 367..629,
-    # sottotitolo finisce ~156/191px: nessuna sovrapposizione.
-    height = 262
+    top = 32%
+    # Altezza fissa a misura delle 6 voci top-level (Avvia / Senza
+    # NVIDIA / Grafica sicura / Avvio dettagliato / Console di
+    # soccorso / Opzioni avanzate, ISO13 G1): 6*38 + 5*8 spacing +
+    # 2*14 padding = 296, piu' margine = 308. Con scrollbar=false
+    # una voce oltre l'altezza sarebbe invisibile finche' non ci si
+    # arriva con le frecce: i fallback DEVONO vedersi subito. Il
+    # submenu Opzioni avanzate ha max 4 voci (204px): stesso box,
+    # spazio vuoto sotto. Top abbassato 34%->32% per la sesta voce.
+    # Layout: 800x600 menu 192..500, 1024x768 menu 245..553,
+    # 1920x1080 menu 345..653; sottotitolo finisce ~138/156/191px:
+    # nessuna sovrapposizione.
+    height = 308
     item_font = "TushiOS Sans Regular 16"
     selected_item_font = "TushiOS Sans Bold 16"
     item_color = "#f4f7ff"
@@ -60,12 +62,12 @@ terminal-box: "menu_*.png"
     id = "__timeout__"
     left = 27%
     width = 46%
-    # Ancorata al menu (top 34% + altezza 262 + 20 di gap) invece di
-    # una % fissa: con 5 voci a 77% restava solo a risoluzioni alte
-    # e a 800x600 si sovrapponeva al box. Cosi' il countdown segue
-    # sempre il menu: 1024x768 a 543..567, 1920x1080 a 649..673,
-    # footer a 100%-46 (722/1034): nessuna sovrapposizione.
-    top = 34%+282
+    # Ancorata al menu (top 32% + altezza 308 + 20 di gap) invece di
+    # una % fissa: a 800x600 una % fissa si sovrapponeva al box.
+    # Cosi' il countdown segue sempre il menu: 800x600 a 520..544
+    # (footer 554), 1024x768 a 573..597, 1920x1080 a 673..697:
+    # nessuna sovrapposizione.
+    top = 32%+328
     height = 24
     font = "TushiOS Sans Regular 14"
     text_color = "#a8b3c7"

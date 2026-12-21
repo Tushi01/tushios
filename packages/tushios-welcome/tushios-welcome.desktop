@@ -10,6 +10,6 @@ Exec=tushios-welcome
 Icon=tushios
 Terminal=false
 Categories=System;Settings;
-Keywords=TushiOS;benvenuto;welcome;installa;aggiorna;app;discover;driver;nvidia;aiuto;primi passi;wifi;rete;impostazioni;
+Keywords=TushiOS;benvenuto;welcome;centro di controllo;controllo;manutenzione;prestazioni;sicurezza;configura;assistant;installa;aggiorna;app;discover;driver;nvidia;aiuto;primi passi;wifi;rete;impostazioni;
 StartupNotify=true
 StartupWMClass=tushios-welcome

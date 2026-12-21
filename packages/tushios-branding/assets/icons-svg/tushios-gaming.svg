@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TushiOS gaming: icona famiglia, opera originale GPL-3.0-or-later.
+     Squircle gradiente firma come il logo, glifo bianco. Generata da
+     tools/generate-icons.py: non modificare a mano. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">TushiOS gaming</title>
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="0.45" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="0.5" cy="-0.15" r="0.95">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="28" y="28" width="456" height="456" rx="132" fill="url(#body)"/>
+  <rect x="28" y="28" width="456" height="456" rx="132" fill="url(#sheen)"/>
+  <rect x="29" y="29" width="454" height="454" rx="131" fill="none"
+        stroke="#ffffff" stroke-opacity="0.18" stroke-width="2"/>
+  <rect x="104" y="176" width="304" height="168" rx="84" fill="#ffffff"/><path d="M176 224 L176 296 M140 260 L212 260" stroke="#0b1533" stroke-width="30" stroke-linecap="round"/><circle cx="316" cy="232" r="20" fill="#2563eb"/><circle cx="356" cy="272" r="20" fill="#7c3aed"/><circle cx="276" cy="272" r="20" fill="#22d3ee"/>
+</svg>

@@ -309,7 +309,8 @@ NOTES_FILE="$OUT_DIR/$NOTES_NAME"
 if [[ -f "$NOTES_FILE" && $FORCE -eq 0 ]]; then
     warn "Note di rilascio già presenti, non le sovrascrivo: $NOTES_FILE (usa --force per rigenerarle)."
 else
-    ISO_SIZE="$(du -h -- "$ISO_PATH" | awk '{print $1}')"
+    ISO_BYTES="$(stat -c %s -- "$ISO_PATH")"
+    ISO_SIZE="$ISO_BYTES byte ($(awk -v b="$ISO_BYTES" 'BEGIN { printf "%.2f GiB", b/1073741824 }'))"
     RELEASE_DATE="$(date +%F)"
     if (( DO_SIGN )); then
         SIGN_LINES="**Firma GPG ISO:** \`$ISO_NAME.sig\`
@@ -404,7 +405,10 @@ Domande frequenti: \`docs/FAQ.md\`
 ## Test effettuati
 
 (da completare con esiti veri ed evidenze in \`docs/test-evidence/\`;
-elencare anche esplicitamente il **non testato**.)
+elencare anche esplicitamente il **non testato**. Vocabolario unico
+PASS/FAIL/WARN/SKIP/NOT TESTED/BLOCCATO; report completo generato da
+\`scripts/release-report.py --iso <iso>\`, che legge la matrice in
+\`docs/TEST-PLAN.md\` §8.1 e la pkglist dentro la ISO.)
 
 - [ ] Avvio live QEMU UEFI, 4 GiB RAM
 - [ ] Avvio live QEMU BIOS, 4 GiB RAM
@@ -414,6 +418,14 @@ elencare anche esplicitamente il **non testato**.)
 - [ ] Firefox, LibreOffice (docx/xlsx/pptx), VLC, Discover + Flathub
 - [ ] Aggiornamento con snapshot Btrfs e rollback
 - [ ] PC reale (gate alpha pubblica, \`docs/RELEASE-GATES.md\` G1.5)
+
+## Hardware provato
+
+| Ambiente | GPU/firmware | Esito | Note |
+|---|---|---|---|
+| VM QEMU UEFI | (firmware/RAM/accel) | NOT TESTED | (da completare con la run vera) |
+| VM QEMU BIOS | (firmware/RAM/accel) | NOT TESTED | (da completare con la run vera) |
+| PC reale | (modello/GPU) | NOT TESTED | (da completare: es. ASUS X541U Intel+NVIDIA) |
 
 ## Problemi noti
 

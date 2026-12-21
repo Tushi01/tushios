@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# TushiOS: sincronizza il tema GRUB installato in /boot (ISO13 I4).
+# GRUB legge il tema da /boot/grub/themes/tushios (GRUB_THEME in
+# /etc/default/grub): la copia canonica vive in
+# /usr/share/grub/themes/tushios (tushios-branding) e va ricopiata a
+# ogni aggiornamento del branding (hook pacman) e in postinstall.
+# Sicuro da eseguire ovunque: senza /boot/grub o senza tema sorgente
+# non fa nulla e non fallisce mai un aggiornamento.
+set -u
+src=/usr/share/grub/themes/tushios
+dst=/boot/grub/themes/tushios
+[ -d "$src" ] || exit 0
+[ -d /boot/grub ] || exit 0
+# In live /boot e' il supporto ISO: mai scriverci. Il tema installato
+# si sincronizza solo se GRUB_THEME lo dichiara o la copia esiste gia'.
+if [ ! -d "$dst" ] && ! grep -qs '^GRUB_THEME=.*tushios' /etc/default/grub; then
+  exit 0
+fi
+mkdir -p "$dst" 2>/dev/null || exit 0
+cp -f "$src"/theme.txt "$src"/background.png "$src"/menu_c.png \
+      "$src"/select_c.png "$src"/*.pf2 "$dst"/ 2>/dev/null || true
+exit 0

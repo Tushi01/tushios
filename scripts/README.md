@@ -22,9 +22,11 @@ scripts/build.sh --clean            # --low-priority se la macchina è occupata
 # 3. Test in QEMU (matrice spec: UEFI/BIOS, 4/8 GiB RAM, disco 20/60 GiB)
 scripts/test-vm.sh                  # UEFI, 4 GiB, disco 20 GiB
 scripts/test-vm.sh --bios --ram 8 --disk 60
+scripts/run-unit-tests.sh           # unit di tutti i pacchetti tushios-*
 
 # 4. Artefatti di rilascio: checksum, firma, note (nessuna pubblicazione)
 scripts/release.sh --sign           # default versione: v0.1-alpha
+scripts/release-report.py           # report dai dati: SHA/byte/pkg/test/hardware
 ```
 
 ## Gli script
@@ -63,6 +65,12 @@ sistema verso `repo/` se manca.
 - `--no-chroot` disabilita il rilancio nel chroot (vedi sotto).
 - `--dry-run` mostra tutto il piano (repo locale, mount del chroot,
   comando mkarchiso) senza costruire nulla.
+- Identità di build univoca: build-id `YYYY.MM.DD-HHMMSS-<commit>[-dirty]`
+  (override `--build-id`/`TUSHIOS_BUILD_ID`) diventa `iso_version`, la
+  ISO si chiama `tushios-<build-id>-x86_64.iso` — mai omonima di
+  un'altra build dello stesso giorno — e accanto nasce
+  `<iso>.manifest.txt` (build_id/commit/data/byte/SHA256). Il build-id
+  è calcolato sull'host e passato nel chroot via env.
 
 ### `repo.sh`
 Costruisce con `makepkg` ogni pacchetto in `packages/*/` (directory con
@@ -127,6 +135,40 @@ Firma: `--sign` la impone (richiede `TUSHIOS_GPG_KEY`), `--no-sign` la
 salta, senza opzioni firma solo se `TUSHIOS_GPG_KEY` è impostata.
 **Nessuna pubblicazione automatica e nessun tag creato**: lo script stampa
 solo il comando `git tag -a v0.1-alpha ...` suggerito.
+
+### `run-unit-tests.sh`
+Runner unico delle unit test dei pacchetti: scopre
+`packages/tushios-*/tests/test_*.py` ed esegue ogni pacchetto con
+`python3 -m unittest discover` (PyQt6 assente ⇒ test GUI skipped e
+dichiarati nel riepilogo, non PASS silenziosi). Riepilogo
+PASS/FAIL/SKIP per pacchetto, uscita 1 se un pacchetto fallisce.
+`--list` elenca senza eseguire; argomenti posizionali filtrano i
+pacchetti (es. `scripts/run-unit-tests.sh tushios-welcome`).
+
+### `release-report.py`
+Genera il report di release **dai dati**: versione, build-id, commit,
+SHA256, byte esatti + GiB, conteggio pacchetti e versioni
+`tushios-*`/calamares/kernel/Plasma dalla **pkglist dentro la ISO**
+(lettore ISO9660 stdlib, niente strumenti esterni), tabella test
+PASS/FAIL/WARN/SKIP/NOT TESTED/BLOCCATO letta dalla matrice
+`docs/TEST-PLAN.md` §8.1 (o `--tests file.tsv`), hardware provato
+(`--hardware 'nome|GPU|ESITO|nota'`, ripetibile; default NOT TESTED
+dichiarato) e problemi noti (`--known-issue`, ripetibile).
+`--iso PATH` (default: ISO più recente in `out/`), `--out FILE`.
+
+### Altri script e sottosuite
+- `build-test-iso-fast.sh` — ISO di test a decompressione rapida in
+  `out-fast/` (nome `tushios-fasttest-*`, mai pubblicare; evidenza su
+  ISO fast ≠ evidenza su ISO release, vedi `docs/FAST-TEST-ISO.md`).
+- `github-snapshot.sh` — snapshot sorgenti su GitHub (niente ISO,
+  build-env o segreti).
+- `measure-initramfs.py` — misura/analisi initramfs.
+- `autotest/` — `tushios-autotest.sh` (controlli in live/installato,
+  parser `parse-autotest-log.py`), `install/` (harness Calamares),
+  `update-rollback/` (mock + test reale host-side): vedi i README lì.
+- `tests/` — test degli script (`test-tushios-kwin-renderer.sh`,
+  `test_release_report.py`: `python3 -m unittest discover -s scripts/tests`).
+- `windows-apps/vm-test-windows-apps.sh` — test VM superficie Windows.
 
 ### `gen-gpg-key.sh`
 Genera la chiave Ed25519 di firma (`TushiOS Release <tushios@progetto>`,
@@ -200,6 +242,8 @@ base-devel qemu-full edk2-ovmf gnupg git` (`repo-add` è in `pacman`;
 | `TUSHIOS_REPO_ROOT` | Forza la root del repo (test/layout particolari) |
 | `TUSHIOS_IN_CHROOT` | Impostata internamente nel rilancio in chroot |
 | `TUSHIOS_BUILD_USER` | Utente non-root per makepkg da root/chroot (default `builder`) |
+| `TUSHIOS_BUILD_ID` | Identità univoca di build → nome ISO (default calcolato da build.sh) |
+| `TUSHIOS_BUILD_COMMIT` | Commit della build, per il manifest (calcolato da build.sh) |
 
 ## Sicurezza delle chiavi
 

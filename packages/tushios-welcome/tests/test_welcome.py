@@ -317,15 +317,145 @@ class TestAssistantSuggestions(unittest.TestCase):
         self.assertIn("aggiornamenti", s)
         self.assertIn("app", s)
 
-    def test_comandi_proprietari_solo_nei_dialog_opt_in(self):
-        # I comandi sudo esistono come costanti da copiare a mano:
-        # mai passati a launch/Popen (niente installazioni silenziose).
+    def test_driver_guidati_mai_sudo_incollato(self):
+        # G4: niente più comandi sudo da copiare/incollare. I driver
+        # passano dall'helper pkexec con allowlist (id chiuso), mai
+        # nomi pacchetto o shell dalla GUI.
         src = SRC.read_text(encoding="utf-8")
-        self.assertIn("BROADCOM_COMMAND", src)
+        self.assertNotIn("sudo pacman", src)
+        self.assertNotIn("clipboard", src)
+        self.assertIn("DRIVER_HELPER", src)
+        self.assertIn('"install", driver_id, "--pause"', src)
         for riga in src.splitlines():
             if "launch(" in riga or "Popen" in riga or "avvia(" in riga:
-                self.assertNotIn("COMMAND", riga)
                 self.assertNotIn("pacman", riga)
+                self.assertNotIn("sudo", riga)
+
+
+
+class TestControlCenterPuro(unittest.TestCase):
+    def test_report_assente_corrotto_sconosciuto(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "last-report.json"
+            self.assertIsNone(welcome.read_update_report(f))
+            f.write_text("{non json")
+            self.assertIsNone(welcome.read_update_report(f))
+            f.write_text("[1, 2]")
+            self.assertIsNone(welcome.read_update_report(f))
+            self.assertIn("sconosciuto", welcome.report_summary(None))
+
+    def test_report_summary_esiti(self):
+        r = {"outcome": "aggiornamenti-disponibili",
+             "timestamp": "2026-12-20T23:00:00+0100", "pacman_count": 4}
+        self.assertIn("4 pacchetti", welcome.report_summary(r))
+        r = {"outcome": "riuscito", "timestamp": "2026-12-20T23:00:00+0100",
+             "reboot_needed": True}
+        self.assertIn("riavvio consigliato", welcome.report_summary(r))
+
+    def test_cronologia_tollera_righe_corrotte(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "history.jsonl"
+            f.write_text('{"outcome": "riuscito"}\nrotto\n'
+                         '{"outcome": "fallito"}\n')
+            eventi = welcome.update_history(f)
+            self.assertEqual([e["outcome"] for e in eventi],
+                             ["riuscito", "fallito"])
+
+    def test_sezioni_hub_complete(self):
+        stato = {"report": {"outcome": "installato-con-problemi",
+                            "timestamp": "2026-12-20T23:00:00+0100"},
+                 "spazio_libero": 10 * 1024 ** 3, "ram_gib": 4.0}
+        sezioni = welcome.control_sections(stato, {})
+        self.assertEqual([s["titolo"] for s in sezioni],
+                         ["Sistema", "Prestazioni", "Gaming",
+                          "Manutenzione", "Aspetto", "Sicurezza",
+                          "Recovery"])
+        self.assertIn("da guardare", sezioni[0]["stato"])
+        self.assertTrue(all(s["azioni"] for s in sezioni))
+
+    def test_parse_sonde(self):
+        self.assertEqual(
+            welcome.parse_failed_units(
+                "cups.service loaded failed failed CUPS\n"
+                "riga strana\n"),
+            ["cups.service"])
+        self.assertEqual(
+            welcome.parse_journal_bytes(
+                "Archived and active journals take up 1.5G in /var"),
+            int(1.5 * 1024 ** 3))
+        mirror = welcome.parse_mirrorlist(
+            "# commento\n#Server = https://vecchio.example/$repo\n"
+            "Server = https://mirror.example/archlinux/$repo/os/$arch\n")
+        self.assertEqual(mirror["host"], "mirror.example")
+        self.assertEqual(mirror["porta"], 443)
+        self.assertEqual(welcome.format_bytes(None), "sconosciuto")
+        self.assertEqual(welcome.format_bytes(1536), "1.5 KiB")
+
+    def _maintenance(self, risposte, tmp, connect=None):
+        def run(argv, **kw):
+            nome = Path(argv[0]).name
+            chiave = nome + (" --user" if "--user" in argv else "")
+            rc, out = risposte.get(chiave, (0, ""))
+            return mock.Mock(returncode=rc, stdout=out, stderr="")
+        cache = Path(tmp) / "cache"
+        cache.mkdir(exist_ok=True)
+        (cache / "pkg.tar.zst").write_bytes(b"x" * 2048)
+        mirrorlist = Path(tmp) / "mirrorlist"
+        mirrorlist.write_text(
+            "Server = https://mirror.example/$repo/os/$arch\n")
+        return welcome.maintenance_status(
+            which=lambda n: f"/usr/bin/{n}", run=run,
+            connect=connect or (lambda addr, timeout: _Conn()),
+            paths={"pacman_cache": cache,
+                   "flatpak": Path(tmp) / "assente",
+                   "mirrorlist": mirrorlist},
+            disk_usage=lambda p: mock.Mock(free=50 * 1024 ** 3,
+                                           total=100 * 1024 ** 3))
+
+    def test_manutenzione_misura_senza_azioni(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = self._maintenance({
+                "pacman": (0, "vecchio-pkg\n"),
+                "journalctl": (0, "journals take up 100M in /var"),
+                "systemctl": (0, "cups.service loaded failed failed X\n"),
+                "systemctl --user": (0, ""),
+            }, d)
+        self.assertEqual(m["orfani"]["stato"], "attenzione")
+        self.assertEqual(m["orfani"]["elementi"], ["vecchio-pkg"])
+        self.assertIn("Non li rimuovo", m["orfani"]["dettaglio"])
+        self.assertEqual(m["servizi"]["elementi"], ["cups.service"])
+        self.assertEqual(m["cache"]["pacman"], 2048)
+        self.assertEqual(m["mirror"]["stato"], "ok")
+        self.assertTrue(m["mirror"]["raggiungibile"])
+        self.assertEqual(m["spazio"]["stato"], "ok")
+
+    def test_manutenzione_sconosciuto_non_tutto_bene(self):
+        m = welcome.maintenance_status(
+            which=lambda n: None,
+            connect=lambda addr, timeout: (_ for _ in ()).throw(OSError()),
+            paths={"pacman_cache": Path("/nonexistent-cache"),
+                   "flatpak": Path("/nonexistent-flatpak"),
+                   "mirrorlist": Path("/nonexistent-mirrorlist")},
+            disk_usage=lambda p: (_ for _ in ()).throw(OSError()))
+        for chiave in ("orfani", "cache", "mirror", "servizi", "spazio"):
+            self.assertEqual(m[chiave]["stato"], "sconosciuto", chiave)
+
+    def test_mirror_irraggiungibile_attenzione(self):
+        with tempfile.TemporaryDirectory() as d:
+            def giu(addr, timeout):
+                raise OSError("rete giù")
+            m = self._maintenance({}, d, connect=giu)
+        self.assertEqual(m["mirror"]["stato"], "attenzione")
+        self.assertFalse(m["mirror"]["raggiungibile"])
+        self.assertIn("Non riscrivo", m["mirror"]["dettaglio"])
+
+
+class _Conn:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
 
 
 class TestStylesheet(unittest.TestCase):
@@ -349,7 +479,9 @@ def _pyqt6() -> bool:
 def run_welcome(live: bool, autostart: bool = False,
                 clicks: list[str] | None = None, kup: bool = True,
                 flathub: str = "pronto", wait_ms: int = 50,
-                size: tuple[int, int] | None = None):
+                size: tuple[int, int] | None = None,
+                control: bool = False,
+                dialog_clicks: list[str] | None = None):
     """Avvia davvero la GUI offscreen e clicca le schede.
 
     Va eseguita in un sottoprocesso dedicato: Qt ammette un solo
@@ -376,7 +508,8 @@ def run_welcome(live: bool, autostart: bool = False,
 
         def show(self):
             orig_show(self)
-            if self.windowTitle() == welcome.APP_NAME and "win" not in state:
+            if self.windowTitle() in (welcome.APP_NAME, welcome.CONTROL_NAME) \
+                    and "win" not in state:
                 state["win"] = self
                 if size:
                     self.resize(*size)
@@ -401,6 +534,24 @@ def run_welcome(live: bool, autostart: bool = False,
 
                 QTimer.singleShot(wait_ms, interact)
 
+        dialog_cliccati: set[str] = set()
+
+        def dialog_exec(self):
+            dialogs.append(self.windowTitle())
+            dialog_labels.extend(
+                lbl.text() for lbl in self.findChildren(QLabel))
+            dialog_buttons.extend(
+                b.text() for b in self.findChildren(QPushButton))
+            for nome in dialog_clicks or []:
+                if nome in dialog_cliccati:
+                    continue
+                for b in self.findChildren(QPushButton):
+                    if b.text() == nome:
+                        dialog_cliccati.add(nome)
+                        b.click()
+                        break
+            return 0
+
         tools = {"calamares": "/usr/bin/calamares", "pkexec": "/usr/bin/pkexec",
                  "tushios-update": "/usr/bin/tushios-update",
                  "konsole": "/usr/bin/konsole",
@@ -414,7 +565,13 @@ def run_welcome(live: bool, autostart: bool = False,
                  "lsusb": "/usr/bin/lsusb", "lpstat": "/usr/bin/lpstat",
                  "system-config-printer": "/usr/bin/system-config-printer",
                  "btrfs-assistant": "/usr/bin/btrfs-assistant",
-                 "tushios-recovery": "/usr/bin/tushios-recovery"}
+                 "tushios-recovery": "/usr/bin/tushios-recovery",
+                 "tushios-gaming": "/usr/bin/tushios-gaming",
+                 "tushios-emergency": "/usr/bin/tushios-emergency",
+                 "plasma-systemmonitor": "/usr/bin/plasma-systemmonitor",
+                 "kinfocenter": "/usr/bin/kinfocenter",
+                 "filelight": "/usr/bin/filelight",
+                 "gufw": "/usr/bin/gufw"}
         with tempfile.TemporaryDirectory() as d:
             done = Path(d) / "tushios" / "welcome-done"
             with mock.patch.object(welcome, "is_live", return_value=live), \
@@ -440,18 +597,9 @@ def run_welcome(live: bool, autostart: bool = False,
                  mock.patch.object(
                      welcome, "detect_hardware",
                      return_value=_hw()), \
-                 mock.patch.object(
-                     QDialog, "exec",
-                     lambda self: (
-                         dialogs.append(self.windowTitle()),
-                         dialog_labels.extend(
-                             lbl.text() for lbl in
-                             self.findChildren(QLabel)),
-                         dialog_buttons.extend(
-                             b.text() for b in
-                             self.findChildren(QPushButton))) and 0), \
+                 mock.patch.object(QDialog, "exec", dialog_exec), \
                  mock.patch.object(QWidget, "show", show):
-                rc = welcome.run_gui(autostart=autostart)
+                rc = welcome.run_gui(autostart=autostart, control=control)
             state["done_exists"] = done.exists()
         state.update(rc=rc, launched=launched, dialogs=dialogs,
                      dialog_labels=dialog_labels,
@@ -613,6 +761,14 @@ SCENARIOS = {
     "small-800x600": dict(live=False, size=(800, 600)),
     "assistant": dict(live=False, clicks=["Configura il tuo PC"]),
     "assistant-live": dict(live=True, clicks=["Configura il tuo PC"]),
+    "control": dict(live=False, control=True),
+    "control-sistema": dict(live=False, control=True,
+                            clicks=["Sistema"]),
+    "control-manutenzione": dict(
+        live=False, control=True, clicks=["Manutenzione"],
+        dialog_clicks=["Misura lo stato (sola lettura)"],
+        wait_ms=400),
+    "control-800x600": dict(live=False, control=True, size=(800, 600)),
 }
 
 
@@ -732,10 +888,72 @@ class TestGui(unittest.TestCase):
         self.assertIn("dopo l'installazione", testi)
         self.assertEqual(s["launched"], [])
 
+    def test_centro_di_controllo_sezioni(self):
+        s = self.run_welcome("control")
+        self.assertEqual(s["rc"], 0)
+        for nome in ("Sistema", "Prestazioni", "Gaming", "Manutenzione",
+                     "Aspetto", "Sicurezza", "Recovery"):
+            self.assertIn(nome, s["cards"])
+        # Aprire l'hub non lancia nulla da solo.
+        self.assertEqual(s["launched"], [])
+        self.assertFalse(s["done_exists"])
+
+    def test_sezione_sistema_lancia_strumenti_esistenti(self):
+        s = self.run_welcome("control-sistema")
+        self.assertIn("Sistema", s["dialogs"])
+        for nome in ("Configura il tuo PC", "Aggiorna il sistema",
+                     "Driver NVIDIA (decidi tu)"):
+            self.assertIn(nome, s["dialog_buttons"])
+
+    def test_manutenzione_sola_lettura(self):
+        s = self.run_welcome("control-manutenzione")
+        self.assertIn("Manutenzione", s["dialogs"])
+        self.assertIn("Manutenzione (sola lettura)", s["dialogs"])
+        testi = " ".join(s["dialog_labels"])
+        self.assertIn("solo lettura", testi)
+        self.assertIn("non rimuovo", testi)
+        # Misurare non lancia azioni.
+        self.assertEqual(s["launched"], [])
+
+    def test_centro_800x600_niente_sovrapposizioni(self):
+        s = self.run_welcome("control-800x600")
+        rects = s["card_rects"]
+        self.assertEqual(len(rects), 8)
+        for x, y, w, h in rects:
+            self.assertGreater(w, 0)
+            self.assertGreater(h, 0)
+        for i, (x1, y1, w1, h1) in enumerate(rects):
+            for x2, y2, w2, h2 in rects[i + 1:]:
+                overlap = (x1 < x2 + w2 and x2 < x1 + w1
+                           and y1 < y2 + h2 and y2 < y1 + h1)
+                self.assertFalse(overlap, f"{rects[i]} vs {[x2,y2,w2,h2]}")
+
     def test_wifi_apre_impostazioni_rete(self):
         s = self.run_welcome("wifi")
         self.assertTrue(any("kcm_networkmanagement" in a
                             for a in s["launched"]))
+
+
+class TestEmergencyDiscoverability(unittest.TestCase):
+    """ISO13 G5: Emergenza scopribile da welcome live, generazione
+    NVIDIA condivisa con Gaming (920MX coerente)."""
+
+    def test_tool_status_emergency(self):
+        self.assertIn("tushios-emergency", welcome.tool_status())
+
+    def test_scheda_emergenza_in_live(self):
+        src = SRC.read_text()
+        self.assertIn("Il PC installato non si avvia?", src)
+        self.assertIn("act_emergency", src)
+
+    def test_nvidia_generation_condivisa_920mx(self):
+        self.assertEqual(
+            welcome.nvidia_generation(
+                "NVIDIA Corporation GM108M [GeForce 920MX]"),
+            "maxwell-pascal-volta")
+        self.assertEqual(
+            welcome.nvidia_generation("GA106 [GeForce RTX 3060]"),
+            "turing+")
 
 
 if __name__ == "__main__":

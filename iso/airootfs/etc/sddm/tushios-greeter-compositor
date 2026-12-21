@@ -17,11 +17,33 @@
 #    di Xsetup-tushios per il fallback X11. Se localed non risponde
 #    o restituisce vuoto, l'env resta la rete di sicurezza; i valori
 #    vengono dalla stessa config, quindi non possono confliggere.
+# 3. Env di fallback del watchdog sessione (ISO13 G1): se il watchdog
+#    ha escalato a livello 1/2, /run/tushios/session-fallback.env
+#    contiene KWIN_DRM_DEVICES / renderer software pensati per kwin
+#    sessione; valgono anche per il kwin del greeter (prima i livelli
+#    1-2 non lo raggiungevano e un greeter morto restava morto).
+#    Lettura con allowlist, mai source del file.
 # Override test: TUSHIOs_GREETER_SYSFS_DRM, TUSHIOs_GREETER_KEYBOARD_CONF,
-# TUSHIOs_GREETER_DRYRUN=1 (stampa env+comando invece di exec).
+# TUSHIOs_GREETER_FALLBACK_ENV, TUSHIOs_GREETER_DRYRUN=1 (stampa
+# env+comando invece di exec).
 set -u
 SYSFS_DRM=${TUSHIOs_GREETER_SYSFS_DRM:-/sys/class/drm}
 KB_CONF=${TUSHIOs_GREETER_KEYBOARD_CONF:-/etc/X11/xorg.conf.d/00-keyboard.conf}
+FALLBACK_ENV=${TUSHIOs_GREETER_FALLBACK_ENV:-/run/tushios/session-fallback.env}
+
+# Allowlist env fallback watchdog: solo chiavi kwin/GL note, valori
+# senza spazi (percorsi by-path e flag 0/1: niente da quotare).
+if [ -r "$FALLBACK_ENV" ]; then
+  while IFS='=' read -r key value; do
+    case "$key" in
+      KWIN_DRM_DEVICES|LIBGL_ALWAYS_SOFTWARE|GALLIUM_DRIVER|\
+      KWIN_DRM_FORCE_GL_FINISH_PRESENT|\
+      KWIN_DRM_DISABLE_TRIPLE_BUFFERING|QT_QUICK_BACKEND)
+        case "$value" in ''|*[[:space:]]*) ;; *) export "$key=$value" ;; esac
+        ;;
+    esac
+  done <"$FALLBACK_ENV"
+fi
 
 xkb_opt() { # $1=nome Option Xorg
   sed -n "s/.*Option[[:space:]]*\"$1\"[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" \
@@ -54,9 +76,10 @@ if [ -z "${KWIN_DRM_DEVICES:-}" ]; then
 fi
 
 if [ "${TUSHIOs_GREETER_DRYRUN:-}" = 1 ]; then
-  printf 'XKB_DEFAULT_LAYOUT=%s XKB_DEFAULT_MODEL=%s XKB_DEFAULT_VARIANT=%s KWIN_DRM_DEVICES=%s\n' \
+  printf 'XKB_DEFAULT_LAYOUT=%s XKB_DEFAULT_MODEL=%s XKB_DEFAULT_VARIANT=%s KWIN_DRM_DEVICES=%s LIBGL_ALWAYS_SOFTWARE=%s GALLIUM_DRIVER=%s QT_QUICK_BACKEND=%s\n' \
     "$XKB_DEFAULT_LAYOUT" "$XKB_DEFAULT_MODEL" "${XKB_DEFAULT_VARIANT:-}" \
-    "${KWIN_DRM_DEVICES:-}"
+    "${KWIN_DRM_DEVICES:-}" "${LIBGL_ALWAYS_SOFTWARE:-}" \
+    "${GALLIUM_DRIVER:-}" "${QT_QUICK_BACKEND:-}"
   printf 'exec kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1\n'
   exit 0
 fi

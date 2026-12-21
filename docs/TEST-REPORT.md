@@ -1007,3 +1007,15 @@ x11/normale/wayland PASS, `systemd-analyze verify` drop-in PASS.
 **Non ancora validato**: boot VM greeter Wayland (tema layer-shell,
 autologin, layout) e hardware X541U restano il gate ISO12; SDDM
 dichiara il greeter Wayland sperimentale.
+
+## ISO13 (2026-12-20 sera)
+
+Build `2026.12.20-230205-0679632`, SHA256 `3661f9b2…e644`,
+3.246.342.144 byte, 1188 pkg. Contenuto 59 PASS/0 FAIL
+(`test-evidence/build/rebuild-13/validate-iso13.txt`), check-pkglist
+ok, unit 271 PASS/0 FAIL. VM QEMU UEFI TCG (2 vCPU, 3072 MiB,
+virtio-vga): Plymouth PASS ~45 s, schermo nero dopo Plymouth
+(limite noto llvmpipe ISO9-11), greeter/desktop NOT TESTED
+(`test-evidence/boot-uefi-13/`). ASUS X541U NOT TESTED.
+Report: `test-evidence/build/rebuild-13/RELEASE-REPORT-ISO13.md`
+(PASS 3 / WARN 1 / NOT TESTED 39).

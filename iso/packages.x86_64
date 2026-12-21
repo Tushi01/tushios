@@ -116,12 +116,37 @@ vulkan-nouveau
 # reale il device CPU viene deprioritizzato rispetto alla GPU.
 # Richiede prefetch host-side prima del rebuild ISO8 (non in cache).
 vulkan-swrast
+# ICD Vulkan 32-bit + vulkan-tools (ISO13 G3, audit D1 P0): umu-launcher
+# dipende dai virtuali vulkan-driver/lib32-vulkan-driver; senza provider
+# espliciti pacman sceglie il default n.1 = nvidia-utils+lib32-nvidia-utils
+# (rebuild-11: ~455 MiB download / ~1589 MiB installati in ISO, ICD lib32
+# Intel/AMD/nouveau assenti, giochi 32-bit/Proton su iGPU senza Vulkan,
+# rilevamento Vulkan falsato dall'ICD NVIDIA senza modulo kernel).
+# Espliciti qui = provider deterministici, driver NVIDIA resta opt-in
+# post-install. Pesi snapshot db sync 2026-12-20 (dl/inst MiB):
+# lib32 intel 5,1/43,3 radeon 3,5/17,6 nouveau 2,8/15,3 swrast 2,4/13,9
+# (totale 13,8/90,1; dipendenze lib32 gia' in ISO via umu), vulkan-tools
+# 0,5/2,0 (vulkaninfo per diagnosi vera, era gia' transitivo in rebuild-11).
+# Netto atteso vs rebuild-11: circa -441 MiB download, -1497 MiB installati,
+# ISO compressa stimata -350..-440 MiB (da confermare al rebuild).
+# Guardia: scripts/check-pkglist.sh su lista esplicita e pkglist di build.
+lib32-vulkan-intel
+lib32-vulkan-radeon
+lib32-vulkan-nouveau
+lib32-vulkan-swrast
+vulkan-tools
 # libva-mesa-driver NON e' piu' un pacchetto (audit A2 2026-12-19,
 # count=0 su archlinux.org): e' assorbito in mesa, che lo dichiara in
 # provides (libva-mesa-driver=1:26.3.2). VA-API AMD/Intel via mesa +
 # intel-media-driver qui sotto. Non reintrodurre la riga.
 intel-media-driver
 switcheroo-control
+# power-profiles-daemon (ISO13 G3, audit A1): abilitato davvero, non solo
+# D-Bus-activatable: symlink graphical.target.wants in airootfs (WantedBy
+# della unit 0.30) + preset + services-systemd/postinstall nell'installato.
+# Profili utente: applet batteria Plasma + tushios-profile
+# (balanced/performance/battery/gaming, reversibile). Niente TLP: confligge
+# con ppd (Conflicts= nella unit) e duplicherebbe PowerDevil.
 power-profiles-daemon
 usbutils
 pciutils
@@ -236,7 +261,9 @@ kcalc
 # incremento ~11 MB installati. sshfs (optdepend, browsing filesystem
 # del telefono) escluso di proposito. ATTENZIONE airootfs/ufw: servono
 # le porte 1714-1764 TCP+UDP in LAN, altrimenti il pairing fallisce
-# in silenzio. Verificato in extra: kdeconnect 26.12.0-1.
+# in silenzio. Verificato in extra: kdeconnect 26.12.0-1. Autostart demone
+# mascherato in skel (ISO13 G3, audit A3): opt-in dal menu, niente ascolto
+# LAN per chi non accoppia il telefono; porte ufw restano (reti private).
 kdeconnect
 filelight
 print-manager
@@ -375,9 +402,14 @@ tushios-recovery
 # docs/EMERGENCY-MODE.md). In live serve anche l'allowlist polkit
 # org.tushios.emergency (49-tushios-live.rules, rimossa sull'installato).
 tushios-emergency
+# tushios-hardware (ISO13 G5): rilevamento GPU/Vulkan condiviso tra
+# Benvenuto e Gaming (device enumerati via vulkaninfo, generazione
+# NVIDIA unica: 920MX mai indirizzata a nvidia-open).
+tushios-hardware
 # tushios-gaming (ISO11, I5): finestra Gaming opt-in (Steam/Heroic/
-# Lutris/GameMode installati solo su clic esplicito, docs/GAMING.md);
-# nessuno dei quattro e' preinstallato ne' dipendenza del pacchetto.
+# Lutris/GameMode/MangoHud/gamescope installati solo su clic
+# esplicito, anche bundle unico, docs/GAMING.md); nessuno e'
+# preinstallato ne' dipendenza del pacchetto.
 tushios-gaming
 tushios-calamares-config
 tushios-windows-apps

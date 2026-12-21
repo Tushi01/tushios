@@ -1,0 +1,14 @@
+# TushiOS (ISO13 G3, audit A3): KDE Connect opt-in, non demone per tutti.
+# Upstream (kdeconnect 26.12.0) installa /etc/xdg/autostart/
+# org.kde.kdeconnect.daemon.desktop: kdeconnectd a ogni login, in ascolto
+# in LAN (porte 1714-1764, aperte in ufw solo da reti private), anche per
+# chi non ha mai accoppiato un telefono. Questa maschera utente con lo
+# stesso nome e Hidden=true lo disabilita (spec XDG Autostart, come il
+# notifier Discover). Per collegare il telefono: apri KDE Connect dal
+# menu (avvia il demone) oppure cancella questo file da
+# ~/.config/autostart/ e riaccedi per averlo sempre attivo.
+[Desktop Entry]
+Type=Application
+Name=KDE Connect
+Exec=/usr/bin/kdeconnectd
+Hidden=true

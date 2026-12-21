@@ -1,0 +1,139 @@
+#!/bin/sh
+# TushiOS: voci di avvio di soccorso del sistema INSTALLATO (ISO13 G1,
+# audit C P0-3). Genera a ogni grub-mkconfig un submenu
+# "TushiOS: avvio di soccorso" con le stesse vie di fuga della live:
+#   Senza NVIDIA - solo Intel   (nouveau in blacklist, splash)
+#   Grafica sicura (nomodeset)  (niente KMS, greeter X11)
+#   Avvio dettagliato           (messaggi a schermo, niente Plymouth)
+#   Console di soccorso         (multi-user.target, niente grafica)
+# Senza questo script l'installato aveva solo voce normale + recovery
+# "single": chi in live partiva solo con un fallback, al primo boot da
+# disco ritrovava solo la voce che sul suo hardware e' nera.
+#
+# Il file sta in airootfs: unpackfs lo copia nell'installato prima che
+# Calamares (grubcfg/bootloader) lanci grub-mkconfig, e resta sul
+# disco per ogni rigenerazione successiva (aggiornamenti kernel,
+# grub-btrfsd, riparazione GRUB di TushiOS Emergenza in chroot).
+# grub-mkconfig esegue solo gli script ESEGUIBILI di /etc/grub.d:
+# il 755 e' fissato in iso/profiledef.sh e riasserito da
+# postinstall.sh (mkarchiso copia airootfs a 644).
+#
+# Root/kernel/initrd/cmdline di base sono derivati come fa 10_linux
+# (stesse variabili GRUB_DEVICE* esportate da grub-mkconfig, stessa
+# libreria grub-mkconfig_lib per prepare_grub_to_access_device e
+# path relativi alla root del filesystem): niente UUID o percorsi
+# scritti a mano, cosi' LUKS (cryptdevice=/root=/dev/mapper in
+# GRUB_CMDLINE_LINUX_DEFAULT, scritti da grubcfg Calamares), Btrfs
+# (rootflags=subvol) e /boot separata restano quelli della voce
+# normale. Dalla cmdline di base vengono tolti solo i token di
+# presentazione/grafica (quiet, splash, loglevel, plymouth, greeter,
+# systemd.unit, blacklist nouveau, nomodeset) e riaggiunti per voce:
+# cryptdevice, resume, rootflags e simili NON vengono toccati.
+#
+# Best-effort assoluto: exit sempre 0. Uno script grub.d che fallisce
+# fa fallire grub-mkconfig e puo' lasciare il sistema senza menu
+# aggiornato: meglio nessuna voce di soccorso che nessun grub.cfg.
+# Override test: TUSHIOS_GRUB_LIB, TUSHIOS_BOOT_DIR.
+set -u
+
+BOOT_DIR=${TUSHIOS_BOOT_DIR:-/boot}
+pkgdatadir=${pkgdatadir:-/usr/share/grub}
+GRUB_LIB=${TUSHIOS_GRUB_LIB:-$pkgdatadir/grub-mkconfig_lib}
+[ -r "$GRUB_LIB" ] || { echo "41_tushios_fallback: $GRUB_LIB assente, salto" >&2; exit 0; }
+# shellcheck disable=SC1090
+. "$GRUB_LIB" 2>/dev/null || { echo "41_tushios_fallback: libreria non caricabile, salto" >&2; exit 0; }
+
+# Kernel: linux-lts e' il kernel TushiOS; in sua assenza il primo
+# vmlinuz-* presente. Una sola serie di voci (niente doppioni per
+# kernel multipli: la voce normale resta la strada per gli altri).
+kernel=""
+for k in "$BOOT_DIR/vmlinuz-linux-lts" "$BOOT_DIR"/vmlinuz-*; do
+  if [ -f "$k" ]; then kernel=$k; break; fi
+done
+[ -n "$kernel" ] || { echo "41_tushios_fallback: nessun kernel in $BOOT_DIR, salto" >&2; exit 0; }
+basename=${kernel##*/}
+version=$(printf '%s' "$basename" | sed -e 's/^vmlinuz-//')
+initrd=""
+for i in "initramfs-$version.img" "initrd.img-$version" "initrd-$version.img"; do
+  if [ -f "$BOOT_DIR/$i" ]; then initrd=$i; break; fi
+done
+[ -n "$initrd" ] || { echo "41_tushios_fallback: initramfs per $version assente, salto" >&2; exit 0; }
+rel_dirname=$(make_system_path_relative_to_its_root "$BOOT_DIR" 2>/dev/null)
+[ -n "$rel_dirname" ] || rel_dirname=/boot
+
+# Device root Linux: stessa logica di 10_linux (UUID se possibile,
+# PARTUUID in alternativa, device grezzo se nessuno dei due e'
+# utilizzabile o il device e' LVM/diskfilter).
+: "${GRUB_DEVICE:=}" "${GRUB_DEVICE_UUID:=}" "${GRUB_DEVICE_PARTUUID:=}"
+: "${GRUB_DEVICE_BOOT:=}" "${GRUB_FS:=}" "${GRUB_CMDLINE_LINUX:=}"
+: "${GRUB_CMDLINE_LINUX_DEFAULT:=}" "${GRUB_GFXPAYLOAD_LINUX:=}"
+: "${GRUB_DISABLE_LINUX_UUID:=}" "${GRUB_DISABLE_LINUX_PARTUUID:=true}"
+if [ -z "$GRUB_DEVICE_UUID" ] && [ -z "$GRUB_DEVICE_PARTUUID" ]; then
+  linux_root_device=$GRUB_DEVICE
+elif [ -z "$GRUB_DEVICE_UUID" ] || [ "$GRUB_DISABLE_LINUX_UUID" = true ]; then
+  linux_root_device="PARTUUID=$GRUB_DEVICE_PARTUUID"
+else
+  linux_root_device="UUID=$GRUB_DEVICE_UUID"
+fi
+
+# Btrfs: rootflags=subvol come 10_linux, se non gia' in cmdline.
+extra_cmdline=""
+case "$GRUB_FS" in
+  btrfs)
+    rootsubvol=$(make_system_path_relative_to_its_root / 2>/dev/null)
+    rootsubvol=${rootsubvol#/}
+    case " $GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT " in
+      *" rootflags="*) ;;
+      *) [ -n "$rootsubvol" ] && extra_cmdline="rootflags=subvol=$rootsubvol" ;;
+    esac
+    ;;
+esac
+
+# Cmdline di base ripulita dai soli token che ogni voce ridefinisce.
+base_cmdline=""
+for tok in $GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT $extra_cmdline; do
+  case "$tok" in
+    quiet|splash|nomodeset|single|\
+    loglevel=*|rd.udev.log_level=*|systemd.show_status=*|\
+    vt.global_cursor_default=*|plymouth.enable=*|\
+    nouveau.modeset=*|modprobe.blacklist=nouveau|\
+    rd.driver.blacklist=nouveau|tushios.greeter=*|systemd.unit=*)
+      ;;
+    *) base_cmdline="${base_cmdline:+$base_cmdline }$tok" ;;
+  esac
+done
+
+# Accesso GRUB al device che contiene kernel/initrd (insmod/search):
+# come 10_linux per kernel in /boot si prepara GRUB_DEVICE_BOOT
+# (device di /boot: lo stesso della root se /boot non e' separata,
+# e su Btrfs rel_dirname include il subvolume, es. /@/boot).
+prepare_cache=$(prepare_grub_to_access_device "${GRUB_DEVICE_BOOT:-$GRUB_DEVICE}" 2>/dev/null | grub_add_tab)
+boot_device_id=$(grub_get_device_id "$GRUB_DEVICE" 2>/dev/null)
+
+fallback_entry() { # $1=titolo $2=id $3=token specifici della voce
+  echo "menuentry '$(printf '%s' "$1" | grub_quote)' --class tushios --class gnu-linux --class gnu --class os \$menuentry_id_option 'tushios-fallback-$2-$boot_device_id' {"
+  if [ -n "$GRUB_GFXPAYLOAD_LINUX" ] && [ "$GRUB_GFXPAYLOAD_LINUX" != text ]; then
+    echo "	load_video"
+    echo "	set gfxpayload=$GRUB_GFXPAYLOAD_LINUX"
+  fi
+  echo "	insmod gzio"
+  [ -n "$prepare_cache" ] && printf '%s\n' "$prepare_cache"
+  echo "	echo	'Avvio TushiOS ($1) ...'"
+  echo "	linux	$rel_dirname/$basename root=$linux_root_device rw $base_cmdline $3"
+  echo "	echo	'Caricamento initramfs ...'"
+  echo "	initrd	$rel_dirname/$initrd"
+  echo "}"
+}
+
+clean="quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=false vt.global_cursor_default=0"
+echo "submenu 'TushiOS: avvio di soccorso' --class tushios \$menuentry_id_option 'tushios-fallback-$boot_device_id' {"
+fallback_entry "Senza NVIDIA - solo Intel" no-nvidia \
+  "$clean splash nouveau.modeset=0 modprobe.blacklist=nouveau rd.driver.blacklist=nouveau"
+fallback_entry "Grafica sicura (nomodeset)" nomodeset \
+  "$clean nomodeset plymouth.enable=0 tushios.greeter=x11"
+fallback_entry "Avvio dettagliato (no Plymouth)" verbose \
+  "loglevel=7 systemd.show_status=true plymouth.enable=0"
+fallback_entry "Console di soccorso (senza grafica)" console \
+  "loglevel=7 systemd.show_status=true plymouth.enable=0 systemd.unit=multi-user.target"
+echo "}"
+exit 0

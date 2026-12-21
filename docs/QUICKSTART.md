@@ -268,7 +268,7 @@ e le chiavette exFAT vengono lette e scritte normalmente.
 | Microsoft Store | **Discover** (app da Flathub) | Gratuito, nessun account |
 | Windows Update | **«Aggiorna TushiOS»** nel menu Start (scheda «Aggiorna il sistema» nella finestra di benvenuto) | Con snapshot e rollback; mai forzato |
 | Impostazioni | **Impostazioni di sistema** | Schermo, rete, audio, utenti, stampanti… |
-| Pannello di controllo | Impostazioni di sistema | Non esiste un secondo pannello |
+| Pannello di controllo | **Centro di controllo TushiOS** (menu Start) | Un unico posto per capire se il PC sta bene: Sistema, Prestazioni, Gaming, Manutenzione, Aspetto, Sicurezza, Recovery. Le impostazioni dettagliate restano quelle di sistema |
 | Esplora file | **Dolphin** | Home con Documenti, Immagini, Scaricati… |
 | Microsoft Edge | **Firefox** | Già installato; Chrome/Chromium in Discover |
 | Microsoft Office | **LibreOffice** | Salva in `.docx`/`.xlsx`/`.pptx` di default |

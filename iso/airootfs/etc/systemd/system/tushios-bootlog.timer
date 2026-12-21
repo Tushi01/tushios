@@ -5,6 +5,13 @@ Description=TushiOS: dump diagnostico di boot a intervalli (primi 10 min)
 # Ogni scatto sovrascrive tushios-bootlog.txt con lo stato corrente.
 # Niente Persistent=: a macchina spenta non deve recuperare nulla.
 
+# ISO13 G3 (audit A4): diagnostica alpha SOLO in live. Nell'installato il
+# timer resta copiato da airootfs ma la condizione cmdline e' falsa (niente
+# archisolabel da disco) e il postinstall lo disabilita pure: niente 4 dump
+# a ogni boot per sempre. Il servizio resta avviabile a mano per assistenza
+# (sudo systemctl start tushios-bootlog.service, vedi /etc/issue).
+ConditionKernelCommandLine=archisolabel
+
 [Timer]
 OnBootSec=45s
 OnBootSec=2min

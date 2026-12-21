@@ -44,6 +44,12 @@ Opzioni:
                     [tushios] è incompleto, errore immediato e chiaro.
   --no-chroot       Non rilanciarsi nel chroot .build-env/archroot anche
                     se mkarchiso manca sull'host (errore immediato).
+  --build-id ID     Identita' univoca di build (default:
+                    YYYY.MM.DD-HHMMSS-<commit git breve>[-dirty]).
+                    Diventa iso_version: la ISO si chiama
+                    tushios-<ID>-x86_64.iso e accanto nasce
+                    <iso>.manifest.txt (commit/byte/SHA256).
+                    Anche via variabile TUSHIOS_BUILD_ID.
   --dry-run         Mostra cosa verrebbe eseguito (repo locale, eventuale
                     rilancio in chroot con mount, mkarchiso), senza
                     costruire nulla.
@@ -80,6 +86,8 @@ while (( $# > 0 )); do
         --no-chroot)      NO_CHROOT=1; shift ;;
         --dry-run)        DRY_RUN=1; shift ;;
         --skip-repo-build) SKIP_REPO_BUILD=1; shift ;;
+        --build-id) [[ $# -ge 2 ]] || die "--build-id richiede un valore." 2
+                    TUSHIOS_BUILD_ID="$2"; shift 2 ;;
         --out)            [[ $# -ge 2 ]] || die "--out richiede una directory." 2
                           OUT_DIR="$2"; shift 2 ;;
         --workdir)        [[ $# -ge 2 ]] || die "--workdir richiede una directory." 2
@@ -90,6 +98,28 @@ while (( $# > 0 )); do
         *)                err "opzione sconosciuta: $1"; usage >&2; exit 2 ;;
     esac
 done
+
+# --- Identita' univoca di build ---------------------------------------------
+# Due ISO dello stesso giorno non devono mai avere lo stesso nome
+# (successo ISO5..ISO12: tushios-2026.12.20-x86_64.iso con SHA diversi
+# e .bak a mano). Il build-id finisce in iso_version via profiledef.sh
+# e nel manifest accanto alla ISO. Calcolato qui, sull'host: nel
+# chroot .git non e' bindato, lib/common.sh lo passa nell'env.
+if [[ -z "${TUSHIOS_BUILD_ID:-}" ]]; then
+    BUILD_COMMIT=""
+    BUILD_DIRTY=""
+    if have_cmd git && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        BUILD_COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || true)"
+        [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]] && BUILD_DIRTY="-dirty"
+    fi
+    TUSHIOS_BUILD_ID="$(date +%Y.%m.%d-%H%M%S)${BUILD_COMMIT:+-$BUILD_COMMIT}$BUILD_DIRTY"
+    TUSHIOS_BUILD_COMMIT="${BUILD_COMMIT:-sconosciuto}"
+fi
+[[ "$TUSHIOS_BUILD_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] \
+    || die "build-id '$TUSHIOS_BUILD_ID' non valido: solo lettere/cifre/./_/- (finisce nel nome file ISO)." 2
+export TUSHIOS_BUILD_ID
+export TUSHIOS_BUILD_COMMIT="${TUSHIOS_BUILD_COMMIT:-sconosciuto}"
+log "Build-id: $TUSHIOS_BUILD_ID (ISO: tushios-$TUSHIOS_BUILD_ID-x86_64.iso)"
 
 # Percorsi relativi interpretati rispetto alla root del repo.
 case "$OUT_DIR" in /*) ;; *) OUT_DIR="$REPO_ROOT/$OUT_DIR" ;; esac
@@ -336,4 +366,24 @@ for iso in "${ISOS[@]}"; do
         printf '    SHA256: %s\n' "$(sha256sum -- "$iso" | awk '{print $1}')" >&2
     fi
 done
+
+# Manifest di build accanto alla ISO di QUESTA build: da SHA/nome si
+# risale a commit e build-id senza leggere la prosa (P0-6). Chiavi
+# semplici chiave=valore, leggibili da scripts/release-report.py.
+BUILT_ISO="$OUT_DIR/tushios-$TUSHIOS_BUILD_ID-x86_64.iso"
+if [[ -f "$BUILT_ISO" ]]; then
+    {
+        printf 'build_id=%s\n' "$TUSHIOS_BUILD_ID"
+        printf 'commit=%s\n' "$TUSHIOS_BUILD_COMMIT"
+        printf 'date_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf 'iso=%s\n' "$(basename -- "$BUILT_ISO")"
+        printf 'bytes=%s\n' "$(stat -c %s -- "$BUILT_ISO")"
+        if have_cmd sha256sum; then
+            printf 'sha256=%s\n' "$(sha256sum -- "$BUILT_ISO" | awk '{print $1}')"
+        fi
+    } > "$BUILT_ISO.manifest.txt"
+    ok "Manifest di build: $BUILT_ISO.manifest.txt"
+else
+    warn "ISO attesa $BUILT_ISO non trovata (nome diverso da mkarchiso?): manifest non scritto."
+fi
 log "Prossimi passi: scripts/test-vm.sh per provarla in QEMU, scripts/release.sh per checksum/firma/note."

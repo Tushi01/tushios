@@ -682,15 +682,22 @@ else
     fail SVC-07 "firstboot non bloccante per SDDM" "TimeoutStartSec=${fb_timeout:-assente} (atteso <=45) o delega locale assente nello script"
 fi
 
-# SVC-08: bootlog diagnostico: timer abilitato e dump presente in
-# /run (primo scatto a uptime 45 s; WARN se l'autotest gira prima).
+# SVC-08: bootlog diagnostico + privacy (ISO13 G5): automatico solo
+# in live, dump 0600 mai world-readable; su installato sano nessun
+# dump automatico atteso (timer condizionato alla live / gate nello
+# script), presente solo se generato a mano o per un problema.
 run systemctl is-enabled tushios-bootlog.timer; bl_enabled="$(first_line "$RUN_OUT")"
-if [ "$bl_enabled" = enabled ] && [ -s /run/tushios/bootlog.txt ]; then
-    pass SVC-08 "bootlog diagnostico" "timer enabled, /run/tushios/bootlog.txt presente ($(stat -c%s /run/tushios/bootlog.txt 2>/dev/null) byte)"
-elif [ "$bl_enabled" = enabled ]; then
-    warn SVC-08 "bootlog diagnostico" "timer enabled ma dump assente (uptime <45s? controllare systemctl status tushios-bootlog.timer)"
+bl_perms="$(stat -c%a /run/tushios/bootlog.txt 2>/dev/null)"
+if [ -s /run/tushios/bootlog.txt ] && [ "$bl_perms" != "600" ]; then
+    fail SVC-08 "bootlog diagnostico" "dump presente ma permessi $bl_perms (atteso 600: contiene log di sistema)"
+elif [ "$MODE" = "live" ] && [ "$bl_enabled" = enabled ] && [ -s /run/tushios/bootlog.txt ]; then
+    pass SVC-08 "bootlog diagnostico" "live: timer enabled, dump 0600 presente ($(stat -c%s /run/tushios/bootlog.txt 2>/dev/null) byte)"
+elif [ "$MODE" = "live" ] && [ "$bl_enabled" = enabled ]; then
+    warn SVC-08 "bootlog diagnostico" "live: timer enabled ma dump assente (uptime <45s o opt-out tushios.nobootlog?)"
+elif [ "$MODE" != "live" ]; then
+    pass SVC-08 "bootlog diagnostico" "installato: nessun dump automatico atteso (presente=$([ -s /run/tushios/bootlog.txt ] && echo si-0600 || echo no))"
 else
-    fail SVC-08 "bootlog diagnostico" "tushios-bootlog.timer is-enabled=$bl_enabled (atteso enabled)"
+    fail SVC-08 "bootlog diagnostico" "tushios-bootlog.timer is-enabled=$bl_enabled (atteso enabled in live)"
 fi
 
 # SVC-09: flathub/reflector mai ordinati prima del display manager
@@ -790,17 +797,47 @@ appletsrc="$TARGET_HOME/.config/plasma-org.kde.plasma.desktop-appletsrc"
 appletsrc_text=""
 [ -r "$appletsrc" ] && appletsrc_text="$(cat "$appletsrc")"
 
-# SKEL-02: wallpaper TushiOS puntato dall'appletsrc e file esistente.
+# SKEL-02: wallpaper TushiOS puntato dall'appletsrc ed esistente.
+# ISO13 I8: Image puo' essere il pacchetto Plasma /usr/share/wallpapers/
+# TushiOS (directory, risoluzione automatica) o un file backgrounds/.
 wallpaper_ref="$(printf '%s\n' "$appletsrc_text" | sed -n 's/^Image=//p' | head -n1)"
 wallpaper_path="${wallpaper_ref#file://}"
-if [ -n "$wallpaper_path" ] && contains "$wallpaper_path" "tushios" && [ -f "$wallpaper_path" ]; then
-    pass SKEL-02 "wallpaper TushiOS" "Image=$wallpaper_ref (file presente)"
-elif [ -n "$wallpaper_path" ] && contains "$wallpaper_path" "tushios"; then
+if [ -n "$wallpaper_path" ] && { contains "$wallpaper_path" "tushios" || contains "$wallpaper_path" "TushiOS"; } && [ -e "$wallpaper_path" ]; then
+    pass SKEL-02 "wallpaper TushiOS" "Image=$wallpaper_ref (presente)"
+elif [ -n "$wallpaper_path" ] && { contains "$wallpaper_path" "tushios" || contains "$wallpaper_path" "TushiOS"; }; then
     fail SKEL-02 "wallpaper TushiOS" "Image=$wallpaper_ref ma il file non esiste (tushios-branding assente?)"
 elif [ -f /usr/share/backgrounds/tushios/default.png ] || [ -f /usr/share/backgrounds/tushios/default.svg ]; then
     warn SKEL-02 "wallpaper TushiOS" "asset branding presenti ma appletsrc Image=${wallpaper_ref:-assente} (Plasma puo' aver riscritto la config)"
 else
     fail SKEL-02 "wallpaper TushiOS" "Image=${wallpaper_ref:-assente} e nessun asset in /usr/share/backgrounds/tushios/"
+fi
+
+# SKEL-02b: identita' visiva ISO13 (I2-I5): tema globale/schemi/icone
+# famiglia/ksplash presenti, GRUB installato brandizzato se su disco.
+identity_missing=""
+for f in /usr/share/color-schemes/TushiOSLight.colors \
+         /usr/share/color-schemes/TushiOSDark.colors \
+         /usr/share/plasma/look-and-feel/org.tushios.desktop/metadata.json \
+         /usr/share/plasma/look-and-feel/org.tushios.dark.desktop/metadata.json \
+         /usr/share/plasma/look-and-feel/org.tushios.desktop/contents/splash/Splash.qml \
+         /usr/share/icons/hicolor/scalable/apps/tushios-gaming.svg \
+         /usr/share/icons/hicolor/scalable/apps/tushios-recovery.svg \
+         /usr/share/icons/hicolor/scalable/apps/tushios-updater.svg \
+         /usr/share/tushios/ui/tushios_ui.py \
+         /usr/share/backgrounds/tushios/lock.png; do
+    [ -f "$f" ] || identity_missing="$identity_missing $f"
+done
+if [ -z "$identity_missing" ]; then
+    pass SKEL-02b "identita' TushiOS (tema/icone/splash)" "asset branding presenti"
+else
+    fail SKEL-02b "identita' TushiOS (tema/icone/splash)" "mancanti:$identity_missing"
+fi
+if [ "$MODE" = "installed" ]; then
+    if [ -f /boot/grub/themes/tushios/theme.txt ] && grep -qs '^GRUB_THEME=.*tushios' /etc/default/grub; then
+        pass SKEL-02c "GRUB installato brandizzato" "tema in /boot + GRUB_THEME"
+    else
+        fail SKEL-02c "GRUB installato brandizzato" "tema/GRUB_THEME assenti (menu stock)"
+    fi
 fi
 
 # SKEL-03: pannello stile Windows 11 (basso, kickoff, icontasks,
@@ -897,9 +934,37 @@ else
     update_dryrun_out="$RUN_OUT"
 fi
 
+# APP-09: superfici tushios-* ISO10+ presenti come binari (presenza,
+# non apertura GUI: l'e2e resta nei casi T-WIN/T-GAME/T-EMERG/T-REC
+# di TEST-PLAN). Prima di ISO13 nessun controllo le copriva.
+missing_surfaces=""
+for bin in tushios-windows tushios-gaming tushios-recovery tushios-emergency; do
+    have "$bin" || missing_surfaces="$missing_surfaces $bin"
+done
+if [ -z "$missing_surfaces" ]; then
+    pass APP-09 "superfici tushios-* presenti" "tushios-windows/gaming/recovery/emergency in PATH"
+else
+    fail APP-09 "superfici tushios-* presenti" "binari assenti:$missing_surfaces"
+fi
+
+# APP-10: greeter SDDM Wayland (fix ISO12, foto X541U: greeter Xorg
+# core dump su ibrido). Il fallback tushios.greeter=x11 e' per-boot:
+# se la cmdline lo chiede, X11 e' l'atteso, non un FAIL.
+greeter_conf="$(grep -Rhs '^DisplayServer=' /etc/sddm.conf.d/ 2>/dev/null | tail -n 1)"
+case " $CMDLINE " in
+    *" tushios.greeter=x11 "*)
+        pass APP-10 "greeter SDDM" "fallback tushios.greeter=x11 richiesto da cmdline" ;;
+    *)
+        if [ "$greeter_conf" = "DisplayServer=wayland" ]; then
+            pass APP-10 "greeter SDDM Wayland" "DisplayServer=wayland in /etc/sddm.conf.d"
+        else
+            fail APP-10 "greeter SDDM Wayland" "DisplayServer='${greeter_conf:-assente}' (atteso wayland; Xorg core dump su X541U ISO10)"
+        fi ;;
+esac
+
 # Versioni pacchetti chiave (evidenza, non giudizio).
 if have pacman; then
-    run pacman -Q firefox libreoffice-fresh vlc gimp discover calamares tushios-branding tushios-welcome tushios-updater linux-lts 2>/dev/null
+    run pacman -Q firefox libreoffice-fresh vlc gimp discover calamares tushios-branding tushios-welcome tushios-updater tushios-windows-apps tushios-gaming tushios-recovery tushios-emergency linux-lts 2>/dev/null
     pkg_versions="$RUN_OUT"
 else
     pkg_versions="pacman assente"
@@ -1425,21 +1490,38 @@ else
         pass INST-14 "locale/tastiera/fuso installato" "LANG=it_IT.UTF-8 KEYMAP=it TZ=Europe/Rome layout sessione it"
     fi
 
-    # INST-15: updater presente, versione attesa e rollback
-    # documentato in help (mai eseguire --rollback in autotest).
+    # INST-15: updater presente, versione coerente col pacchetto
+    # installato e rollback documentato in help (mai eseguire
+    # --rollback in autotest). Niente versione hardcodata: fino a
+    # ISO12 qui c'era '0.1.3' e con updater 0.2.0 era un FAIL falso
+    # garantito (audit ISO13 area F). La verita' e' pacman -Q.
     if ! have tushios-update; then
         fail INST-15 "tushios-update versione/rollback" "binario tushios-update assente"
     else
         run tushios-update --version
         updater_version="$(first_line "$RUN_OUT")"
+        updater_ver="${updater_version#tushios-update }"
         run tushios-update --help
         updater_help="$RUN_OUT"
-        if [ "$updater_version" != "tushios-update 0.1.3" ]; then
-            fail INST-15 "tushios-update versione/rollback" "--version='$updater_version' (atteso 'tushios-update 0.1.3': bump di versione da allineare qui)"
+        pkg_ver=""
+        if have pacman; then
+            run pacman -Q tushios-updater
+            # "tushios-updater 0.2.0-1" -> pkgver "0.2.0" (senza pkgrel)
+            pkg_ver="$(first_line "$RUN_OUT")"
+            pkg_ver="${pkg_ver##* }"; pkg_ver="${pkg_ver%-*}"
+        fi
+        case "$updater_version" in
+            "tushios-update "[0-9]*.[0-9]*.[0-9]*) ;;
+            *) updater_ver="" ;;
+        esac
+        if [ -z "$updater_ver" ]; then
+            fail INST-15 "tushios-update versione/rollback" "--version='$updater_version' (atteso formato 'tushios-update X.Y.Z')"
+        elif [ -n "$pkg_ver" ] && [ "$updater_ver" != "$pkg_ver" ]; then
+            fail INST-15 "tushios-update versione/rollback" "--version $updater_ver != pacchetto tushios-updater $pkg_ver (binario e pacchetto disallineati)"
         elif ! contains "$updater_help" "--rollback"; then
             fail INST-15 "tushios-update versione/rollback" "versione ok ma --rollback assente in --help"
         else
-            pass INST-15 "tushios-update versione/rollback" "--version 0.1.3, --rollback presente in --help"
+            pass INST-15 "tushios-update versione/rollback" "--version $updater_ver coerente con pacman, --rollback presente in --help"
         fi
     fi
 

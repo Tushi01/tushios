@@ -12,6 +12,7 @@ Esecuzione:
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -439,10 +440,89 @@ class SmartUpdateTest(unittest.TestCase):
         self.assertIn("Sistema già aggiornato", out)
         self.assertEqual(list(self.snaps.iterdir()), [])
 
+    # --------------------------------------- report/cronologia (G4)
+    def _report(self):
+        f = self.dir / "state" / "last-report.json"
+        return json.loads(f.read_text())
+
+    def test_report_check_e_cronologia(self):
+        rc, out = self.run_script("--check")
+        self.assertEqual(rc, 5, out)
+        r = self._report()
+        self.assertEqual(r["schema"], 1)
+        self.assertEqual((r["mode"], r["outcome"], r["rc"]),
+                         ("check", "aggiornamenti-disponibili", 5))
+        self.assertEqual(r["pacman_count"], 4)
+        self.assertGreaterEqual(r["critical_count"], 1)
+        self.assertIsNone(r["pre_snapshot"])
+        hist = (self.dir / "state" / "history.jsonl").read_text().splitlines()
+        self.assertEqual(len(hist), 1)
+        self.assertEqual(json.loads(hist[0])["outcome"], r["outcome"])
+        # --report umano e JSON leggono lo stesso stato, sola lettura.
+        rc, out = self.run_script("--report")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("aggiornamenti disponibili", out)
+        rc, out = self.run_script("--report-json")
+        self.assertEqual(json.loads(out)["outcome"],
+                         "aggiornamenti-disponibili")
+        # Il report non aggiunge eventi alla cronologia.
+        hist = (self.dir / "state" / "history.jsonl").read_text().splitlines()
+        self.assertEqual(len(hist), 1)
+
+    def test_report_apply_successo_e_problemi(self):
+        rc, out = self.run_script("--apply", "--yes")
+        self.assertEqual(rc, 0, out)
+        r = self._report()
+        self.assertEqual((r["mode"], r["outcome"]), ("apply", "riuscito"))
+        self.assertIsInstance(r["pre_snapshot"], int)
+        self.assertIsInstance(r["post_snapshot"], int)
+        self.assertEqual(r["problems"], [])
+        self.assert_no_partial()
+
+    def test_report_assente_e_sconosciuto(self):
+        rc, out = self.run_script("--report")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("sconosciuto", out)
+        rc, out = self.run_script("--report-json")
+        self.assertEqual(json.loads(out)["outcome"], "sconosciuto")
+
+    def test_report_dry_run_non_scrive(self):
+        rc, _ = self.run_script("--apply", "--dry-run")
+        self.assertEqual(rc, 0)
+        self.assertFalse((self.dir / "state" / "last-report.json").exists())
+
+    def test_guardia_pkexec_ignora_override(self):
+        # Audit B §3.1: sotto pkexec gli override TUSHIOS_UPDATE_* non
+        # devono dirottare i percorsi root. Log/stato "cattivi" ignorati:
+        # il report finisce nella posizione di default sotto HOME.
+        evil = self.dir / "evil"
+        rc, out = self.run_script(
+            "--check",
+            extra_env={"PKEXEC_UID": "59999",
+                       "TUSHIOS_UPDATE_LOG": str(evil / "log"),
+                       "TUSHIOS_UPDATE_STATE_DIR": str(evil / "state")})
+        self.assertIn(rc, (0, 5, 7), out)
+        self.assertFalse(evil.exists())
+        default = (self.dir / "home" / ".local" / "state"
+                   / "tushios-update" / "last-report.json")
+        self.assertTrue(default.exists(), out)
+
+    def test_cronologia_non_segue_symlink(self):
+        state = self.dir / "state"
+        state.mkdir()
+        target = self.dir / "target.jsonl"
+        target.write_text("intatto\n")
+        (state / "history.jsonl").symlink_to(target)
+        rc, out = self.run_script("--check")
+        self.assertEqual(rc, 5, out)
+        self.assertEqual(target.read_text(), "intatto\n")
+        self.assertTrue((state / "last-report.json").exists())
+
+
     # ------------------------------------------------ compatibilita' CLI
     def test_cli_compatibile(self):
         rc, out = self.run_script("--version")
-        self.assertEqual((rc, out.strip()), (0, "tushios-update 0.2.0"))
+        self.assertEqual((rc, out.strip()), (0, "tushios-update 0.3.0"))
         rc, out = self.run_script("--help")
         self.assertEqual(rc, 0)
         for mode in ("--check", "--apply", "--rollback"):

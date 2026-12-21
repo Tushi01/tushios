@@ -11,8 +11,8 @@
 # via scripts/repo.sh (copia temporanea) per non sporcare il working tree.
 pkgname=tushios-branding
 pkgver=0.1.0
-pkgrel=7
-pkgdesc='Identità visiva TushiOS (0.1-alpha): os-release, logo, wallpaper, temi SDDM e Plymouth'
+pkgrel=8
+pkgdesc='Identità visiva TushiOS (0.1-alpha): design system, icone famiglia, temi KDE Light/Dark, GRUB, SDDM, Plymouth, wallpaper'
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
 license=('GPL-3.0-or-later')
@@ -56,6 +56,86 @@ source=(
   "progress-fill.png::file://$startdir/plymouth/progress-fill.png"
   "palette.css::file://$startdir/branding/palette.css"
   "palette.json::file://$startdir/branding/palette.json"
+  "tushios-recovery.svg::file://$startdir/assets/icons-svg/tushios-recovery.svg"
+  "tushios-recovery-16.png::file://$startdir/assets/icons/tushios-recovery-16.png"
+  "tushios-recovery-22.png::file://$startdir/assets/icons/tushios-recovery-22.png"
+  "tushios-recovery-24.png::file://$startdir/assets/icons/tushios-recovery-24.png"
+  "tushios-recovery-32.png::file://$startdir/assets/icons/tushios-recovery-32.png"
+  "tushios-recovery-48.png::file://$startdir/assets/icons/tushios-recovery-48.png"
+  "tushios-recovery-64.png::file://$startdir/assets/icons/tushios-recovery-64.png"
+  "tushios-recovery-128.png::file://$startdir/assets/icons/tushios-recovery-128.png"
+  "tushios-recovery-256.png::file://$startdir/assets/icons/tushios-recovery-256.png"
+  "tushios-emergency.svg::file://$startdir/assets/icons-svg/tushios-emergency.svg"
+  "tushios-emergency-16.png::file://$startdir/assets/icons/tushios-emergency-16.png"
+  "tushios-emergency-22.png::file://$startdir/assets/icons/tushios-emergency-22.png"
+  "tushios-emergency-24.png::file://$startdir/assets/icons/tushios-emergency-24.png"
+  "tushios-emergency-32.png::file://$startdir/assets/icons/tushios-emergency-32.png"
+  "tushios-emergency-48.png::file://$startdir/assets/icons/tushios-emergency-48.png"
+  "tushios-emergency-64.png::file://$startdir/assets/icons/tushios-emergency-64.png"
+  "tushios-emergency-128.png::file://$startdir/assets/icons/tushios-emergency-128.png"
+  "tushios-emergency-256.png::file://$startdir/assets/icons/tushios-emergency-256.png"
+  "tushios-gaming.svg::file://$startdir/assets/icons-svg/tushios-gaming.svg"
+  "tushios-gaming-16.png::file://$startdir/assets/icons/tushios-gaming-16.png"
+  "tushios-gaming-22.png::file://$startdir/assets/icons/tushios-gaming-22.png"
+  "tushios-gaming-24.png::file://$startdir/assets/icons/tushios-gaming-24.png"
+  "tushios-gaming-32.png::file://$startdir/assets/icons/tushios-gaming-32.png"
+  "tushios-gaming-48.png::file://$startdir/assets/icons/tushios-gaming-48.png"
+  "tushios-gaming-64.png::file://$startdir/assets/icons/tushios-gaming-64.png"
+  "tushios-gaming-128.png::file://$startdir/assets/icons/tushios-gaming-128.png"
+  "tushios-gaming-256.png::file://$startdir/assets/icons/tushios-gaming-256.png"
+  "tushios-windows.svg::file://$startdir/assets/icons-svg/tushios-windows.svg"
+  "tushios-windows-16.png::file://$startdir/assets/icons/tushios-windows-16.png"
+  "tushios-windows-22.png::file://$startdir/assets/icons/tushios-windows-22.png"
+  "tushios-windows-24.png::file://$startdir/assets/icons/tushios-windows-24.png"
+  "tushios-windows-32.png::file://$startdir/assets/icons/tushios-windows-32.png"
+  "tushios-windows-48.png::file://$startdir/assets/icons/tushios-windows-48.png"
+  "tushios-windows-64.png::file://$startdir/assets/icons/tushios-windows-64.png"
+  "tushios-windows-128.png::file://$startdir/assets/icons/tushios-windows-128.png"
+  "tushios-windows-256.png::file://$startdir/assets/icons/tushios-windows-256.png"
+  "tushios-updater.svg::file://$startdir/assets/icons-svg/tushios-updater.svg"
+  "tushios-updater-16.png::file://$startdir/assets/icons/tushios-updater-16.png"
+  "tushios-updater-22.png::file://$startdir/assets/icons/tushios-updater-22.png"
+  "tushios-updater-24.png::file://$startdir/assets/icons/tushios-updater-24.png"
+  "tushios-updater-32.png::file://$startdir/assets/icons/tushios-updater-32.png"
+  "tushios-updater-48.png::file://$startdir/assets/icons/tushios-updater-48.png"
+  "tushios-updater-64.png::file://$startdir/assets/icons/tushios-updater-64.png"
+  "tushios-updater-128.png::file://$startdir/assets/icons/tushios-updater-128.png"
+  "tushios-updater-256.png::file://$startdir/assets/icons/tushios-updater-256.png"
+  "tushios-installer.svg::file://$startdir/assets/icons-svg/tushios-installer.svg"
+  "tushios-installer-16.png::file://$startdir/assets/icons/tushios-installer-16.png"
+  "tushios-installer-22.png::file://$startdir/assets/icons/tushios-installer-22.png"
+  "tushios-installer-24.png::file://$startdir/assets/icons/tushios-installer-24.png"
+  "tushios-installer-32.png::file://$startdir/assets/icons/tushios-installer-32.png"
+  "tushios-installer-48.png::file://$startdir/assets/icons/tushios-installer-48.png"
+  "tushios-installer-64.png::file://$startdir/assets/icons/tushios-installer-64.png"
+  "tushios-installer-128.png::file://$startdir/assets/icons/tushios-installer-128.png"
+  "tushios-installer-256.png::file://$startdir/assets/icons/tushios-installer-256.png"
+  "wallpaper-light.png::file://$startdir/assets/wallpaper-light.png"
+  "wallpaper-lock.png::file://$startdir/assets/wallpaper-lock.png"
+  "wallpaper-light-metadata.json::file://$startdir/assets/wallpaper-light-metadata.json"
+  "tushios_ui.py::file://$startdir/ui/tushios_ui.py"
+  "tushios_tokens.py::file://$startdir/ui/tushios_tokens.py"
+  "TushiOSLight.colors::file://$startdir/kde/TushiOSLight.colors"
+  "TushiOSDark.colors::file://$startdir/kde/TushiOSDark.colors"
+  "TushiOS.colorscheme::file://$startdir/kde/TushiOS.colorscheme"
+  "lookandfeel-light.json::file://$startdir/kde/look-and-feel/org.tushios.desktop/metadata.json"
+  "lookandfeel-dark.json::file://$startdir/kde/look-and-feel/org.tushios.dark.desktop/metadata.json"
+  "defaults-light::file://$startdir/kde/look-and-feel/org.tushios.desktop/contents/defaults"
+  "defaults-dark::file://$startdir/kde/look-and-feel/org.tushios.dark.desktop/contents/defaults"
+  "Splash.qml::file://$startdir/kde/look-and-feel/org.tushios.desktop/contents/splash/Splash.qml"
+  "desktoptheme-light.json::file://$startdir/kde/desktoptheme/tushios/metadata.json"
+  "desktoptheme-dark.json::file://$startdir/kde/desktoptheme/tushios-dark/metadata.json"
+  "grub-theme.txt::file://$startdir/grub/theme.txt"
+  "grub-background.png::file://$startdir/grub/background.png"
+  "menu_c.png::file://$startdir/grub/menu_c.png"
+  "select_c.png::file://$startdir/grub/select_c.png"
+  "tushios-sans-14.pf2::file://$startdir/grub/tushios-sans-14.pf2"
+  "tushios-sans-16.pf2::file://$startdir/grub/tushios-sans-16.pf2"
+  "tushios-sans-bold-16.pf2::file://$startdir/grub/tushios-sans-bold-16.pf2"
+  "tushios-sans-bold-32.pf2::file://$startdir/grub/tushios-sans-bold-32.pf2"
+  "sync-grub-theme::file://$startdir/grub/sync-grub-theme"
+  "tushios-grub-theme.hook::file://$startdir/hooks/tushios-grub-theme.hook"
+  "start-index.html::file://$startdir/start/index.html"
   'README.md'
   'LICENSE'
 )
@@ -83,9 +163,89 @@ sha256sums=('e60e23e8608dc933efe7febbf148877282f0b25451237d5428ff3afef5007801'
             '0328d7e567eeeba201fc7d097c7160240fbb886154d1591b01e711c33ab78470'
             '10504bfda8a3a9ade7330ec3aee20af83eb1071e4c1a0f460a99a8097caa1815'
             'cb26b11f70827ae596ccfe9ad56ab7394a0dc4617d4c99002117fce98a83b6ec'
-            '6a35f991ccd83c2f8576acadfbb0dc79a0edf91fbe90287af8d9c40986cbec49'
-            '4c680170e6a9bc826898d2e2adb110ba3b01d5d4a33e2058875b22bcff61f472'
-            '67b57f57505ef63ec34928a0d04298a8ae3761d7136e9d793d3113b5772b8d35'
+            '0d53fc46aac74dc9c4a73f86551577782ac22aa4fdb8261bea8c1af6766b65b7'
+            'a012f731c876f98793ace85bf34a05b2745e18c261e44d815fa73aeeecba3354'
+            '6176e257b9fba448b8463c32af99fdd193b96d0a9c3d4d5bb06830425beed07e'
+            '33e969a9c200ecfd8b614de2692d467447a85b1befd1b6923907df4a8acddadf'
+            'b453081ea4091e8da942615d8dcabe60536d78228d2651bba1c2d3c733324b37'
+            '264e8cdc161f8b9c146dcd1fffdd1a84005be4acb8608131e9dea475bc088d0e'
+            'a339ef59255b3833676cb8eaff2c4bf5dff1c6f9d1f0552b32fa4a98748853d7'
+            '9bf040c840270dab06d91594e67f92f25bc3c34928137beac55ef28a3e8d0cb7'
+            '1fd1dcb1c21c5bd2392ccb1bb43f35e1bafb5d71d94d84fe9aac876aa8781555'
+            '1bb010b39ad8536212fd922bf9baf0574185d07c422bad98543191b2838f6b93'
+            '82d79a555e501d9d3e9c35673b1e10cf1873ed22ebb28e78b083f1f4e9111b9a'
+            '03875f2d8c26ea372e9e81a23f3a355bb0dc8cff6a67f5d17f1efa32a92df767'
+            '6dfac13b94f07a9dbb7546de25d29dba0fad30a786680e9acee4cd5fa8ebcb83'
+            'd8f7870da541bbda743259179e88f1458ae8fd312748b5fda5b3aa07fb68251b'
+            '9ddfa13dcfd055a2806027cec3000efa31f35cb1bf7561a73676492a4558f487'
+            '0be8b0ad1aca6d58cc1df0ef4aac21dbae776c0d8158917013b4ae328c5dc717'
+            'c9e9fb3b26b713be8cae187d8ca08cfb6677d21a80c8702b85f7a97957ca2379'
+            '1c063e3c40ca8387936e279c38395f0781d48bd2697926e7777f10960a585eca'
+            '22d909f567a9574f739fa7703d5ce912ce85970f20e106917d4d2bae607fce7c'
+            'cd95c4058330604b152580a9d6b9c56dade811db17bd20be0deb0b834c57bc01'
+            'be32358d27a175efc8279bfe088ed1cef37ff49916e9fdb6dc8589955e625c01'
+            '8658f0556305ff5aa462a5bc182e64bde4d2e32b49e17032f2d496d539b1650b'
+            '8486a6018ba31ed309a7dd98179297765f90c8bcbba41b0c2ebb160d4fea4017'
+            'b8a440a0a88497055b228a63a3fb92a27db498570b3fd8a9acfe2e9ba51e827f'
+            'c8d0a8bd48cfd1bf4e76e2a0d751427c6db8e25087bf563c3be3f006f1bfa626'
+            '9ef3ca3a9f06efb1d0d6e71ad295a09b003a32b6cb25fff7865c3bf0b3e970ea'
+            '43176e38aea984c6e91cedba68bbda0ab00850a6b44e76f4fee1f68e52856663'
+            '8e756ad84187396f20abadedd61153f641c46d4623846edf78c625b0e13f2f02'
+            '231ac9a2e1dfd6b5e76a2cf5d63e503b6ec18f7652ad9602c1cdfad7275ca792'
+            'a78205a060720418d86df47f9cc02981fb82083f78f6a61d638fcc9c76d1dc14'
+            'a35971a4491e20899566f1b51d94af68bbc952db8b4f55aba98a67691046ae3c'
+            '7e61150755deec0784cd9c71ca4e6418b555430d7658c4452fd7d7ad369cd078'
+            '0e229330c487fec7d4def7d565980eccec76c85bb61e8a87ed16f53d234ccdee'
+            'a30d4f92d169303a0cd4f0450bc0aaf1ec38a2470d77327018f15d719219591b'
+            '065d2d6014e023f35064ee4a2312f2cd23af07531ad6b58363fd4ecf283db177'
+            '82d098b2598a121437ebc4d21efdc6978deb28fe42004a5706f7c1ac479efafe'
+            'f4f8e3a66bafaee6e4eb7ef2dad9eb929c4af4bba1200b7540c1e3f4c3d1a436'
+            '8ccde02952837d541d040f87aa396737e485fe6ecce1fc8e3d2feb05a96dce37'
+            '09697487aacd6f8a1dad6f52b1f455a85754a7b852149a88149534ba8e823a1e'
+            'e451125fd860327fbab6ce7947d679bade538dc0325440a53c866c7ba883a508'
+            '0519634e57d5a53a43ed8c0d37d6c86f53831d03e0ea7fe7f4f381a489b7615b'
+            'c0824ac8e2e9848b64922406e5f10b291372688f42c102b49acfa5d06b2e94b2'
+            '1cdef502be91a640c4e86906ba4840c2cd625a1b385ae510a4ea1d795628f82a'
+            'fe581e0a4d22b308a50882cddc1669b20b535ae78d7ab91b46f23202331e3902'
+            'c3d3305cb7e2c616b60e0ba7a0ecc71562d2fb17f031041b20053377600bac7c'
+            'fdf8f67620ae9b5f6700e15cdd5e75a399304ef9ff95d71c41bc4177264b0f1c'
+            '1dabcb3a1b061f8bdf446d355b65a504d2866aec20399c6be4ce09d09ebdb031'
+            '011b0c1bcc7390fe305dc41e5041bed737a6b18f4e14fb4ce6f7b3c24c05906a'
+            '6dba0ed98ce578344bf62294943856a79e4f58aaa5a78440ee4a67e967301e29'
+            'fed2ce266da4cec2c57eecfc201a6665569f4dbe4d71f76fe084ddfd67913a60'
+            '602742550a1afa52ab8ae9ea27b76eda1db8438a903007ea9ff0860d7644d1dc'
+            'c03d4fbe6abb1110a0f713de02cb2b482f000e11831ad4bb367b9656ec213f09'
+            '55250c2b08f7083671fa979163da3a7b5a5553945d57a6022a99b4bff77976b9'
+            '55da5d1ad113c3dd2be36133d6cb038abb4a98e9cdb3db0082c24b14830b091c'
+            'b40f282a26a62cbb73566fe2eb3d12a525b2b8c53062f44932e021fbe7face25'
+            'bd838bd64e2d4f371c2b9b72c52977864d848996332d2e26b108721299890494'
+            '2dedef3f5f2abbc8b4fa5355653505b0b01ec3497c723ca48dc6977534ddc9c9'
+            'c0f83ccbd232919f4116f59a01b21d393694e165c4a4cd9ef88c33f90b5f9806'
+            'dc0c241be385d1457e3c8c7281de9945db8fc89afd4b285c7efdaed3619b0e49'
+            '2f03850c96e16b417537a2286ce8e8e4d3b60fbd9f29025e16dba82035275387'
+            'db2cb7aa9faddf03ad76355d62a23d0a92a09fa59e45ab4f6e43ce9e0124f3e8'
+            '1ee3c51d73392e1f5160776881b7ffac3f5870b2b47a63c425c41511a6105c23'
+            'fca6484e8372719886bb2a98cb7c383c9c4affdbf1f7c7ea01667f0e8e98d154'
+            'd77f93056a4127c54e976f7af01ce77616f4baaa9d54b2fa7c3629c23612c0a7'
+            '045ffff6897c6ff8368537b9e5692d67ea980e7716c8f5cba1e8eec84895a651'
+            '6c378eda3179f763382ad354c8ed772ad196dab30a9a7667f5d170382c62ccb1'
+            '26c24c153058c70cbf8f93dd5ec6d0fe31b208b4c1dc0394705cbd5a953f85ff'
+            '1326135d645119eb8639afd218b42ad08fc2d8ee98a515aedd7babdbe0bea543'
+            '3d57c5a5cb7f04159e28c9ffbdd9b5efcb6f2a7be51afa53797f6cf9fe653459'
+            'b0a98e778982c57baf463c700f8be036daf59bfaf9492c6b546436ede5d0b7a1'
+            '67e58a196e2525f37f958a0c0a831f1b48549b75b26f7e976d604b5d4332a67c'
+            '03ca9171725422c17142db81dcc20b144991549a962b686caa1e90a6828af05d'
+            'c814bf6ce5384e0b0f67c919e1ce89638b9287c93638e036c13fb42f9816c795'
+            '8ed01c9b3c7a11fec8a22f0f0a203aa86def2dd1607f3ce5130b15ba1a549822'
+            'fdde105e66c171c3a469d0ce57370f60e72d38c8e12ae07584e22f1636849112'
+            'f4dab5f77355112270f85410a484981d2f7404db2ddde8c3c6136bdc845e5adb'
+            '44885486d827a0ccca7d66c17a30cb03065b0f94f365fcf604cc48486653ce7a'
+            'e53c44c8532099ae0022bab27d191e558256a477d91b6442c210512cf01f1f22'
+            '5c21dded0ae327408d112b3486d85c2156ad807f67efac8c0a0e25824306ca32'
+            '9ae4c6d40e9c94e9ca92d1129886f71a889d1281bcde773aa12a291b0ea1add8'
+            'daa5bed83f0e957c3fc54f8adf23f89ee60a118bb0230928c9b5d50a538521de'
+            'f6c7772f35c2fcb409798adf84ada8e2a680f44a720d3510e3331a481ebf3020'
+            '378d5394e3a6bfb968fa86d3e9ef4da1c3cf78b21762f411cb5e1511ff11299e'
             '2c82d420bead8b7587d5e58fe390c1dcae3c6793fe184810d801837212ba066a')
 
 package() {
@@ -119,11 +279,12 @@ package() {
   install -Dm644 "$srcdir/wallpaper.png" "$pkgdir/usr/share/backgrounds/tushios/default.png"
   install -Dm644 "$srcdir/wallpaper-metadata.json" \
     "$pkgdir/usr/share/wallpapers/TushiOS/metadata.json"
-  install -Dm644 "$srcdir/wallpaper.png" \
+  install -d "$pkgdir/usr/share/wallpapers/TushiOS/contents/images"
+  ln -s /usr/share/backgrounds/tushios/default.png \
     "$pkgdir/usr/share/wallpapers/TushiOS/contents/images/1920x1080.png"
   install -Dm644 "$srcdir/wallpaper-3840x2160.png" \
     "$pkgdir/usr/share/backgrounds/tushios/default-3840x2160.png"
-  install -Dm644 "$srcdir/wallpaper-3840x2160.png" \
+  ln -s /usr/share/backgrounds/tushios/default-3840x2160.png \
     "$pkgdir/usr/share/wallpapers/TushiOS/contents/images/3840x2160.png"
 
   # Tema SDDM (Qt 6 / Plasma 6). L'attivazione ([Theme] Current=tushios)
@@ -131,7 +292,8 @@ package() {
   install -Dm644 "$srcdir/Main.qml"         "$pkgdir/usr/share/sddm/themes/tushios/Main.qml"
   install -Dm644 "$srcdir/metadata.desktop" "$pkgdir/usr/share/sddm/themes/tushios/metadata.desktop"
   install -Dm644 "$srcdir/theme.conf"       "$pkgdir/usr/share/sddm/themes/tushios/theme.conf"
-  install -Dm644 "$srcdir/wallpaper.png"    "$pkgdir/usr/share/sddm/themes/tushios/background.png"
+  ln -s /usr/share/backgrounds/tushios/default.png \
+    "$pkgdir/usr/share/sddm/themes/tushios/background.png"
   install -Dm644 "$srcdir/tushios.svg"      "$pkgdir/usr/share/sddm/themes/tushios/logo.svg"
 
   # Tema Plymouth (logo, wordmark, barra progresso), NON attivato (vedi README).
@@ -147,7 +309,69 @@ package() {
   install -Dm644 "$srcdir/tushios.svg"   "$pkgdir/usr/share/tushios/branding/logo.svg"
   install -Dm644 "$srcdir/tushios.png"   "$pkgdir/usr/share/tushios/branding/logo.png"
   install -Dm644 "$srcdir/wallpaper.svg" "$pkgdir/usr/share/tushios/branding/wallpaper.svg"
-  install -Dm644 "$srcdir/wallpaper.png" "$pkgdir/usr/share/tushios/branding/wallpaper.png"
+  ln -s /usr/share/backgrounds/tushios/default.png \
+    "$pkgdir/usr/share/tushios/branding/wallpaper.png"
+
+
+  # --- ISO13 identita' visiva (I1-I8) -----------------------------------
+  # Icone famiglia: stessa squircle del logo, glifo per app.
+  for app in recovery emergency gaming windows updater installer; do
+    install -Dm644 "$srcdir/tushios-$app.svg" \
+      "$pkgdir/usr/share/icons/hicolor/scalable/apps/tushios-$app.svg"
+    for size in 16 22 24 32 48 64 128 256; do
+      install -Dm644 "$srcdir/tushios-$app-$size.png" \
+        "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/tushios-$app.png"
+    done
+  done
+
+  # Design system: token generati da palette.json + modulo UI condiviso
+  # importato dalle app tushios-* (niente costanti ricopiate).
+  install -Dm644 "$srcdir/tushios_tokens.py" "$pkgdir/usr/share/tushios/ui/tushios_tokens.py"
+  install -Dm644 "$srcdir/tushios_ui.py"     "$pkgdir/usr/share/tushios/ui/tushios_ui.py"
+
+  # Schemi colore KDE TushiOS Light/Dark + Konsole navy (generati).
+  install -Dm644 "$srcdir/TushiOSLight.colors" "$pkgdir/usr/share/color-schemes/TushiOSLight.colors"
+  install -Dm644 "$srcdir/TushiOSDark.colors"  "$pkgdir/usr/share/color-schemes/TushiOSDark.colors"
+  install -Dm644 "$srcdir/TushiOS.colorscheme" "$pkgdir/usr/share/konsole/TushiOS.colorscheme"
+
+  # Temi Plasma (colori palette, fallback Breeze per gli SVG) e temi
+  # globali Light/Dark con splash TushiOS (ksplash) incluso.
+  install -Dm644 "$srcdir/desktoptheme-light.json" "$pkgdir/usr/share/plasma/desktoptheme/tushios/metadata.json"
+  install -Dm644 "$srcdir/TushiOSLight.colors"     "$pkgdir/usr/share/plasma/desktoptheme/tushios/colors"
+  install -Dm644 "$srcdir/desktoptheme-dark.json"  "$pkgdir/usr/share/plasma/desktoptheme/tushios-dark/metadata.json"
+  install -Dm644 "$srcdir/TushiOSDark.colors"      "$pkgdir/usr/share/plasma/desktoptheme/tushios-dark/colors"
+  for variant in light dark; do
+    if [ "$variant" = light ]; then id=org.tushios.desktop; else id=org.tushios.dark.desktop; fi
+    base="$pkgdir/usr/share/plasma/look-and-feel/$id"
+    install -Dm644 "$srcdir/lookandfeel-$variant.json" "$base/metadata.json"
+    install -Dm644 "$srcdir/defaults-$variant"         "$base/contents/defaults"
+    install -Dm644 "$srcdir/Splash.qml"                "$base/contents/splash/Splash.qml"
+    install -Dm644 "$srcdir/tushios.png"               "$base/contents/splash/images/logo.png"
+  done
+
+  # Tema GRUB installato: copia canonica qui, sincronizzata in /boot da
+  # postinstall e dall'hook pacman a ogni aggiornamento del branding.
+  install -Dm644 "$srcdir/grub-theme.txt"      "$pkgdir/usr/share/grub/themes/tushios/theme.txt"
+  install -Dm644 "$srcdir/grub-background.png" "$pkgdir/usr/share/grub/themes/tushios/background.png"
+  install -Dm644 "$srcdir/menu_c.png"          "$pkgdir/usr/share/grub/themes/tushios/menu_c.png"
+  install -Dm644 "$srcdir/select_c.png"        "$pkgdir/usr/share/grub/themes/tushios/select_c.png"
+  for font in tushios-sans-14 tushios-sans-16 tushios-sans-bold-16 tushios-sans-bold-32; do
+    install -Dm644 "$srcdir/$font.pf2" "$pkgdir/usr/share/grub/themes/tushios/$font.pf2"
+  done
+  install -Dm755 "$srcdir/sync-grub-theme" "$pkgdir/usr/lib/tushios-branding/sync-grub-theme"
+  install -Dm644 "$srcdir/tushios-grub-theme.hook" \
+    "$pkgdir/usr/share/libalpm/hooks/tushios-grub-theme.hook"
+
+  # Wallpaper varianti: chiaro (pacchetto Plasma) e lockscreen scurito.
+  install -Dm644 "$srcdir/wallpaper-light.png" "$pkgdir/usr/share/backgrounds/tushios/light.png"
+  install -Dm644 "$srcdir/wallpaper-lock.png"  "$pkgdir/usr/share/backgrounds/tushios/lock.png"
+  install -Dm644 "$srcdir/wallpaper-light-metadata.json" \
+    "$pkgdir/usr/share/wallpapers/TushiOSChiaro/metadata.json"
+  install -Dm644 "$srcdir/wallpaper-light.png" \
+    "$pkgdir/usr/share/wallpapers/TushiOSChiaro/contents/images/1920x1080.png"
+
+  # Pagina iniziale Firefox locale (policy in airootfs la dichiara).
+  install -Dm644 "$srcdir/start-index.html" "$pkgdir/usr/share/tushios/start/index.html"
 
   install -Dm644 "$srcdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$srcdir/LICENSE"   "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

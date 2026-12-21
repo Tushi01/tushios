@@ -1,0 +1,12 @@
+# TushiOS (ISO13 I4): dopo un aggiornamento di tushios-branding, la
+# copia del tema GRUB in /boot segue quella canonica in /usr/share.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = usr/share/grub/themes/tushios/*
+
+[Action]
+Description = Aggiorno il tema di avvio TushiOS...
+When = PostTransaction
+Exec = /usr/lib/tushios-branding/sync-grub-theme

@@ -471,5 +471,20 @@ class HelperMockTest(unittest.TestCase):
         self.assertNotIn("pc-di-tushi", proc.stdout)
 
 
+class TestIconaPropria(unittest.TestCase):
+    """ISO13 G5: icona propria scopribile, non generica di sistema."""
+
+    def test_desktop_icona_tushios_emergency(self):
+        root = Path(__file__).resolve().parent.parent
+        desktop = (root / "tushios-emergency.desktop").read_text()
+        self.assertIn("Icon=tushios-emergency", desktop)
+        # L'icona la installa tushios-branding (famiglia ISO13):
+        # installarla anche qui = conflitto file in pacstrap.
+        pkgbuild = (root / "PKGBUILD").read_text()
+        self.assertIn("'tushios-branding'", pkgbuild)
+        self.assertNotIn("hicolor/scalable/apps/tushios-emergency.svg",
+                         pkgbuild)
+
+
 if __name__ == "__main__":
     unittest.main()

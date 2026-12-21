@@ -32,7 +32,23 @@
 # Niente fsck, niente NTFS, mount solo di partizioni FAT/exFAT/ext4
 # non gia' montate in sola lettura; se montiamo noi, smontiamo noi
 # dopo sync. Un fallimento ovunque = si tiene la copia in /run.
+#
+# Privacy (dichiarata in docs/PRIVACY.md, audit ISO13 E S4): il dump
+# contiene log di sistema (journal/dmesg: possono esserci hostname,
+# nomi utente, SSID, IP, label dischi). Limiti applicati qui:
+# - automatico SOLO in live (timer con ConditionKernelCommandLine=
+#   archisolabel); su installato sano nessun dump automatico e
+#   nessuna scrittura su USB: a mano resta possibile per assistenza;
+# - /run/tushios 0700 e dump 0600 (mai world-readable);
+# - redazione minima: hostname, MAC, seriali, SSID mascherati
+#   (best-effort, non una garanzia: trattare il file come privato);
+# - retention: un solo file, sovrascritto a ogni scatto/boot; in
+#   /run sparisce al riavvio; sulla USB resta finche' non lo
+#   cancelli tu (fallo dopo l'assistenza);
+# - opt-out: parametro kernel tushios.nobootlog oppure file
+#   /etc/tushios/no-bootlog (crealo vuoto): niente raccolta.
 set -u
+umask 077
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 log() { printf '[tushios-bootlog] %s\n' "$*"; }
@@ -40,7 +56,15 @@ RUN_DIR=/run/tushios
 DUMP="$RUN_DIR/bootlog.txt"
 MAX_BYTES=2097152
 
-install -d -m 0755 "$RUN_DIR" 2>/dev/null || exit 0
+# Opt-out dichiarato: niente raccolta, niente file.
+if grep -qs 'tushios.nobootlog' /proc/cmdline \
+        || [ -e /etc/tushios/no-bootlog ]; then
+    log "opt-out attivo (tushios.nobootlog o /etc/tushios/no-bootlog): salto"
+    exit 0
+fi
+
+install -d -m 0700 "$RUN_DIR" 2>/dev/null || exit 0
+chmod 0700 "$RUN_DIR" 2>/dev/null || true
 exec 9>"$RUN_DIR/bootlog.lock" 2>/dev/null || exit 0
 flock -n 9 || { log "gia' in corso, salto"; exit 0; }
 
@@ -97,11 +121,40 @@ collect() {
     timeout 30 journalctl -b --no-pager -o short-iso 2>/dev/null | tail -n 3000
 }
 
+# Su installato sano niente dump automatico: se la sessione grafica
+# e' attiva e non ci sono unit fallite, gli scatti del timer (che
+# comunque gira solo in live) non devono lasciare log in giro.
+# A mano per assistenza: TUSHIOS_BOOTLOG_FORCE=1 tushios-bootlog
+# (oppure systemctl start su sistema con problemi: li' il gate passa).
+if ! is_live && [ "${TUSHIOS_BOOTLOG_FORCE:-}" != "1" ]; then
+    dm_state=$(timeout 10 systemctl is-active display-manager.service 2>/dev/null)
+    failed=$(timeout 10 systemctl --failed --no-legend --plain 2>/dev/null | head -n1)
+    if [ "$dm_state" = "active" ] && [ -z "$failed" ]; then
+        log "sistema installato sano: nessun dump (privacy); per assistenza TUSHIOS_BOOTLOG_FORCE=1"
+        exit 0
+    fi
+fi
+
+# Redazione minima best-effort prima di scrivere ovunque.
+redact() {
+    host=$(hostname 2>/dev/null)
+    sed -E \
+        -e 's/([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}/<mac>/g' \
+        -e 's/((serial|SerialNumber|UUID|uuid)[=: ]+)[^ ,]+/\1<redatto>/g' \
+        -e 's/(SSID[=: ]+)[^ ,]+/\1<redatto>/g' \
+        -e "s/${host:-__nessun_hostname__}/<hostname>/g"
+}
+
 tmp="$RUN_DIR/.bootlog.tmp"
-collect > "$tmp" 2>/dev/null
-head -c "$MAX_BYTES" "$tmp" > "$DUMP" 2>/dev/null
+{ echo "ATTENZIONE PRIVACY: rapporto diagnostico con log di sistema."
+  echo "Trattalo come privato, condividilo solo con chi ti assiste"
+  echo "e cancellalo dopo l'assistenza. Opt-out: tushios.nobootlog"
+  echo "in cmdline o file vuoto /etc/tushios/no-bootlog."
+  collect
+} > "$tmp" 2>/dev/null
+redact < "$tmp" | head -c "$MAX_BYTES" > "$DUMP" 2>/dev/null
 rm -f "$tmp"
-chmod 0644 "$DUMP" 2>/dev/null || true
+chmod 0600 "$DUMP" 2>/dev/null || true
 log "dump in $DUMP ($(stat -c%s "$DUMP" 2>/dev/null || echo '?') byte, uptime $(cut -d. -f1 /proc/uptime)s)"
 
 # --- Scrittura su supporto persistente, best-effort.
@@ -133,7 +186,7 @@ write_to_device() {
         return 1
     fi
     mnt="$RUN_DIR/bootlog-mnt"
-    install -d -m 0755 "$mnt" 2>/dev/null || return 1
+    install -d -m 0700 "$mnt" 2>/dev/null || return 1
     if timeout 15 mount -t "$fstype" -o rw,noatime "$dev" "$mnt" 2>/dev/null; then
         write_to_dir "$mnt" && rc=0
         timeout 15 umount "$mnt" 2>/dev/null \
@@ -146,7 +199,15 @@ write_to_device() {
 
 saved=0
 
-# 1. Partizione dedicata TUSHIOS-LOG.
+# Su installato MAI scrittura automatica su supporto rimovibile:
+# il dump resta in /run (0600, sparisce al riavvio) e lo copia
+# l'utente se serve per assistenza.
+if ! is_live; then
+    log "sistema installato: dump solo in $DUMP (0600), nessuna copia su USB"
+    exit 0
+fi
+
+# 1. Partizione dedicata TUSHIOS-LOG (solo live).
 dev=$(timeout 10 blkid -L TUSHIOS-LOG 2>/dev/null | head -n1)
 if [ -n "$dev" ]; then
     fstype=$(timeout 10 blkid -o value -s TYPE "$dev" 2>/dev/null)

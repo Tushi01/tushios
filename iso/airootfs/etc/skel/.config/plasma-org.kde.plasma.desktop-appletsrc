@@ -59,7 +59,8 @@ PreloadWeight=0
 
 [Containments][1][Wallpaper][org.kde.image][General]
 FillMode=2
-Image=file:///usr/share/backgrounds/tushios/default.png
+# Pacchetto wallpaper Plasma: Plasma sceglie 1920 o 3840 da solo.
+Image=/usr/share/wallpapers/TushiOS
 
 [Containments][2]
 activityId=

@@ -1,0 +1,23 @@
+# TushiOS (ISO13 G3, audit A/M2): default notifiche dichiarati, non
+# "qualunque cosa faccia upstream". Chiavi verificate nei kcfg di
+# plasma-workspace 6.8.4 (notificationsettings /
+# notifications_donotdisturbsettings, file plasmanotifyrc).
+# Popup 8 s invece di 5: utenti ex-Windows, tempo di leggere e cliccare.
+# Le critiche passano anche in Non disturbare; le priorita' basse non
+# sporcano la cronologia. DND automatico a schermo intero / condiviso /
+# duplicato: giochi e presentazioni senza popup (come Windows Focus).
+# Le eccezioni per-app upstream (Spectacle, PowerDevil, VLC, Klipper)
+# stanno in /etc/xdg/plasmanotifyrc e restano valide: KConfig fonde.
+[Notifications]
+PopupTimeout=8000
+ShowPopupTimeout=true
+CriticalInDndMode=true
+LowPriorityPopups=true
+LowPriorityHistory=false
+PopupPosition=CloseToWidget
+
+[DoNotDisturb]
+WhenFullscreen=true
+WhenScreenSharing=true
+WhenScreensMirrored=true
+NotificationSoundsMuted=false

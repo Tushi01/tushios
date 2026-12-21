@@ -27,10 +27,9 @@ strings:
   versionedName: TushiOS 0.1-alpha
   shortVersionedName: TushiOS 0.1-alpha
   bootloaderEntryName: TushiOS
-  productUrl: https://example.invalid/tushios
-  supportUrl: https://example.invalid/tushios/support
-  knownIssuesUrl: https://example.invalid/tushios/issues
-  releaseNotesUrl: https://example.invalid/tushios/releases
+  # Nessun URL: il progetto non ha ancora un sito. Mai placeholder
+  # visibili all'utente (ISO13 I6): le chiavi *Url si aggiungono qui
+  # solo quando puntano a pagine reali.
 
 images:
   productLogo: logo.svg

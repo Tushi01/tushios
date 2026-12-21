@@ -1,0 +1,38 @@
+# Tema globale TushiOS chiaro (ISO13 I3): un clic imposta schema colore,
+# tema Plasma, icone, cursore, splash, sfondo desktop e blocco schermo.
+# Il greeter di blocco resta quello Plasma (autenticazione provata):
+# brandizzato via wallpaper bloom + schema colore + avatar, niente QML
+# di autenticazione custom.
+[kdeglobals][General]
+AccentColor=37,99,235
+ColorScheme=TushiOSLight
+
+[kdeglobals][Icons]
+Theme=Papirus
+
+[kdeglobals][KDE]
+SingleClick=false
+widgetStyle=Breeze
+
+[plasmarc][Theme]
+name=tushios
+
+[kwinrc][org.kde.kdecoration2]
+library=org.kde.breeze
+theme=Breeze
+
+[kcminputrc][Mouse]
+cursorSize=24
+cursorTheme=breeze_cursors
+
+[ksplashrc][KSplash]
+Engine=KSplashQML
+Theme=org.tushios.desktop
+
+[kscreenlockerrc][Greeter][Wallpaper][org.kde.image][General]
+FillMode=2
+Image=file:///usr/share/backgrounds/tushios/lock.png
+PreviewImage=file:///usr/share/backgrounds/tushios/lock.png
+
+[Wallpaper]
+Image=/usr/share/wallpapers/TushiOS

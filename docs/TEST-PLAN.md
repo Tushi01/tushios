@@ -1,15 +1,29 @@
 # TushiOS — Piano di test
 
+> **Stato: vivo · Aggiornato: 2026-12-20 (ISO12) · Vale per: v0.1-alpha**
+> Indice documenti: `docs/INDEX.md`.
+>
 > Riferimento: `docs/NOTION-SPEC.md` (Fase 5, §4 criticità) e
-> `docs/ROADMAP-CHECKLIST.md`. Nessun test è stato ancora eseguito: serve la
-> prima ISO avviabile (task F1-6; build-env e repo `[tushios]` con Calamares
-> compilato da AUR sono i prerequisiti, vedi `docs/QA-NOTES.md` R1–R2).
+> `docs/ROADMAP-CHECKLIST.md`. I test **sono** stati eseguiti (ISO1–ISO12):
+> risultati veri in `docs/TEST-REPORT.md`, stato corrente in `docs/STATUS.md`,
+> matrice di validazione dell'ISO corrente in §8.1 di questo piano.
 > Ogni esecuzione va registrata con il template in §9 (o un report bug §10).
 >
-> Allineamento v0.1-alpha (2026-12-19): **niente sessione X11** (Plasma 6.8
-> Wayland-only, `plasma-x11-session` rimosso da Arch) e **niente Plymouth**
-> (rimosso dai pacchetti, tema dormiente): nessuno dei due è oggetto di test
-> né criterio di uscita per questa versione.
+> Fatti correnti (non più quelli del 2026-12-19): **Plymouth è in ISO da
+> ISO4** ed è oggetto di test (T-LIVE-01); sessione Plasma **Wayland-only**
+> (niente sessione X11 utente), ma da ISO12 il **greeter SDDM è Wayland**
+> con fallback per-boot `tushios.greeter=x11` (foto ASUS X541U: greeter
+> Xorg core dump su ibrido Intel+NVIDIA, §7 T-GREET-*).
+>
+> **Vocabolario unico degli esiti** (piano, report, autotest, release):
+> `PASS` eseguito con evidenza · `FAIL` eseguito e fallito · `WARN`
+> eseguito con riserva dichiarata · `SKIP` non applicabile a questa
+> modalità · `NOT TESTED` mai eseguito o evidenza insufficiente (mai
+> lasciare la cella vuota: vuoto = dimenticato) · `BLOCCATO` eseguito
+> ma impedito da un limite dichiarato (es. desktop irraggiungibile in
+> TCG). Un PASS di una ISO precedente **non si eredita**: contenuto
+> identico ≠ runtime identico. Host-side/mock/chroot/ISO fast-test si
+> etichettano col loro livello, non sono PASS runtime.
 
 ## 1. Ambienti e matrice
 
@@ -24,6 +38,20 @@ Combinazioni obbligatorie per `v0.1-alpha` (QEMU/KVM; VirtualBox come extra):
 | M5 | UEFI | 4 GB | 60 GB | 2 vCPU | Disco ampio su RAM minima (snapshot, Flatpak) |
 | M6 | VirtualBox UEFI | 4 GB | 20 GB | 2 vCPU | Compatibilità hypervisor alternativo (spec Fase 5) |
 
+Livelli di validazione (la matrice M1–M6 è l'ideale; questi sono i
+minimi dichiarati, audit ISO13 area F P0-1):
+
+| Livello | Richiede | Serve a |
+|---|---|---|
+| Promozione interna | Contenuto/pkglist (T-BUILD-01) + unit `scripts/run-unit-tests.sh` (T-UNIT-01) + autotest live/installato + boot UEFI e BIOS su ambiente dichiarato (firmware/RAM/accel) | Dire «questa ISO è la corrente» senza mentire |
+| Alpha locale | Promozione interna + Calamares end-to-end UEFI/Btrfs (T-INS-01) e BIOS (T-INS-03) + LUKS + update/rollback su installato vero (T-UPD-01..03) | Installarla su un PC proprio con backup |
+| Alpha pubblica | Alpha locale + gate `docs/RELEASE-GATES.md` G1 (repo firmato, hardware reale, report release generato) | Darla a terzi |
+
+Livelli economici sotto il boot GUI (P0-2): contenuto/statico e unit
+girano in minuti senza VM; il boot GUI in TCG è strutturalmente
+inaffidabile da ISO6 (llvmpipe) e un suo FAIL va dichiarato BLOCCATO/
+limite emulatore finché KVM o hardware non lo confermano o smentiscono.
+
 Note:
 
 - Disco sempre vuoto/nuovo salvo dual-boot simulato (§5), formato qcow2.
@@ -35,6 +63,13 @@ Note:
   - BIOS: stesso comando senza `-bios`.
   - Audio in VM: `-audiodev` + `-device intel-hda -device hda-output` (o
     equivalente); senza device audio il test T-LIVE-03 è «non eseguibile», non «superato».
+
+### Contenuto e unit (senza VM, a ogni build)
+
+| ID | Test | Verifica | Atteso |
+|---|---|---|---|
+| T-BUILD-01 | Contenuto ISO | pkglist dentro la ISO (`scripts/release-report.py`), file critici in squashfs, versioni `tushios-*` = PKGBUILD/repo, niente TrustAll nel pacman.conf distribuito, dimensione vs target | Conteggio pacchetti e versioni registrati con SHA256; scostamenti = FAIL |
+| T-UNIT-01 | Unit pacchetti | `scripts/run-unit-tests.sh` (tutti i `tushios-*`) | 0 pacchetti FAIL; gli skipped (es. GUI senza PyQt6) dichiarati, non PASS silenziosi |
 
 ## 2. Test live (da ISO, senza installare) — T-LIVE
 
@@ -107,14 +142,96 @@ Misure indicative da registrare (non soglie rigide finché non c'è baseline):
 | T-PERF-05 | Baloo/indicizzazione | `balooctl status`, CPU a riposo | Indicizzazione limitata a Home o disattivata su 4 GB |
 | T-PERF-06 | Peso ISO e disco | `ls -lh out/*.iso`, `df -h` post-install | ISO 2,5–3,5 GB (spec §4); installazione base lascia spazio utile su 20 GB |
 
-## 7. Test non coperti da VM (da pianificare a parte)
+## 7. Superfici ISO10–ISO12 e test non coperti da VM
+
+Ogni feature entrata dopo ISO4 ha qui il suo caso (prima di ISO13
+entravano senza): presenza binari è coperta da autotest APP-09/APP-10,
+questi casi chiedono l'uso vero.
+
+| ID | Test | Verifica | Atteso |
+|---|---|---|---|
+| T-GREET-01 | Greeter Wayland su ibrido | Boot live/installato su Intel+NVIDIA (ASUS X541U): SDDM Wayland, autologin live, layout tastiera IT | Greeter e desktop raggiunti; niente core dump Xorg (FAIL ISO10) |
+| T-GREET-02 | Fallback greeter X11 | Boot con `tushios.greeter=x11` e voce nomodeset/Grafica sicura | Greeter X11 usato solo per quel boot; boot successivo torna Wayland |
+| T-WIN-01 | App Windows (.exe) | Doppio clic su un installer .exe vero → handler tushios-windows → Wine | Installazione guidata in italiano, app avviabile, errori umani |
+| T-WIN-02 | Giochi Windows/umu | Ricetta gioco o .exe gioco via umu/GE-Proton | Avvio o errore dichiarato; niente configurazione tecnica esposta |
+| T-GAME-01 | Gaming opt-in | tushios-gaming: installazione guidata Steam/Heroic/Lutris + GameMode | Installa solo su richiesta; niente preinstallato silenzioso |
+| T-EMERG-01 | Emergency da live | Dalla live USB: riparazione/rollback/GRUB su installato che non parte | Sistema riparato o errore chiaro; target non corrotto |
+| T-REC-01 | Recovery GUI | tushios-recovery su installato: rollback snapshot e reset KDE | Rollback/reset completati da GUI, dati utente intatti |
+| T-A11Y-01 | Orca | Scorciatoia Orca da tastiera, sintesi vocale attiva | Screen reader parte e legge; disattivabile |
+| T-BACKUP-01 | Backup (kup) | Configurazione backup da welcome/kup, primo backup e ripristino file | Backup creato e file ripristinato |
+
+Non coperti da VM (da pianificare a parte):
 
 - Hardware fisico: laptop + PC 4 GB con Wi-Fi reale (F5-4) — driver, sospensione, tasti Fn, batteria.
-- GPU NVIDIA reale: comportamento Wayland (nessun fallback X11 in v0.1-alpha), `nvidia-open`/`nvidia-open-lts` dal benvenuto, parametri KWin/mesa in caso di problemi.
+- GPU NVIDIA reale: greeter Wayland (T-GREET-01) e sessione, `nvidia-open`/`nvidia-open-lts` dal benvenuto, parametri KWin/mesa in caso di problemi.
 - Secure Boot (non richiesto v1): solo documentazione `sbctl` da verificare.
-- Stampanti (`print-manager`/`system-config-printer`), Bluetooth (`bluez`).
+- Stampanti (`print-manager`/`system-config-printer`), Bluetooth (`bluez`), scanner, KDE Connect.
 
-## 8. Criteri di uscita v0.1-alpha
+## 8. Matrice di validazione ISO corrente e criteri di uscita
+
+### 8.1 Matrice ISO13 (2026-12-20 sera)
+
+ISO `tushios-2026.12.20-230205-0679632-x86_64.iso`, SHA256
+`3661f9b276ac4e86854a522cb95787b9039519c2756aae3ed57da994e33de644`,
+3.246.342.144 byte (3,02 GiB), 1188 pacchetti (pkglist dentro la ISO).
+Contenuto 59 PASS/0 FAIL (`test-evidence/build/rebuild-13/`), unit
+271 PASS. VM smoke QEMU UEFI TCG: Plymouth PASS, nero dopo Plymouth
+(limite noto llvmpipe), desktop NOT TESTED. Riprova ASUS X541U in attesa: perciò quasi tutto il runtime è onestamente NOT TESTED, anche
+dove ISO precedenti avevano PASS. Questa tabella è la fonte che
+`scripts/release-report.py` legge per il report di release: a ogni
+nuova ISO si riscrive, celle vuote vietate.
+
+| ID | Esito | Evidenza/note |
+|---|---|---|
+| T-BUILD-01 | PASS | ISO13 contenuto 59 PASS/0 FAIL (greeter Wayland, voci boot, ICD lib32, temi, versioni tushios-*); pkglist 1188 pkg; check-pkglist ok, nvidia-utils assente |
+| T-UNIT-01 | PASS | Sorgenti 2026-12-20: `scripts/run-unit-tests.sh` 271 test, 20 skipped (GUI, PyQt6 assente sull'host), 0 FAIL. Non è runtime ISO |
+| T-LIVE-01 | WARN | ISO13 QEMU UEFI TCG: Plymouth a schermo ~45 s, poi nero (limite llvmpipe noto ISO9-11); desktop non raggiunto in TCG |
+| T-LIVE-02 | NOT TESTED | Desktop ISO13 mai raggiunto (TCG); serve KVM/hardware |
+| T-LIVE-03 | NOT TESTED | Audio mai udibile in VM (nessun device) |
+| T-LIVE-04 | NOT TESTED | Rete/Wi-Fi ISO12 mai provati |
+| T-LIVE-05 | NOT TESTED | Discover/Flathub: installazione app reale mai registrata |
+| T-LIVE-06 | NOT TESTED | ufw ISO12 non verificato a runtime |
+| T-LIVE-07 | NOT TESTED | zram ISO12 non verificato a runtime |
+| T-LIVE-08 | NOT TESTED | App principali mai aperte su ISO12 |
+| T-LIVE-09 | NOT TESTED | Logout/greeter ISO12 mai provati (vedi T-GREET-01) |
+| T-LIVE-10 | NOT TESTED | Utente live ISO12 non verificato a runtime |
+| T-LIVE-11 | NOT TESTED | Spegnimento/riavvio live ISO12 mai provati |
+| T-INS-01 | NOT TESTED | Calamares end-to-end mai completata su nessuna ISO (buco principale) |
+| T-INS-02 | NOT TESTED | Installazione ext4 mai eseguita |
+| T-INS-03 | NOT TESTED | Installazione BIOS mai completata |
+| T-INS-04 | NOT TESTED | Post-installazione da Calamares mai verificata |
+| T-INS-05 | NOT TESTED | Dual-boot Windows (anche simulato) mai eseguito |
+| T-INS-06 | NOT TESTED | Partizionamento manuale mai eseguito |
+| T-INS-07 | NOT TESTED | Locale post-installazione mai verificato da Calamares |
+| T-INS-08 | NOT TESTED | Installazione offline mai eseguita |
+| T-INS-09 | NOT TESTED | Errori utente Calamares mai provati |
+| T-UPD-01 | NOT TESTED | Update su installato da Calamares mai eseguito (host-side ISO5/6 non conta) |
+| T-UPD-02 | NOT TESTED | Snapshot pre/post su installato vero mai verificati |
+| T-UPD-03 | NOT TESTED | Rollback da GRUB su installato vero mai completato |
+| T-UPD-04 | NOT TESTED | Aggiornamento interrotto mai provato |
+| T-UPD-05 | NOT TESTED | Notifica aggiornamenti mai registrata |
+| T-UPD-06 | NOT TESTED | Kernel post-installazione ISO12 non verificato (pkglist: linux-lts 6.18.68-2) |
+| T-PERF-01 | NOT TESTED | Tempo boot ISO12 mai misurato in condizioni valide |
+| T-PERF-02 | NOT TESTED | RAM a riposo ISO12 mai misurata |
+| T-PERF-03 | NOT TESTED | Carico tipico 4 GB mai provato su ISO12 |
+| T-PERF-04 | NOT TESTED | Effetti KDE sotto carico mai provati |
+| T-PERF-05 | NOT TESTED | Baloo su 4 GB mai verificato |
+| T-PERF-06 | PASS | ISO13 3.246.342.144 byte = 3,02 GiB, dentro target 2,5–3,5 GB (zstd squashfs + niente nvidia-utils) |
+| T-GREET-01 | NOT TESTED | Fix greeter Wayland in ISO12/13 (statico PASS), riprova X541U in attesa (ISO10: FAIL core dump Xorg) |
+| T-GREET-02 | NOT TESTED | Fallback `tushios.greeter=x11`/nomodeset solo test host-side |
+| T-WIN-01 | NOT TESTED | Installer .exe veri mai provati (solo `wine cmd` in chroot ISO10) |
+| T-WIN-02 | NOT TESTED | umu/GE-Proton mai provati a runtime |
+| T-GAME-01 | NOT TESTED | Gaming GUI e2e mai provata in VM/hardware |
+| T-EMERG-01 | NOT TESTED | Emergency da live mai provata su target vero |
+| T-REC-01 | NOT TESTED | Recovery GUI e2e mai provata (unit verdi) |
+| T-A11Y-01 | NOT TESTED | Orca mai provata a runtime |
+| T-BACKUP-01 | NOT TESTED | Backup kup mai eseguito |
+
+Lettura: ISO12 è **buildata e verificata nel contenuto**, non
+validata a runtime. Promozione interna (§1) non ancora raggiunta:
+mancano boot UEFI/BIOS e autotest su questa ISO.
+
+### 8.2 Criteri di uscita v0.1-alpha
 
 Tutti obbligatori, salvo deroga scritta nelle note di rilascio:
 
@@ -122,20 +239,23 @@ Tutti obbligatori, salvo deroga scritta nelle note di rilascio:
 - [ ] T-INS-01 (UEFI/Btrfs) e T-INS-03 (BIOS) superati; T-INS-04 senza regressioni.
 - [ ] T-INS-05 dual-boot simulato superato (variante dichiarata nel report).
 - [ ] T-UPD-01, T-UPD-02, T-UPD-03 superati almeno una volta su M2.
-- [ ] T-PERF-01…T-PERF-03 registrati su M1; ISO entro 3,5 GB (o deroga motivata).
+- [ ] T-GREET-01 superato su hardware ibrido reale (o deroga con fallback dichiarato).
+- [ ] T-BUILD-01 e T-UNIT-01 PASS sull'ISO rilasciata; autotest senza FAIL e WARN sotto tetto dichiarato (`--strict` in promozione).
+- [ ] T-PERF-01…T-PERF-03 registrati su M1; ISO entro 3,5 GB (o deroga motivata: oggi FAIL, vedi T-PERF-06).
 - [ ] Nessun bug bloccante aperto (boot/installazione/login/dati); bug noti elencati nelle note di rilascio.
 - [ ] SHA256 pubblicato; firma GPG se chiave disponibile (F0-4), altrimenti deroga esplicita.
-- [ ] `docs/quickstart.md` presente e coerente con la ISO rilasciata.
+- [ ] Report di release generato con `scripts/release-report.py` (versione/commit/SHA/byte/pacchetti/test/hardware/problemi noti).
+- [ ] `docs/QUICKSTART.md` presente e coerente con la ISO rilasciata.
 
 ## 9. Template report esecuzione test
 
 ```markdown
-### Run <data> — ISO <nome file> — SHA256 <hash>
-- Matrice: M<n> (firmware/RAM/disco) · Host: <...> · QEMU: <versione>
+### Run <data> — ISO <nome file> — SHA256 <hash> — build-id <id>
+- Matrice: M<n> (firmware/RAM/disco) · Host: <...> · QEMU: <versione> · Accel: KVM/TCG
 - Tester: <nome/agente>
-| ID test | Esito (ok/fail/bloccato/non eseguibile) | Note/evidenza |
+| ID test | Esito (PASS/FAIL/WARN/SKIP/NOT TESTED/BLOCCATO) | Note/evidenza |
 |---|---|---|
-| T-LIVE-01 | | |
+| T-XXX-00 | NOT TESTED | (esempio: mai lasciare vuoto) |
 - Bug aperti da questa run: <link/ID>
 ```
 

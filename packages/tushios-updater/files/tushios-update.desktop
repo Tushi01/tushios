@@ -14,7 +14,7 @@ Comment[en]=Check and install updates with verification and a safety snapshot
 # --pause: la finestra resta aperta a fine aggiornamento, così l'esito
 # (riavvio consigliato / errori) si legge prima che il terminale si chiuda.
 Exec=/usr/bin/tushios-update --apply --pause
-Icon=system-software-update
+Icon=tushios-updater
 Terminal=true
 Categories=System;Settings;
 Keywords=aggiornamenti;update;pacman;flatpak;snapshot;ripristina;

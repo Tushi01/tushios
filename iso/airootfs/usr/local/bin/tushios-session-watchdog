@@ -19,10 +19,26 @@
 #              sempre solo-Intel se presente;
 #   livello 3: greeter SDDM senza autologin (diagnosi manuale),
 #              con l'env del livello 2 per il login manuale.
+# Greeter vs sessione (ISO13 G1): greeter e sessione girano entrambi
+# kwin_wayland, ma con uid diversi (greeter=utente sddm, sessione=
+# utente reale). La salute conta SOLO kwin/plasmashell di sessione:
+# un greeter vivo con autologin/sessione mai partiti e' un
+# fallimento rapido (FAST_FAIL), non "visto qualcosa" fino
+# all'HARD_DEADLINE, e il crash-loop conta solo pid di sessione
+# (quello del greeter ha un conteggio suo). Se il display server
+# del greeter muore (mai visto o crash-loop), UNA volta per boot il
+# watchdog alterna il greeter Wayland<->X11 (override
+# 95-tushios-greeter-fallback.conf, rimosso al boot successivo;
+# niente flip verso Wayland con nomodeset: senza DRM e' impossibile)
+# e riavvia SDDM, senza consumare un livello sessione. L'env dei
+# livelli 1-2 arriva anche al kwin del greeter (wrapper
+# tushios-greeter-compositor la legge con allowlist).
 # Se anche il livello 3 non porta a una sessione sana (greeter
-# grigio/morto, login manuale mai riuscito), scrive UNA volta per
-# boot su tty2/tty3 un messaggio di soccorso in italiano: login
-# live senza password, comandi utili, voci di boot da provare.
+# grigio/morto, login manuale mai riuscito), UNA volta per boot:
+# ferma SDDM (rilascia DRM/VT), assicura getty@tty3, scrive su
+# tty2/tty3 un messaggio di soccorso in italiano e COMMUTA il VT
+# con chvt 3: l'utente deve trovarsi davanti alla console, non
+# restare sullo schermo nero/grigio a indovinare Ctrl+Alt+F3.
 # Le stesse istruzioni brevi sono in /etc/issue (prima del login
 # su console) e /etc/motd (dopo il login).
 # L'env di fallback va in /run/tushios/session-fallback.env e lo
@@ -55,6 +71,12 @@ RUN_ENV=${TUSHIOs_WD_RUN_ENV:-/run/tushios/session-fallback.env}
 VAR_ENV=${TUSHIOs_WD_VAR_ENV:-/var/lib/tushios/session-fallback.env}
 SDDM_CONF_DIR=${TUSHIOs_WD_SDDM_CONF_DIR:-/etc/sddm.conf.d}
 SDDM_FALLBACK_CONF=$SDDM_CONF_DIR/99-tushios-session-fallback.conf
+# Override greeter watchdog: 95- sta dopo il 90- di
+# tushios-greeter-select (cmdline) e prima del 99- livello 3;
+# sezioni diverse, l'unico conflitto e' DisplayServer col 90- e
+# vince l'ultimo letto (ordine alfabetico conf.d).
+GREETER_FLIP_CONF=${TUSHIOs_WD_GREETER_FLIP_CONF:-$SDDM_CONF_DIR/95-tushios-greeter-fallback.conf}
+GREETER_FLIP_MARKER=${TUSHIOs_WD_GREETER_FLIP_MARKER:-/run/tushios/greeter-flip-done}
 SYSTEMCTL=${TUSHIOs_WD_SYSTEMCTL:-systemctl}
 PGREP=${TUSHIOs_WD_PGREP:-pgrep}
 POLL=${TUSHIOs_WD_POLL:-5}
@@ -64,8 +86,15 @@ GREETER_WAIT=${TUSHIOs_WD_GREETER_WAIT:-900} # greeter idle (no autologin)
 STABLE_POLLS=${TUSHIOs_WD_STABLE_POLLS:-3}   # poll sani consecutivi
 MAX_KWIN_PIDS=${TUSHIOs_WD_MAX_KWIN_PIDS:-3}  # pid kwin distinti = crash loop
 L3_WAIT=${TUSHIOs_WD_L3_WAIT:-120}   # greeter manuale L3: attesa login sano
+GREETER_DEAD_AFTER=${TUSHIOs_WD_GREETER_DEAD_AFTER:-30} # display greeter sparito: grazia passaggio a sessione
 TTY_DEVS=${TUSHIOs_WD_TTY_DEVS:-"/dev/tty2 /dev/tty3"}
 TTY_MARKER=${TUSHIOs_WD_TTY_MARKER:-/run/tushios/tty-fallback-shown}
+TTY_VT=${TUSHIOs_WD_TTY_VT:-3}      # VT della console di soccorso
+CHVT=${TUSHIOs_WD_CHVT:-chvt}       # pacchetto kbd (in base)
+# Uid del greeter (utente sddm). Vuoto/non risolvibile = distinzione
+# impossibile: si degrada al comportamento storico (ogni kwin conta
+# come sessione, niente flip greeter) invece di indovinare.
+GREETER_UID=${TUSHIOs_WD_GREETER_UID:-$(id -u sddm 2>/dev/null || true)}
 
 nofallback() { grep -qw 'tushios.nofallback' "$CMDLINE" 2>/dev/null; }
 
@@ -112,7 +141,47 @@ autologin_user() { # ultimo User= in [Autologin] tra i conf, o vuoto
 }
 
 # --- salute sessione ----------------------------------------------------
-pid_of() { "$PGREP" -x "$1" 2>/dev/null | head -n 1; }
+pids_of() { "$PGREP" -x "$1" 2>/dev/null; }
+pid_of() { pids_of "$1" | head -n 1; }
+
+# Uid reale di un pid da /proc/<pid>/status. Vuoto se illeggibile
+# (processo uscito, mock senza status): chi chiama degrada a
+# "sessione" come nel comportamento storico.
+pid_uid() { awk '/^Uid:/{print $2; exit}' "$PROC/$1/status" 2>/dev/null; }
+
+is_greeter_pid() { # $1=pid: vero solo con uid greeter noto e uguale
+  [ -n "$GREETER_UID" ] || return 1
+  [ "$(pid_uid "$1")" = "$GREETER_UID" ]
+}
+
+# Classifica i processi grafici di questo poll. Imposta:
+#   S_KWIN  pid kwin di sessione (uid != greeter) o vuoto
+#   S_SHELL pid plasmashell (esiste solo in sessione) o vuoto
+#   G_ALIVE 1 se il greeter e' presente (kwin/X/sddm-helper uid sddm)
+#   D_ALIVE 1 se il display server del greeter e' vivo (kwin/X uid
+#           sddm; sddm-helper da solo puo' restare vivo a display morto)
+#   G_PIDS  pid display-server greeter visti in questo poll
+# sddm-helper gira sia per il greeter (uid sddm) sia per la sessione
+# (uid utente): conta come greeter solo con uid sddm.
+classify() {
+  local pid name
+  S_KWIN=""; S_SHELL=""; G_ALIVE=0; D_ALIVE=0; G_PIDS=""
+  for pid in $(pids_of kwin_wayland); do
+    if is_greeter_pid "$pid"; then G_ALIVE=1; D_ALIVE=1; G_PIDS="$G_PIDS $pid"
+    elif [ -z "$S_KWIN" ]; then S_KWIN=$pid; fi
+  done
+  S_SHELL=$(pid_of plasmashell)
+  # Display server X11 del greeter (fallback tushios.greeter=x11):
+  # il processo si chiama Xorg o X a seconda del percorso.
+  for name in Xorg X sddm-helper; do
+    for pid in $(pids_of "$name"); do
+      if is_greeter_pid "$pid"; then
+        G_ALIVE=1
+        [ "$name" = sddm-helper ] || { D_ALIVE=1; G_PIDS="$G_PIDS $pid"; }
+      fi
+    done
+  done
+}
 
 # kwin ha aperto una scheda con display connesso? Se nessuna scheda
 # ha display connessi (VM, nomodeset) il controllo non si applica.
@@ -130,18 +199,35 @@ kwin_on_connected() { # $1=pid kwin
   return 1
 }
 
-# Attende sessione sana. Ritorna: 0 sana, 1 fallita, 2 greeter idle
-# (nessuna sessione tentata entro GREETER_WAIT, solo no-autologin).
+session_healthy_now() { # controllo istantaneo, niente attese
+  classify
+  [ -n "$S_KWIN" ] && [ -n "$S_SHELL" ] && kwin_on_connected "$S_KWIN"
+}
+
+# Attende sessione sana. Ritorna: 0 sana, 1 sessione fallita,
+# 2 greeter idle (nessuna sessione tentata entro l'attesa, solo
+# no-autologin), 3 greeter fallito (display server mai visto o in
+# crash-loop: candidato al flip Wayland<->X11). Il greeter vivo da
+# solo NON e' "visto qualcosa": senza sessione in autologin scatta
+# FAST_FAIL anche col greeter sano (autologin rotto), e al livello 3
+# l'attesa L3_WAIT e' reale anche col kwin del greeter vivo.
 wait_healthy() { # $1=autologin(0/1) $2=attesa idle senza autologin
-  local t=0 stable=0 seen=0 kwin_pids="" n_pids kpid spid
+  local t=0 stable=0 session_seen=0 greeter_seen=0 display_seen=0 display_absent=0
+  local kwin_pids="" greeter_pids="" n_pids pid
   local idle_wait=${2:-$GREETER_WAIT}
   while :; do
-    kpid=$(pid_of kwin_wayland); spid=$(pid_of plasmashell)
-    [ -n "$kpid" ] || [ -n "$spid" ] && seen=1
-    if [ -n "$kpid" ]; then
-      case " $kwin_pids " in *" $kpid "*) ;; *) kwin_pids="$kwin_pids $kpid" ;; esac
+    classify
+    [ -n "$S_KWIN" ] || [ -n "$S_SHELL" ] && session_seen=1
+    [ "$G_ALIVE" -eq 1 ] && greeter_seen=1
+    if [ "$D_ALIVE" -eq 1 ]; then display_seen=1; display_absent=0
+    else display_absent=$((display_absent+POLL)); fi
+    if [ -n "$S_KWIN" ]; then
+      case " $kwin_pids " in *" $S_KWIN "*) ;; *) kwin_pids="$kwin_pids $S_KWIN" ;; esac
     fi
-    if [ -n "$kpid" ] && [ -n "$spid" ] && kwin_on_connected "$kpid"; then
+    for pid in $G_PIDS; do
+      case " $greeter_pids " in *" $pid "*) ;; *) greeter_pids="$greeter_pids $pid" ;; esac
+    done
+    if [ -n "$S_KWIN" ] && [ -n "$S_SHELL" ] && kwin_on_connected "$S_KWIN"; then
       stable=$((stable+1))
       [ "$stable" -ge "$STABLE_POLLS" ] && return 0
     else
@@ -149,15 +235,44 @@ wait_healthy() { # $1=autologin(0/1) $2=attesa idle senza autologin
     fi
     n_pids=$(printf '%s' "$kwin_pids" | wc -w)
     if [ "$n_pids" -ge "$MAX_KWIN_PIDS" ] && [ "$stable" -eq 0 ]; then
-      log "kwin crash-loop ($n_pids pid distinti in ${t}s)"; return 1
+      log "kwin sessione crash-loop ($n_pids pid distinti in ${t}s)"; return 1
     fi
-    if [ "$seen" -eq 0 ]; then
-      if [ "$1" = 1 ] && [ "$t" -ge "$FAST_FAIL" ]; then
-        log "nessuna sessione dopo ${t}s (greeter/autologin morti?)"; return 1
+    n_pids=$(printf '%s' "$greeter_pids" | wc -w)
+    if [ -n "$GREETER_UID" ] && [ "$session_seen" -eq 0 ] \
+       && [ "$n_pids" -ge "$MAX_KWIN_PIDS" ]; then
+      log "display server greeter crash-loop ($n_pids pid distinti in ${t}s)"; return 3
+    fi
+    if [ "$session_seen" -eq 0 ]; then
+      if [ "$greeter_seen" -eq 0 ]; then
+        # Ne' greeter ne' sessione: display server mai partito.
+        # In autologin e senza autologin uguale: non e' idle, senza
+        # greeter l'utente non puo' nemmeno tentare il login.
+        if [ -n "$GREETER_UID" ] && [ "$t" -ge "$FAST_FAIL" ]; then
+          log "greeter mai visto dopo ${t}s (display server morto?)"; return 3
+        fi
+        if [ -z "$GREETER_UID" ] && [ "$1" = 1 ] && [ "$t" -ge "$FAST_FAIL" ]; then
+          log "nessuna sessione dopo ${t}s (greeter/autologin morti?)"; return 1
+        fi
+        if [ "$1" = 0 ] && [ "$t" -ge "$idle_wait" ]; then return 2; fi
+      elif [ -n "$GREETER_UID" ] && [ "$display_seen" -eq 0 ] \
+           && [ "$t" -ge "$FAST_FAIL" ]; then
+        # sddm-helper presente ma display server mai partito entro
+        # FAST_FAIL: e' il greeter il morto, candidato al flip.
+        log "display server greeter mai visto dopo ${t}s (helper presente)"; return 3
+      elif [ -n "$GREETER_UID" ] && [ "$display_seen" -eq 1 ] \
+           && [ "$D_ALIVE" -eq 0 ] && [ "$display_absent" -gt "$GREETER_DEAD_AFTER" ]; then
+        # Display greeter visto e poi sparito senza sessione (login
+        # tentato e display morto, greeter crashato da idle): dopo
+        # la grazia per il passaggio greeter->sessione e' un
+        # fallimento del greeter, non idle ne' autologin rotto.
+        log "display greeter sparito da ${display_absent}s senza sessione"; return 3
+      elif [ "$1" = 1 ] && [ "$t" -ge "$FAST_FAIL" ]; then
+        log "greeter vivo ma nessuna sessione dopo ${t}s (autologin rotto?)"; return 1
+      elif [ "$1" = 0 ] && [ "$t" -ge "$idle_wait" ]; then
+        return 2
       fi
-      if [ "$1" = 0 ] && [ "$t" -ge "$idle_wait" ]; then return 2; fi
     elif [ "$t" -ge "$HARD_DEADLINE" ]; then
-      log "sessione non stabile dopo ${t}s (kwin=${kpid:-no} plasmashell=${spid:-no})"
+      log "sessione non stabile dopo ${t}s (kwin=${S_KWIN:-no} plasmashell=${S_SHELL:-no})"
       return 1
     fi
     sleep "$POLL"; t=$((t+POLL))
@@ -208,6 +323,43 @@ escalate() { # $1=livello -> 0 se applicato (SDDM riavviato)
   return 0
 }
 
+# --- flip greeter Wayland<->X11 (una volta per boot) --------------------
+# Solo su fallimento del display server (wait_healthy rc=3), mai su
+# sessione morta col greeter vivo: li' il greeter non e' il colpevole
+# dimostrato e i livelli 1-3 sono la strada. Il marker in /run
+# impedisce il secondo flip nello stesso boot; reset rimuove
+# l'override 95- solo se il marker e' assente (boot nuovo: /run
+# pulito, /etc persistente sull'installato), cosi' un restart del
+# watchdog a meta' boot non revoca il flip gia' applicato.
+flip_greeter() { # 0 se flip applicato (SDDM riavviato)
+  local target
+  if [ -e "$GREETER_FLIP_MARKER" ]; then
+    log "flip greeter gia' tentato in questo boot: non ripeto"; return 1
+  fi
+  mkdir -p "$(dirname "$GREETER_FLIP_MARKER")" 2>/dev/null
+  if grep -qw 'tushios.greeter=x11' "$CMDLINE" 2>/dev/null; then
+    if grep -qw 'nomodeset' "$CMDLINE" 2>/dev/null; then
+      log "greeter X11 morto ma nomodeset: flip a Wayland impossibile senza DRM, salto"
+      : >"$GREETER_FLIP_MARKER" 2>/dev/null; return 1
+    fi
+    target=wayland
+  else
+    target=x11-server
+  fi
+  : >"$GREETER_FLIP_MARKER" 2>/dev/null
+  mkdir -p "$SDDM_CONF_DIR" 2>/dev/null
+  {
+    printf '# Generato da tushios-session-watchdog (ISO13 G1): display\n'
+    printf '# server del greeter morto, flip una volta per boot.\n'
+    printf '# Rimosso automaticamente al boot successivo (reset).\n'
+    printf '[General]\nDisplayServer=%s\n' "$target"
+  } >"$GREETER_FLIP_CONF" || { log "scrittura $GREETER_FLIP_CONF fallita"; return 1; }
+  log "flip greeter: DisplayServer=$target (override 95-), riavvio SDDM"
+  timeout 30 "$SYSTEMCTL" restart sddm.service 2>/dev/null ||
+    log "restart sddm fallito/timeout (continuo a osservare)"
+  return 0
+}
+
 persisted_level() { # livello noto-buono se fingerprint coincide
   local lvl fp
   [ -r "$VAR_ENV" ] || { printf '0'; return; }
@@ -246,10 +398,15 @@ Comandi utili, dopo il login:
   sudo systemctl start tushios-bootlog.service
       salva il rapporto diagnostico (GPU, display, log)
 
+In live, per riparare un sistema installato:
+  tushios-emergency scan
 Se non riparte: riavvia e nel menu di avvio prova, in ordine:
   "Senza NVIDIA - solo Intel"
   "Grafica sicura (nomodeset)"
   "Avvio dettagliato (no Plymouth)"  (errori a video)
+  "Console di soccorso (senza grafica)"
+Su sistema installato le stesse voci sono nel submenu
+"TushiOS: avvio di soccorso".
 ================================================================
 EOF
 }
@@ -259,12 +416,34 @@ show_tty_fallback() {
   if [ -e "$TTY_MARKER" ]; then
     log "messaggio TTY gia' mostrato in questo boot: non ripeto"; return 0
   fi
+  # Ultimo controllo: se nel frattempo una sessione sana e' arrivata
+  # (login manuale lento al livello 3), non fermare nulla sotto
+  # l'utente. Senza sessione sana, fermare SDDM e' cio' che libera
+  # DRM/VT dallo schermo nero/grigio: scrivere il messaggio su una
+  # TTY mai commutata (comportamento pre-ISO13) non bastava.
+  if session_healthy_now; then
+    log "sessione sana arrivata nel frattempo: niente fallback TTY"; return 0
+  fi
   mkdir -p "$(dirname "$TTY_MARKER")" 2>/dev/null
   : >"$TTY_MARKER" 2>/dev/null
+  if timeout 20 "$SYSTEMCTL" stop sddm.service 2>/dev/null; then
+    log "sddm fermato per la console di soccorso (DRM/VT rilasciati)"
+  else
+    log "stop sddm fallito/timeout: provo comunque getty+chvt"
+  fi
+  timeout 10 "$SYSTEMCTL" start "getty@tty$TTY_VT.service" 2>/dev/null ||
+    log "start getty@tty$TTY_VT fallito (getty potrebbe esserci gia')"
   for dev in $TTY_DEVS; do
     tty_fallback_text >>"$dev" 2>/dev/null && shown="$shown $dev"
   done
   log "messaggio di soccorso scritto su:${shown:- nessuna TTY scrivibile}"
+  if timeout 10 "$CHVT" "$TTY_VT" 2>/dev/null; then
+    log "VT commutato su tty$TTY_VT (console di soccorso a video)"
+  elif [ "$TTY_VT" != 2 ] && timeout 10 "$CHVT" 2 2>/dev/null; then
+    log "chvt $TTY_VT fallito, VT commutato su tty2"
+  else
+    log "chvt fallito: console su tty2/tty3, commutare con Ctrl+Alt+F2/F3"
+  fi
 }
 
 run() {
@@ -286,13 +465,20 @@ run() {
       if [ "$level" -gt 0 ]; then write_env "$((level>2?2:level))" "$VAR_ENV"; else rm -f "$VAR_ENV"; fi
       return 0
     fi
+    if [ "$rc" -eq 3 ] && flip_greeter; then
+      # Greeter alternato: si riosserva allo stesso livello, il
+      # flip non consuma un livello sessione.
+      continue
+    fi
     if [ "$level" -ge 3 ]; then
       log "livelli 1-3 esauriti senza sessione sana: fallback umano su TTY"
       show_tty_fallback
       return 0
     fi
     if [ "$rc" -eq 2 ]; then log "greeter idle, nessuna sessione tentata: esco"; return 0; fi
-    # sessione fallita: prossimo livello, mai oltre il 3
+    # sessione fallita (o greeter fallito a flip esaurito): prossimo
+    # livello, mai oltre il 3. I livelli 1-2 aiutano anche il
+    # greeter: la sua env arriva al wrapper compositor.
     while [ "$level" -lt 3 ]; do
       level=$((level+1))
       escalate "$level" && break
@@ -301,8 +487,12 @@ run() {
 }
 
 reset() {
-  # il marker TTY resta: messaggio una sola volta per boot
+  # i marker TTY/flip restano: una sola volta per boot. L'override
+  # flip 95- si rimuove solo a marker assente (= boot nuovo, /run
+  # pulito): a meta' boot un restart del watchdog non deve revocare
+  # il greeter gia' alternato.
   rm -f "$RUN_ENV" "$SDDM_FALLBACK_CONF"
+  [ -e "$GREETER_FLIP_MARKER" ] || rm -f "$GREETER_FLIP_CONF"
   log "reset stato per-boot (env fallback e conf livello-3 rimossi)"
 }
 
@@ -314,7 +504,9 @@ selftest() {
   bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
   # sysfs finto: card0 i915 con eDP connesso, card1 nouveau senza uscite
   mkdir -p "$T/drm/card0/device" "$T/drm/card1/device" \
-           "$T/drm/card0-eDP-1" "$T/drm/card1-DP-1" "$T/sddm" "$T/proc/111/fd" "$T/proc/222/fd"
+           "$T/drm/card0-eDP-1" "$T/drm/card1-DP-1" "$T/sddm" \
+           "$T/proc/111/fd" "$T/proc/222/fd" "$T/proc/333" \
+           "$T/proc/444/fd" "$T/proc/555"
   ln -s ../../bus/pci/drivers/i915    "$T/drm/card0/device/driver"
   ln -s ../../bus/pci/drivers/nouveau "$T/drm/card1/device/driver"
   printf '0x8086\n' >"$T/drm/card0/device/vendor"
@@ -324,7 +516,13 @@ selftest() {
   printf '[Autologin]\nUser=tushios\nSession=plasma\n' >"$T/sddm/10-live.conf"
   printf 'quiet splash\n' >"$T/cmdline"
   ln -s /dev/dri/card0 "$T/proc/111/fd/5"; ln -s /dev/dri/card1 "$T/proc/222/fd/5"
-  # stub: stato in $T/state (0=morto,1=sano-intel,2=kwin-su-nouveau)
+  ln -s /dev/dri/card0 "$T/proc/444/fd/5"
+  # uid: sessione 1000, greeter 999 (TUSHIOs_WD_GREETER_UID sotto)
+  for pid in 111 222 333; do printf 'Uid:\t1000\t1000\t1000\t1000\n' >"$T/proc/$pid/status"; done
+  for pid in 444 555; do printf 'Uid:\t999\t999\t999\t999\n' >"$T/proc/$pid/status"; done
+  # stub: stato in $T/state (0=niente, 1=sano-intel, 2=kwin-su-nouveau,
+  # 3=solo greeter kwin, 4=greeter crash-loop, 5=solo greeter Xorg,
+  # 6=greeter poi sparito, 7=solo sddm-helper (display mai partito)
   printf '0\n' >"$T/state"; : >"$T/systemctl.log"; : >"$T/tty2"; : >"$T/tty3"
   cat >"$T/pgrep" <<EOF
 #!/bin/sh
@@ -332,78 +530,162 @@ s=\$(cat "$T/state")
 case "\$2:\$s" in
   kwin_wayland:1) echo 111 ;; plasmashell:1) echo 333 ;;
   kwin_wayland:2) echo 222 ;; plasmashell:2) echo 333 ;;
+  kwin_wayland:3) echo 444 ;;
+  kwin_wayland:4)
+    n=\$(cat "$T/gcrashn" 2>/dev/null || echo 600); n=\$((n+1))
+    echo "\$n" >"$T/gcrashn"; mkdir -p "$T/proc/\$n"
+    printf 'Uid:\t999\t999\t999\t999\n' >"$T/proc/\$n/status"; echo "\$n" ;;
+  Xorg:5) echo 555 ;;
+  kwin_wayland:6)
+    n=\$(cat "$T/gone" 2>/dev/null || echo 0); n=\$((n+1)); echo "\$n" >"$T/gone"
+    [ "\$n" -le 2 ] && echo 444 ;;
+  sddm-helper:7) echo 444 ;;
 esac
 EOF
   cat >"$T/systemctl" <<EOF
 #!/bin/sh
 echo "\$@" >>"$T/systemctl.log"
 n=\$(grep -c 'restart sddm' "$T/systemctl.log")
-[ -n "\${TUSHIOs_WD_TEST_HEAL:-}" ] && printf '1\n' >"$T/state"
-[ -n "\${TUSHIOs_WD_TEST_HEAL_AT:-}" ] && [ "\$n" -ge "\$TUSHIOs_WD_TEST_HEAL_AT" ] \
-  && printf '1\n' >"$T/state"
+hs="\${TUSHIOs_WD_TEST_HEAL_STATE:-1}"
+[ -n "\${TUSHIOs_WD_TEST_HEAL:-}" ] && printf '%s\n' "\$hs" >"$T/state"
+[ -n "\${TUSHIOs_WD_TEST_HEAL_AT:-}" ] && [ "\$n" -ge "\${TUSHIOs_WD_TEST_HEAL_AT}" ] \
+  && printf '%s\n' "\$hs" >"$T/state"
 exit 0
 EOF
-  chmod +x "$T/pgrep" "$T/systemctl"
+  cat >"$T/chvt" <<EOF
+#!/bin/sh
+echo "chvt \$@" >>"$T/systemctl.log"
+exit 0
+EOF
+  chmod +x "$T/pgrep" "$T/systemctl" "$T/chvt"
   wd() { # $@=modo ; env mock comune
     env TUSHIOs_WD_CMDLINE="$T/cmdline" TUSHIOs_WD_SYSFS_DRM="$T/drm" \
       TUSHIOs_WD_PROC="$T/proc" TUSHIOs_WD_RUN_ENV="$T/run.env" \
       TUSHIOs_WD_VAR_ENV="$T/var.env" TUSHIOs_WD_SDDM_CONF_DIR="$T/sddm" \
       TUSHIOs_WD_SYSTEMCTL="$T/systemctl" TUSHIOs_WD_PGREP="$T/pgrep" \
+      TUSHIOs_WD_CHVT="$T/chvt" TUSHIOs_WD_GREETER_UID=999 \
       TUSHIOs_WD_TTY_DEVS="$T/tty2 $T/tty3" TUSHIOs_WD_TTY_MARKER="$T/tty-shown" \
-      TUSHIOs_WD_POLL=1 TUSHIOs_WD_FAST_FAIL=1 TUSHIOs_WD_HARD_DEADLINE=2 \
+      TUSHIOs_WD_GREETER_FLIP_MARKER="$T/flip-done" \
+      TUSHIOs_WD_POLL=1 TUSHIOs_WD_FAST_FAIL="${FAST:-1}" \
+      TUSHIOs_WD_HARD_DEADLINE="${HARD:-2}" \
       TUSHIOs_WD_GREETER_WAIT=2 TUSHIOs_WD_L3_WAIT=1 TUSHIOs_WD_STABLE_POLLS=2 \
+      TUSHIOs_WD_GREETER_DEAD_AFTER=2 \
       TUSHIOs_WD_TEST_HEAL="${HEAL:-}" TUSHIOs_WD_TEST_HEAL_AT="${HEAL_AT:-}" \
+      TUSHIOs_WD_TEST_HEAL_STATE="${HEAL_STATE:-1}" \
       bash "$0" "$@" >"$T/out.log" 2>&1
   }
   restarts() { grep -c 'restart sddm' "$T/systemctl.log" || true; }
+  clean_state() {
+    rm -f "$T/var.env" "$T/run.env" "$T/tty-shown" "$T/flip-done" \
+      "$T/sddm/95-tushios-greeter-fallback.conf" \
+      "$T/sddm/99-tushios-session-fallback.conf"
+    : >"$T/systemctl.log"; : >"$T/tty2"; : >"$T/tty3"
+    printf '[Autologin]\nUser=tushios\nSession=plasma\n' >"$T/sddm/10-live.conf"
+    printf 'quiet splash\n' >"$T/cmdline"; HEAL= HEAL_AT= HEAL_STATE=1 FAST= HARD=
+  }
 
-  # 1. sessione sana subito: nessun restart, nessun env persistito
-  printf '1\n' >"$T/state"; HEAL= HEAL_AT= wd run
+  # 1. sessione sana subito: nessun intervento, nessun env persistito
+  clean_state; printf '1\n' >"$T/state"; wd run
   [ "$(restarts)" = 0 ] && [ ! -e "$T/var.env" ] && [ ! -e "$T/tty-shown" ] \
     && ok "sana subito: nessun intervento, nessun messaggio TTY" || bad "sana subito"
   # 2. kwin solo su nouveau (schermo nero) -> livello 1 solo-Intel, poi sana
-  printf '2\n' >"$T/state"; : >"$T/systemctl.log"; HEAL=1 HEAL_AT= wd run
+  clean_state; printf '2\n' >"$T/state"; HEAL=1 wd run
   grep -q '^KWIN_DRM_DEVICES=/dev/dri/card0$' "$T/run.env" && [ "$(restarts)" = 1 ] \
     && grep -q '^TUSHIOs_FALLBACK_LEVEL=1$' "$T/var.env" \
     && ok "kwin su nouveau: livello 1 solo-Intel, persistito" || bad "kwin su nouveau"
-  # 3. mai nessuna sessione: 1->2->3, greeter senza autologin,
-  #    poi messaggio di soccorso su tty2+tty3 e stop
-  rm -f "$T/var.env" "$T/run.env"; printf '0\n' >"$T/state"; : >"$T/systemctl.log"; HEAL= HEAL_AT= wd run
+  # 3. greeter vivo, sessione mai partita: FAST_FAIL (non hard deadline,
+  #    HARD=30) -> 1->2->3, niente flip greeter, poi stop sddm + chvt 3
+  #    + messaggio di soccorso, e stop.
+  clean_state; printf '3\n' >"$T/state"; HARD=30 wd run
   [ "$(restarts)" = 3 ] && grep -q '^User=$' "$T/sddm/99-tushios-session-fallback.conf" \
     && grep -q '^LIBGL_ALWAYS_SOFTWARE=1$' "$T/run.env" \
+    && [ ! -e "$T/sddm/95-tushios-greeter-fallback.conf" ] \
     && grep -q 'la sessione grafica non' "$T/tty2" \
     && grep -q '"tushios" senza password' "$T/tty2" \
     && grep -q 'sudo systemctl restart sddm' "$T/tty2" \
-    && grep -q 'journalctl -u sddm -u tushios-session-watchdog' "$T/tty2" \
-    && grep -q 'sudo systemctl start tushios-bootlog.service' "$T/tty3" \
-    && grep -q 'Senza NVIDIA' "$T/tty3" && grep -q 'Grafica sicura' "$T/tty3" \
-    && grep -q 'Avvio dettagliato' "$T/tty3" && [ -e "$T/tty-shown" ] \
-    && ok "mai partita: livelli 1-2-3, messaggio TTY, stop (niente loop)" || bad "mai partita"
-  # 3b. secondo run stesso boot (dopo reset): messaggio NON ripetuto
-  wd reset; printf '0\n' >"$T/state"; HEAL= HEAL_AT= wd run
+    && grep -q 'tushios-emergency scan' "$T/tty2" \
+    && grep -q 'Console di soccorso' "$T/tty3" \
+    && [ "$(grep -n 'stop sddm' "$T/systemctl.log" | cut -d: -f1)" \
+         -lt "$(grep -n 'chvt 3' "$T/systemctl.log" | cut -d: -f1)" ] \
+    && grep -q 'start getty@tty3' "$T/systemctl.log" \
+    && [ -e "$T/tty-shown" ] \
+    && ok "greeter vivo/sessione morta: L1-3, stop sddm, chvt 3, messaggio TTY" \
+    || bad "greeter vivo/sessione morta"
+  # 3b. secondo run stesso boot (dopo reset): messaggio/chvt NON ripetuti
+  wd reset; printf '3\n' >"$T/state"; HARD=30 wd run
   [ "$(grep -c 'la sessione grafica non' "$T/tty2")" = 1 ] \
-    && [ "$(grep -c 'la sessione grafica non' "$T/tty3")" = 1 ] \
-    && ok "messaggio TTY una sola volta per boot (niente spam)" || bad "anti-spam TTY"
+    && [ "$(grep -c 'chvt 3' "$T/systemctl.log")" = 1 ] \
+    && ok "fallback TTY una sola volta per boot (niente spam)" || bad "anti-spam TTY"
   # 4. reset rimuove stato per-boot e conf livello 3, marker resta
   wd reset
   [ ! -e "$T/run.env" ] && [ ! -e "$T/sddm/99-tushios-session-fallback.conf" ] \
     && [ -e "$T/tty-shown" ] \
     && ok "reset pulisce stato per-boot (marker TTY resta)" || bad "reset"
   # 5. tushios.nofallback: nessun intervento anche a sessione morta
-  printf 'quiet tushios.nofallback\n' >"$T/cmdline"; : >"$T/systemctl.log"; HEAL= HEAL_AT= wd run
+  clean_state; printf 'quiet tushios.nofallback\n' >"$T/cmdline"
+  printf '0\n' >"$T/state"; wd run
   [ "$(restarts)" = 0 ] && ok "tushios.nofallback disattiva" || bad "nofallback"
-  printf 'quiet splash\n' >"$T/cmdline"
   # 6. login manuale al livello 3 riesce: nessun messaggio TTY
-  rm -f "$T/var.env" "$T/run.env" "$T/tty-shown"; : >"$T/tty2"; : >"$T/tty3"
-  printf '0\n' >"$T/state"; : >"$T/systemctl.log"; HEAL= HEAL_AT=3 wd run
+  clean_state; printf '3\n' >"$T/state"; HEAL_AT=3 wd run
   [ "$(restarts)" = 3 ] && [ ! -e "$T/tty-shown" ] && [ ! -s "$T/tty2" ] \
     && grep -q '^TUSHIOs_FALLBACK_LEVEL=2$' "$T/var.env" \
     && ok "L3 manuale sano: nessun messaggio TTY, livello 2 persistito" || bad "L3 sano"
   # 7. greeter idle senza autologin: non riavvia SDDM sotto l'utente
-  rm -f "$T/var.env" "$T/sddm/99-tushios-session-fallback.conf"
-  printf '[Autologin]\nUser=\n' >"$T/sddm/10-live.conf"
-  printf '0\n' >"$T/state"; : >"$T/systemctl.log"; HEAL= HEAL_AT= wd run
+  clean_state; printf '[Autologin]\nUser=\n' >"$T/sddm/10-live.conf"
+  printf '3\n' >"$T/state"; wd run
   [ "$(restarts)" = 0 ] && ok "greeter idle (installato): nessun restart" || bad "greeter idle"
+  # 8. greeter mai visto (display server morto): flip a X11 una volta,
+  #    sessione sana dopo il flip, nessun livello sessione consumato.
+  #    Reset a meta' boot (marker presente) NON revoca l'override 95-;
+  #    a boot nuovo (marker assente) lo rimuove.
+  clean_state; printf '0\n' >"$T/state"; HEAL_AT=1 wd run
+  [ "$(restarts)" = 1 ] \
+    && grep -q '^DisplayServer=x11-server$' "$T/sddm/95-tushios-greeter-fallback.conf" \
+    && [ -e "$T/flip-done" ] && [ ! -e "$T/var.env" ] \
+    && ok "greeter morto: flip Wayland->X11, sana senza livelli" || bad "flip greeter"
+  wd reset
+  [ -e "$T/sddm/95-tushios-greeter-fallback.conf" ] \
+    && ok "reset meta' boot: override flip conservato" || bad "reset flip meta' boot"
+  rm -f "$T/flip-done"; wd reset
+  [ ! -e "$T/sddm/95-tushios-greeter-fallback.conf" ] \
+    && ok "reset boot nuovo: override flip rimosso" || bad "reset flip boot nuovo"
+  # 9. greeter in crash-loop: flip rapido senza aspettare FAST_FAIL
+  clean_state; printf '600\n' >"$T/gcrashn"; printf '4\n' >"$T/state"
+  FAST=30 HARD=60 HEAL_AT=1 wd run
+  [ "$(restarts)" = 1 ] \
+    && grep -q '^DisplayServer=x11-server$' "$T/sddm/95-tushios-greeter-fallback.conf" \
+    && ok "greeter crash-loop: flip a X11" || bad "greeter crash-loop"
+  # 10. installato senza autologin, greeter morto: NON e' idle, flip;
+  #     dopo il flip greeter vivo idle -> esce senza altri restart
+  clean_state; printf '[Autologin]\nUser=\n' >"$T/sddm/10-live.conf"
+  printf '0\n' >"$T/state"; HEAL_AT=1 HEAL_STATE=3 wd run
+  [ "$(restarts)" = 1 ] && [ ! -e "$T/tty-shown" ] \
+    && ok "installato greeter morto: flip, poi idle" || bad "installato greeter morto"
+  # 11. nomodeset + greeter X11 morto: niente flip a Wayland (no DRM),
+  #     si va ai livelli sessione
+  clean_state; printf 'quiet nomodeset plymouth.enable=0 tushios.greeter=x11\n' >"$T/cmdline"
+  printf '5\n' >"$T/state"; HEAL_AT=1 wd run
+  # stato 5 = greeter Xorg vivo, sessione morta: L1 poi sana
+  [ "$(restarts)" = 1 ] && [ ! -e "$T/sddm/95-tushios-greeter-fallback.conf" ] \
+    && grep -q '^TUSHIOs_FALLBACK_LEVEL=1$' "$T/var.env" \
+    && ok "greeter X11 vivo/sessione morta: livelli, niente flip" || bad "greeter X11 vivo"
+  clean_state; printf 'quiet nomodeset plymouth.enable=0 tushios.greeter=x11\n' >"$T/cmdline"
+  printf '0\n' >"$T/state"; HEAL_AT=1 wd run
+  [ "$(restarts)" = 1 ] && [ ! -e "$T/sddm/95-tushios-greeter-fallback.conf" ] \
+    && [ -e "$T/flip-done" ] \
+    && ok "nomodeset greeter morto: flip Wayland saltato, livelli" || bad "nomodeset flip"
+  # 12. display greeter visto e poi sparito senza sessione: flip
+  clean_state; printf '0\n' >"$T/gone"; printf '6\n' >"$T/state"
+  FAST=30 HARD=60 HEAL_AT=1 wd run
+  [ "$(restarts)" = 1 ] \
+    && grep -q '^DisplayServer=x11-server$' "$T/sddm/95-tushios-greeter-fallback.conf" \
+    && ok "display greeter sparito: flip a X11" || bad "display greeter sparito"
+  # 13. solo sddm-helper, display mai partito: flip, non livelli
+  clean_state; printf '7\n' >"$T/state"; HEAL_AT=1 wd run
+  [ "$(restarts)" = 1 ] \
+    && grep -q '^DisplayServer=x11-server$' "$T/sddm/95-tushios-greeter-fallback.conf" \
+    && [ ! -e "$T/var.env" ] \
+    && ok "helper senza display: flip a X11" || bad "helper senza display"
   printf 'selftest: %d PASS, %d FAIL\n' "$pass" "$fail"
   [ "$fail" -eq 0 ]
 }

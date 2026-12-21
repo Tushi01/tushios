@@ -1,0 +1,81 @@
+# TushiOS - tema GRUB del sistema INSTALLATO (ISO13 I4).
+# Stessa faccia del menu live (iso/grub/themes/tushios/theme.txt):
+# wallpaper bloom scurito, pannello navy, selezione blu, testi italiani.
+# Differenze deliberate: sottotitolo da sistema installato (non "prova e
+# installalo") e scrollbar attiva, perche' qui le voci possono crescere
+# (Windows in dual boot, snapshot, soccorso) e nessuna deve sparire.
+# Installato da tushios-branding in /usr/share/grub/themes/tushios/;
+# postinstall/hook lo sincronizzano in /boot/grub/themes/tushios/ e
+# GRUB_THEME in /etc/default/grub lo attiva a ogni grub-mkconfig.
+# I font .pf2 sono DejaVu Sans (grub-mkfont, subset Latin-1): limite
+# tecnico del bootloader, dichiarato (Inter non e' caricabile da GRUB).
+title-text: ""
+desktop-image: "background.png"
+desktop-color: "#070b1e"
+terminal-font: "TushiOS Sans Regular 16"
+terminal-box: "menu_*.png"
+
++ label {
+    top = 11%
+    left = 0
+    width = 100%
+    align = "center"
+    text = "TushiOS"
+    font = "TushiOS Sans Bold 32"
+    color = "#f8fafc"
+}
+
++ label {
+    top = 11%+52
+    left = 0
+    width = 100%
+    align = "center"
+    text = "Scegli come avviare il computer"
+    font = "TushiOS Sans Regular 16"
+    color = "#a8b3c7"
+}
+
++ boot_menu {
+    left = 27%
+    width = 46%
+    top = 32%
+    # 6 voci visibili come in live (308px): TushiOS, Opzioni avanzate,
+    # soccorso, Windows, snapshot... oltre, si scorre con le frecce e la
+    # scrollbar lo segnala (in live e' spenta perche' le voci sono fisse).
+    height = 308
+    item_font = "TushiOS Sans Regular 16"
+    selected_item_font = "TushiOS Sans Bold 16"
+    item_color = "#f4f7ff"
+    selected_item_color = "#ffffff"
+    item_height = 38
+    item_padding = 14
+    item_spacing = 8
+    menu_pixmap_style = "menu_*.png"
+    selected_item_pixmap_style = "select_*.png"
+    scrollbar = true
+    scrollbar_width = 8
+}
+
++ progress_bar {
+    id = "__timeout__"
+    left = 27%
+    width = 46%
+    top = 32%+328
+    height = 24
+    font = "TushiOS Sans Regular 14"
+    text_color = "#a8b3c7"
+    fg_color = "#22d3ee"
+    bg_color = "#0b1533"
+    border_color = "#1e40af"
+    text = "Avvio automatico tra %d secondi"
+}
+
++ label {
+    top = 100%-46
+    left = 0
+    width = 100%
+    align = "center"
+    text = "Usa le frecce per scegliere, Invio per avviare, E per modificare le opzioni"
+    font = "TushiOS Sans Regular 14"
+    color = "#a8b3c7"
+}

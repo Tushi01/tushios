@@ -1,0 +1,5 @@
+# TushiOS (ISO13 I5): splash di sessione TushiOS (logo su blu notte,
+# tema in tushios-branding look-and-feel), non Breeze stock.
+[KSplash]
+Engine=KSplashQML
+Theme=org.tushios.desktop

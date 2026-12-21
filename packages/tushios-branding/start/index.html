@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- Pagina iniziale TushiOS per Firefox (ISO13 I8): locale, nessuna
+     richiesta di rete finche' l'utente non cerca o clicca un link.
+     Colori palette.json (sorgente unica). -->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>TushiOS</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 22px;
+    font-family: "Inter", "Noto Sans", sans-serif; color: #f8fafc;
+    background: linear-gradient(135deg, #070b1e 0%, #0b1533 55%, #141038 100%); }
+  img.logo { width: 112px; height: 112px; }
+  h1 { margin: 0; font-size: 34px; }
+  p { margin: 0; color: #a8b3c7; font-size: 16px; }
+  form { display: flex; width: min(560px, 86vw); }
+  input[type="search"] { flex: 1; padding: 14px 20px; font-size: 16px;
+    color: #f8fafc; background: #131e42; border: 1px solid #2b3a6e;
+    border-radius: 999px 0 0 999px; outline: none; }
+  input[type="search"]:focus { border-color: #22d3ee; }
+  button { padding: 14px 24px; font-size: 16px; font-weight: 600;
+    color: #ffffff; border: none; border-radius: 0 999px 999px 0;
+    background: linear-gradient(90deg, #2563eb, #7c3aed); cursor: pointer; }
+  nav { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  nav a { color: #67e8f9; text-decoration: none; padding: 9px 18px;
+    border: 1px solid #2b3a6e; border-radius: 999px; background: #131e42; }
+  nav a:hover { border-color: #2563eb; }
+</style>
+</head>
+<body>
+  <img class="logo" src="file:///usr/share/pixmaps/tushios.png" alt="TushiOS">
+  <h1>Benvenuto in TushiOS</h1>
+  <p>Cerca sul web oppure parti da uno di questi collegamenti.</p>
+  <form action="https://www.google.com/search" method="get">
+    <input type="search" name="q" placeholder="Cerca sul web" autofocus>
+    <button type="submit">Cerca</button>
+  </form>
+  <nav>
+    <a href="https://flathub.org/it">App su Flathub</a>
+    <a href="https://wiki.archlinux.org/title/Main_page_(Italiano)">Aiuto e guide</a>
+  </nav>
+</body>
+</html>

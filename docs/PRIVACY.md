@@ -1,6 +1,7 @@
 # Privacy in TushiOS — dichiarazione tecnica
 
-Ultima verifica sul repository: 2026-12-20. Da ri-verificare a ogni release
+Ultima verifica sul repository: 2026-12-20 (aggiornamento ISO13 G5:
+bootlog dichiarato e limitato, Gaming, Emergenza). Da ri-verificare a ogni release
 (gate G1.8 in [`RELEASE-GATES.md`](RELEASE-GATES.md)).
 
 > **Che cos'è questo documento.** È una dichiarazione tecnica e onesta di
@@ -41,6 +42,7 @@ Ultima verifica sul repository: 2026-12-20. Da ri-verificare a ogni release
 | Al primo avvio di Firefox | Mozilla (`addons.mozilla.org`, HTTPS) | Installazione automatica di uBlock Origin (blocca pubblicità e traccianti), dichiarata nella policy Firefox | È una scelta esplicita di TushiOS, dichiarata qui: vedi sezione Firefox |
 | Quando installi un programma Windows (.exe/.msi) | I siti ufficiali dei componenti scaricati dalle ricette di riparazione (es. Microsoft), solo se servono | Wine è preinstallato da ISO10 e gira in locale senza emulazione; analisi statica, semaforo e apprendimento sono **solo locali** (registro sul PC, nessuna telemetria). Ricette/auto-guarigione possono scaricare componenti gratuiti ufficiali tramite winetricks: il consenso è nell'avviso di fiducia una tantum prima della prima installazione. Il programma Windows stesso fa rete come farebbe su Windows e vede i tuoi file: installa solo da siti ufficiali |
 | Solo se premi "Scarica il supporto giochi" in Programmi Windows (ISO11) | GitHub (HTTPS, release ufficiali GloriousEggroll) e, al primo avvio di un gioco, i server del runtime Steam Linux (umu-launcher) | Scaricare GE-Proton11-19 pinnato (circa 600 MB, verificato con checksum prima dell'estrazione) per i giochi Windows; nessun download silenzioso e nessuna telemetria TushiOS. Dimensioni estratte/runtime da misurare al gate hardware |
+| Solo se premi «Installa» in TushiOS Gaming (opt-in, conferma con fonte/dimensione) | Mirror Arch (HTTPS) per Steam/Lutris/GameMode/MangoHud/gamescope; Flathub (HTTPS) per Heroic | Installare i launcher di gioco scelti da te (mai preinstallati, mai silenziosi); poi valgono le regole di Steam/Epic/GOG e dei giochi, che vedono i tuoi file come su Windows | Helper pkexec con allowlist chiusa, `-Syu` completo; Heroic Flatpak di sistema come in Discover. La modalità Gaming (profilo prestazioni, «Non disturbare», GameMode per-gioco) è solo locale: stato in `~/.config/tushios/gaming.json`, nessuna rete |
 | Quando navighi / cerchi | I siti che visiti; Google come motore di ricerca predefinito | Navigazione normale | Puoi cambiare motore di ricerca nelle impostazioni di Firefox |
 
 A queste si aggiungono le connessioni normali di qualsiasi PC in rete:
@@ -127,7 +129,31 @@ Questi dati non lasciano il computer (a meno che non li copi tu):
   che scegli tu, in locale. TushiOS non ha backup cloud.
 - **Preferenze del benvenuto** (es. "non mostrare più") in
   `~/.config/`, e uno stamp tecnico in `/var/lib/tushios/` che ricorda
-  che Flathub è già stato configurato.
+  che Flathub è già stato configurato. Anche lo stato della modalità
+  Gaming sta in locale (`~/.config/tushios/gaming.json`, permessi 600).
+- **Rapporto diagnostico di avvio (bootlog).** Solo nella **sessione
+  live** TushiOS salva automaticamente, nei primi 10 minuti, un file
+  `tushios-bootlog.txt` sulla chiavetta USB (partizione `TUSHIOS-LOG`
+  o FAT della stessa chiavetta): serve a capire perché un PC vero non
+  arriva al desktop (schermo nero) quando non si può leggere nulla a
+  schermo. Contiene **log di sistema** (journal, dmesg, scheda
+  grafica, dischi): possono esserci hostname, nomi utente, SSID
+  Wi-Fi, indirizzi IP e label dei dischi, con una redazione minima
+  best-effort (hostname/MAC/seriali/SSID mascherati, non una
+  garanzia). È dichiarato anche in `/etc/issue` e nel file stesso.
+  Limiti: **su sistema installato sano nessun dump automatico e
+  nessuna copia su USB** (a mano per assistenza resta possibile, solo
+  in `/run/tushios/bootlog.txt` con permessi 600, sparisce al
+  riavvio); un solo file sovrascritto a ogni avvio, sulla USB resta
+  finché non lo cancelli tu — **cancellalo dopo l'assistenza** e
+  condividilo solo con chi ti aiuta. **Opt-out**: avvia con il
+  parametro `tushios.nobootlog` nel menu di avvio, oppure crea il
+  file vuoto `/etc/tushios/no-bootlog`: nessuna raccolta.
+- **TushiOS Emergenza** (dalla live) legge i dischi per trovare le
+  installazioni da riparare: scansione **solo locale**, nessun invio.
+  Le azioni di riparazione chiedono conferma e password; la
+  passphrase LUKS, se la inserisci, resta in memoria per lo sblocco
+  e non viene salvata né inviata.
 - I normali dati delle app: cronologia e cookie di Firefox, documenti,
   ecc. — sotto il tuo controllo, come su qualsiasi sistema.
 
@@ -198,3 +224,13 @@ Verifica del 2026-12-20 sul repository, file alla mano:
 - Welcome: nessuna connessione propria; apre solo programmi locali e,
   su clic dell'utente, pagine web (wiki Arch, Flathub)
   (`packages/tushios-welcome/tushios-welcome.py`).
+- Bootlog: `iso/airootfs/usr/local/bin/tushios-bootlog` (opt-out
+  `tushios.nobootlog` / `/etc/tushios/no-bootlog`, dump 0600 in
+  `/run/tushios` 0700, redazione minima, USB solo in live, installato
+  sano = nessun dump automatico), timer condizionato alla live
+  (`ConditionKernelCommandLine=archisolabel`), dichiarazione in
+  `iso/airootfs/etc/issue` + `motd`, test
+  `scripts/tests/test-bootlog-privacy.sh`, autotest SVC-08.
+- Gaming/Emergenza: `packages/tushios-gaming/` (opt-in con conferma,
+  helper allowlist, stato locale 600), `packages/tushios-emergency/`
+  (scansione dischi solo locale, helper pkexec con conferme).

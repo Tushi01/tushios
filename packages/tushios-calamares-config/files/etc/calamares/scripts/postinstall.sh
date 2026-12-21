@@ -74,8 +74,11 @@ EOF
 # se mancano, warn e boot senza splash invece di initramfs rotto.
 if [ -d /usr/share/plymouth/themes/tushios ] && command -v plymouthd >/dev/null 2>&1; then
   mkdir -p /etc/plymouth
-  printf '[Daemon]\nTheme=tushios\n' > /etc/plymouth/plymouthd.conf
-  log "plymouth: Theme=tushios in /etc/plymouth/plymouthd.conf"
+  # ShowDelay/DeviceTimeout come in live (airootfs plymouthd.conf):
+  # prima l'installato li perdeva in questa riscrittura e plymouthd
+  # poteva aspettare in eterno una GPU che non fa modeset (ISO13 G1).
+  printf '[Daemon]\nTheme=tushios\nShowDelay=0\nDeviceTimeout=8\n' > /etc/plymouth/plymouthd.conf
+  log "plymouth: Theme=tushios ShowDelay=0 DeviceTimeout=8 in /etc/plymouth/plymouthd.conf"
 else
   log "WARN: plymouth/tema tushios assenti, splash non configurato"
 fi
@@ -88,6 +91,20 @@ if command -v mkinitcpio >/dev/null 2>&1; then
 else
   log "ERRORE: mkinitcpio non trovato nel sistema installato"
   exit 1
+fi
+
+# --- 1d-bis. Voci GRUB di soccorso sull'installato (ISO13 G1) ---------------
+# /etc/grub.d/41_tushios_fallback arriva da airootfs via unpackfs e
+# genera il submenu "TushiOS: avvio di soccorso" a ogni grub-mkconfig
+# (grubcfg/bootloader girano DOPO questo script, quindi gia' alla
+# prima generazione). grub-mkconfig esegue solo script eseguibili:
+# il 755 in profiledef puo' perdersi nella copia, qui si riasserisce.
+if [ -e /etc/grub.d/41_tushios_fallback ]; then
+  chmod 0755 /etc/grub.d/41_tushios_fallback 2>/dev/null \
+    && log "grub: 41_tushios_fallback eseguibile (voci di soccorso)" \
+    || log "WARN: chmod 41_tushios_fallback fallito, voci di soccorso assenti"
+else
+  log "WARN: /etc/grub.d/41_tushios_fallback assente, voci di soccorso assenti"
 fi
 
 # --- 1d. Identità sistema: os-release/lsb-release TushiOS ------------------
@@ -132,6 +149,13 @@ fi
 for svc in sddm NetworkManager ufw; do
   systemctl enable "$svc" >/dev/null 2>&1 || log "WARN: enable $svc fallito"
 done
+# Profili energetici (ISO13 G3, audit A1): ppd abilitato (graphical.target),
+# non solo D-Bus on-demand mai verificato. Diagnostica alpha (audit A4):
+# bootlog timer solo-live (ConditionKernelCommandLine=archisolabel nella
+# unit) e qui disabilitato nell'installato; il servizio resta manuale.
+systemctl enable power-profiles-daemon.service >/dev/null 2>&1 \
+  || log "WARN: enable power-profiles-daemon fallito"
+systemctl disable tushios-bootlog.timer >/dev/null 2>&1 || true
 # Firewall: deny in ingresso, allow in uscita (spec Fase 3).
 if command -v ufw >/dev/null 2>&1; then
   ufw default deny incoming >/dev/null 2>&1 || true
@@ -156,28 +180,102 @@ EOF
   log "creata config zram-generator"
 fi
 
-# --- 6. Skel assicurato nelle home reali + via residui live in skel/home ---
+# --- 6. Skel nelle home reali + taratura PowerDevil/lock installato -----
 # Launcher installer e config solo-live kscreenlockerrc/powerdevilrc (F3,
-# B-05: niente autolock/blank/sospensione in live): rimossi da skel PRIMA
-# del cp -rn e da ogni home dopo, così l'installato torna ai default
-# Plasma (lock e risparmio energetico attivi).
+# B-05: niente autolock/blank/sospensione in live) NON devono restare
+# nell'installato. Ma cancellarli e basta lasciava i default upstream mai
+# scelti (audit A2/M2): qui li SOSTITUIAMO con la taratura TushiOS
+# installata, in skel (nuovi utenti) e in ogni home reale.
+# PowerDevil (chiavi Plasma 6 come nel file live): AC dim 10min/off 15min/
+# niente sospensione automatica; batteria dim 3/off 5/sospensione 15;
+# batteria scarica dim 1/off 2/sospensione 5. Coperchio/pulsante/critica:
+# default Plasma, non toccati. Lock: autolock 10min, lock al risveglio.
+# Tutto modificabile in Impostazioni > Risparmio energetico.
+write_installed_power() { # $1 = dir .config destinazione
+  mkdir -p "$1"
+  cat > "$1/powerdevilrc" <<'EOF'
+# TushiOS installato (ISO13 G3): taratura PowerDevil, vedi postinstall.sh.
+[AC][Display]
+DimDisplayWhenIdle=true
+DimDisplayIdleTimeoutSec=600
+TurnOffDisplayWhenIdle=true
+TurnOffDisplayIdleTimeoutSec=900
+
+[AC][SuspendAndShutdown]
+AutoSuspendAction=0
+AutoSuspendIdleTimeoutSec=-1
+
+[Battery][Display]
+DimDisplayWhenIdle=true
+DimDisplayIdleTimeoutSec=180
+TurnOffDisplayWhenIdle=true
+TurnOffDisplayIdleTimeoutSec=300
+
+[Battery][SuspendAndShutdown]
+AutoSuspendIdleTimeoutSec=900
+
+[LowBattery][Display]
+DimDisplayWhenIdle=true
+DimDisplayIdleTimeoutSec=60
+TurnOffDisplayWhenIdle=true
+TurnOffDisplayIdleTimeoutSec=120
+
+[LowBattery][SuspendAndShutdown]
+AutoSuspendIdleTimeoutSec=300
+EOF
+  cat > "$1/kscreenlockerrc" <<'EOF'
+# TushiOS installato (ISO13 G3+G2): lock automatico dopo 10 min e al
+# risveglio, sfondo blocco schermo bloom scurito (identita' I5: il
+# greeter Plasma resta quello provato, brandizzato via wallpaper).
+[Daemon]
+Autolock=true
+LockOnResume=true
+Timeout=10
+
+[Greeter][Wallpaper][org.kde.image][General]
+FillMode=2
+Image=file:///usr/share/backgrounds/tushios/lock.png
+PreviewImage=file:///usr/share/backgrounds/tushios/lock.png
+EOF
+}
 rm -f /etc/skel/.config/autostart/installa-tushios.desktop \
-      /etc/skel/Desktop/installa-tushios.desktop \
-      /etc/skel/.config/kscreenlockerrc \
-      /etc/skel/.config/powerdevilrc 2>/dev/null || true
+      /etc/skel/Desktop/installa-tushios.desktop 2>/dev/null || true
+write_installed_power /etc/skel/.config
 while IFS=: read -r user _ uid _ _ home _; do
   [ "$uid" -ge 1000 ] 2>/dev/null && [ "$uid" -lt 60000 ] || continue
   [ -d "$home" ] || continue
   if [ -d /etc/skel ]; then
-    # No-clobber: completa ciò che useradd -m potrebbe non aver copiato.
+    # No-clobber: completa cio' che useradd -m potrebbe non aver copiato.
     cp -rn /etc/skel/. "$home"/ 2>/dev/null || true
-    chown -R "$user:" "$home" 2>/dev/null || true
   fi
   rm -f "$home/.config/autostart/installa-tushios.desktop" \
-        "$home/Desktop/installa-tushios.desktop" \
-        "$home/.config/kscreenlockerrc" \
-        "$home/.config/powerdevilrc" 2>/dev/null || true
+        "$home/Desktop/installa-tushios.desktop" 2>/dev/null || true
+  # Sovrascrive la copia solo-live arrivata da skel/useradd (vedi sopra).
+  write_installed_power "$home/.config"
+  chown -R "$user:" "$home" 2>/dev/null || true
 done < /etc/passwd
+log "taratura installato: PowerDevil AC/batteria + lock 10min (skel e home)"
+
+# --- 6b. Tema GRUB installato (ISO13 I4) -----------------------------------
+# La superficie piu' vista non deve essere GRUB stock: copia il tema
+# canonico di tushios-branding in /boot/grub/themes/tushios PRIMA di
+# grubcfg/bootloader (GRUB_THEME in /etc/default/grub lo attiva alla
+# generazione del menu). Aggiornamenti futuri: hook pacman del branding
+# (sync-grub-theme). Se il tema manca, menu navy di fallback dai colori
+# GRUB_COLOR_* e installazione non bloccata.
+if [ -d /usr/share/grub/themes/tushios ]; then
+  mkdir -p /boot/grub/themes/tushios
+  cp -f /usr/share/grub/themes/tushios/theme.txt \
+        /usr/share/grub/themes/tushios/background.png \
+        /usr/share/grub/themes/tushios/menu_c.png \
+        /usr/share/grub/themes/tushios/select_c.png \
+        /usr/share/grub/themes/tushios/*.pf2 \
+        /boot/grub/themes/tushios/ 2>/dev/null \
+    && log "grub: tema TushiOS copiato in /boot/grub/themes/tushios" \
+    || log "WARN: copia tema GRUB in /boot fallita, menu di fallback"
+else
+  log "WARN: tema GRUB TushiOS assente (tushios-branding?), menu stock"
+fi
 
 # --- 7. Flatpak: remote Flathub (Discover) ----------------------------------
 if command -v flatpak >/dev/null 2>&1; then

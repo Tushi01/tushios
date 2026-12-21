@@ -1,0 +1,32 @@
+# Maintainer: TushiOS contributors
+# Pacchetto locale del monorepo: sorgenti elencati in source=() con
+# sha256 reali. Costruzione: scripts/repo.sh dalla root, oppure qui
+# `makepkg -f --nodeps`.
+pkgname=tushios-hardware
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Rilevamento GPU/Vulkan condiviso per Benvenuto e Gaming (una sola verità sulla scheda grafica)"
+arch=('any')
+# Nessun url: il progetto non ha ancora un sito (niente placeholder).
+license=('GPL-3.0-or-later')
+depends=(
+  'python'
+  'pciutils'      # lspci per schede grafiche/driver (fallback sysfs)
+  'vulkan-tools'  # vulkaninfo: Vulkan giudicato dai device enumerati
+)
+source=(
+  'tushios_hardware.py'
+  'README.md'
+)
+sha256sums=('a0b14c2fd2f6e91dc4c4e8cf4a42eecdbe0dc4fca5b3cd630ab475f9e46211e5'
+            '86ad2b327bdcc4f5475bd4ce295d56fb70c1f84870db67ba1cd87f185db94608')
+
+package() {
+  # Modulo condiviso fuori dal PATH: lo importano tushios-welcome e
+  # tushios-gaming aggiungendo questa cartella a sys.path (stesso
+  # pattern di emergency_core in tushios-emergency).
+  install -Dm644 "$srcdir/tushios_hardware.py" \
+    "$pkgdir/usr/lib/tushios-hardware/tushios_hardware.py"
+  install -Dm644 "$srcdir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

@@ -1,11 +1,13 @@
-# TushiOS: Breeze chiaro, icone Papirus, font Inter/Noto, doppio click come Windows.
+# TushiOS: tema globale TushiOS chiaro (schema TushiOSLight da
+# tushios-branding, generato da palette.json), icone Papirus, font
+# Inter/Noto, doppio click come Windows.
 # Accento/selezione = blu bloom #2563EB (palette tushios-branding), non il
 # #0067C0 stock: stesso blu di Calamares/SDDM/GRUB. Titoli finestra su
 # light #F4F7FF, testo inattivo muted #52607A (welcome).
 [General]
 AccentColor=37,99,235
-ColorScheme=BreezeLight
-Name=Breeze Light
+ColorScheme=TushiOSLight
+Name=TushiOS Light
 XftAntialias=true
 XftHintStyle=hintslight
 XftSubPixel=rgb
@@ -20,6 +22,15 @@ toolBarFont=Inter,10,-1,5,50,0,0,0,0,0
 Theme=Papirus
 
 [KDE]
+# ISO13 G3+G2 (audit A/M1, E/I3): chiaro/scuro automatico di serie
+# (chiavi verificate in lookandfeelsettings.kcfg di plasma-workspace
+# 6.8.4), ma con i temi globali TushiOS (tushios-branding): TushiOS di
+# giorno, TushiOS Scuro la sera, stessa identita' bloom. Tema fisso:
+# Impostazioni > Aspetto > Tema globale, spegni l'automatico.
+AutomaticLookAndFeel=true
+DefaultLightLookAndFeel=org.tushios.desktop
+DefaultDarkLookAndFeel=org.tushios.dark.desktop
+LookAndFeelPackage=org.tushios.desktop
 AnimationDurationFactor=0.7
 ShowDeleteCommand=true
 SingleClick=false

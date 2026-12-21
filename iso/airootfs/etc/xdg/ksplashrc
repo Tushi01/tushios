@@ -1,0 +1,4 @@
+# TushiOS: fallback splash di sistema (vedi etc/xdg/kdeglobals).
+[KSplash]
+Engine=KSplashQML
+Theme=org.tushios.desktop

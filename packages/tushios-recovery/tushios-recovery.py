@@ -52,6 +52,21 @@ for _dir in (Path(__file__).resolve().parent,
 import tushios_kde_reset as kde_reset  # noqa: E402
 
 VERSION = "0.2.0"
+# Modulo UI condiviso (tushios-branding, ISO13 I1/I7): identita' e
+# tema chiaro/scuro famiglia TushiOS da palette.json.
+for _candidate in (
+        "/usr/share/tushios/ui",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     "..", "tushios-branding", "ui")):
+    if os.path.isfile(os.path.join(_candidate, "tushios_ui.py")):
+        sys.path.insert(0, os.path.normpath(_candidate))
+        break
+try:
+    import tushios_ui as ui  # noqa: E402
+except ImportError:
+    ui = None
+
+
 APP_NAME = "Ripristina TushiOS"
 HELPER = "/usr/lib/tushios-recovery/tushios-recovery-helper"
 
@@ -335,6 +350,8 @@ def run_gui(demo: bool = False) -> int:
     app.setApplicationDisplayName(APP_NAME)
     app.setOrganizationName("TushiOS")
     app.setDesktopFileName("tushios-recovery")
+    if ui is not None:
+        ui.apply_app(app, "tushios-recovery", APP_NAME, icon_name="tushios-recovery")
     user_pt = app.font().pointSizeF()
     base_pt = max(11.0, user_pt) if user_pt > 0 else 11.0
     families = QFontDatabase.families()
@@ -342,7 +359,7 @@ def run_gui(demo: bool = False) -> int:
         if preferred in families:
             app.setFont(QFont(preferred, round(base_pt)))
             break
-    icon = QIcon.fromTheme("edit-undo")
+    icon = QIcon.fromTheme("tushios-recovery")
     if not icon.isNull():
         app.setWindowIcon(icon)
 
@@ -366,6 +383,24 @@ def run_gui(demo: bool = False) -> int:
         QPlainTextEdit {{ background: white; border: 1px solid {BORDER};
                           border-radius: 8px; font-size: 11px; }}
     """)
+
+    if ui is not None and ui.is_dark(app):
+        # Niente isola chiara su desktop scuro (ISO13 I3).
+        win.setStyleSheet(win.styleSheet() + f"""
+            QWidget {{ background: {ui.C['navy']};
+                       color: {ui.C['textLight']}; }}
+            QLabel#titolo {{ color: {ui.C['textLight']}; }}
+            QLabel#sotto {{ color: {ui.C['textMutedOnDark']}; }}
+            QListWidget, QPlainTextEdit {{
+                background: {ui.C['surfaceDark']};
+                border-color: {ui.C['borderDark']};
+                color: {ui.C['textLight']}; }}
+            QListWidget::item:selected {{
+                background: {ui.C['blue']}; color: {ui.C['white']}; }}
+            QPushButton {{ background: {ui.C['surfaceDark']};
+                border-color: {ui.C['borderDark']};
+                color: {ui.C['textLight']}; }}
+        """)
 
     layout = QVBoxLayout(win)
     layout.setContentsMargins(24, 20, 24, 20)

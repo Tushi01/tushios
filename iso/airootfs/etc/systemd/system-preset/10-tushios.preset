@@ -28,6 +28,11 @@ enable NetworkManager.service
 # system/multi-user.target.wants/ (live, copiato nell'installato) piu'
 # systemctl enable e config slice/soglie 4 GB nel postinstall Calamares.
 enable systemd-oomd.service
+# power-profiles-daemon (ISO13 G3, audit A1): profili energetici reali da
+# applet batteria/tushios-profile, non attivazione D-Bus mai verificata.
+# WantedBy=graphical.target nella unit: symlink equivalente in
+# system/graphical.target.wants/ (il preset da solo non crea symlink in ISO).
+enable power-profiles-daemon.service
 # Plymouth (P0-2): start/read-write in sysinit, quit/quit-wait prima
 # del display manager (SDDM e' After=plymouth-quit.service), splash
 # anche a spegnimento/riavvio. Le unita' sono condizionate a cmdline

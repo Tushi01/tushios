@@ -1,0 +1,30 @@
+[Desktop Entry]
+Type=Application
+Name=Profili prestazioni TushiOS
+Comment=Bilanciato, Prestazioni, Batteria o Gaming: un clic, reversibile
+Exec=tushios-profile set balanced
+Icon=battery
+Terminal=false
+Categories=Settings;System;
+Keywords=energia;batteria;prestazioni;gaming;power;profile;
+Actions=Balanced;Performance;Battery;Gaming;Restore;
+
+[Desktop Action Balanced]
+Name=Bilanciato
+Exec=tushios-profile set balanced
+
+[Desktop Action Performance]
+Name=Prestazioni
+Exec=tushios-profile set performance
+
+[Desktop Action Battery]
+Name=Batteria (risparmio)
+Exec=tushios-profile set battery
+
+[Desktop Action Gaming]
+Name=Gaming
+Exec=tushios-profile set gaming
+
+[Desktop Action Restore]
+Name=Ripristina impostazioni precedenti
+Exec=tushios-profile restore

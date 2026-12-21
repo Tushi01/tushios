@@ -5,21 +5,21 @@
 # Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
 pkgname=tushios-recovery
 pkgver=0.2.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Ripristina TushiOS: copia di sicurezza del sistema e ripristino del desktop KDE senza terminale"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
 license=('GPL-3.0-or-later')
 depends=(
   'python'
-  'python-pyqt6'    # GUI (come tushios-welcome)
+  'python-pyqt6'    # GUI (come tushios-welcome
+  'tushios-branding'  # modulo UI condiviso + icone famiglia (ISO13 I1/I2)
   'polkit'          # pkexec verso l'helper privilegiato
   'tushios-updater' # il ripristino vero è tushios-update --rollback
   'snapper'         # elenco delle copie di sicurezza
 )
 optdepends=(
   'grub-btrfs: copie di sicurezza anche nel menu di avvio GRUB'
-  'tushios-branding: icona e tema TushiOS'
 )
 source=(
   'tushios-recovery.py'
@@ -29,9 +29,9 @@ source=(
   "org.tushios.recovery.policy::file://$startdir/files/org.tushios.recovery.policy"
   'README.md'
 )
-sha256sums=('9f3a0ea2fbeb365ae9b27b5ff3da96820a3835b125ca501d829c9a8fc1c72934'
+sha256sums=('6ce39757ca79510d68101f1e92bde0c1ac100902239f30359f2e439d128d6027'
             '7df0d6b0d350a50889d4241ab3234578732412c30907aba918c3861a17bce587'
-            'a799c8f27743e946ac6d3af44abc3eb2fc073106cb587d6b19843546c6e713bc'
+            'c15b2c50ce50960cb82c1a85a70ef17933542ff0fd49a810d99ccdae0bc054fb'
             '5c49666f0ff565f8af21ccac3622a42305037dd2512184008b60440c1704642e'
             '4f739f0b064c7bbc8acd8b00bda044ebdcd66a5eb33d7f4ac8d865eb71142a70'
             'eabb783f1e42719ecd39dd23d46877da6e244b372736c96aacab075d26aeedcf')

@@ -1,4 +1,5 @@
-/* TushiOS palette — originale, GPL-3.0-or-later. Vedi palette.json. */
+/* TushiOS palette — GENERATO da palette.json con
+   tools/generate-design-system.py: non modificare a mano. */
 :root {
   --tushios-navy-deep: #070b1e;
   --tushios-navy: #0b1533;
@@ -18,11 +19,29 @@
   --tushios-text-light: #f8fafc;
   --tushios-text-muted-on-dark: #a8b3c7;
   --tushios-error-on-dark: #fca5a5;
+  --tushios-glass-dark: #0f172ab3;
+  --tushios-glass-border: #ffffff33;
   --tushios-text-muted-on-light: #52607a;
   --tushios-border-light: #dce4f5;
   --tushios-blue-dark-text: #1d4ed8;
   --tushios-violet-dark-text: #6d28d9;
+  --tushios-violet-pressed: #5b21b6;
   --tushios-warning-on-dark: #fcd34d;
+  --tushios-white: #ffffff;
+  --tushios-surface-dark: #131e42;
+  --tushios-border-dark: #2b3a6e;
+  --tushios-warning: #f59e0b;
+  --tushios-warning-bg: #fef3c7;
+  --tushios-warning-hover: #fffbeb;
+  --tushios-warning-text: #92400e;
+  --tushios-error: #b91c1c;
+  --tushios-error-bright: #f87171;
+  --tushios-success: #15803d;
+  --tushios-success-on-dark: #86efac;
+  --tushios-success-bright: #4ade80;
+  --tushios-slate-muted: #94a3b8;
+  --tushios-slate-border: #e2e8f0;
+  --tushios-indigo-muted: #9aa7c2;
   --tushios-gradient: linear-gradient(135deg, #22d3ee 0%, #2563eb 45%, #7c3aed 100%);
   --tushios-font: "Inter", "Noto Sans", sans-serif;
   --tushios-radius-card: 24px;

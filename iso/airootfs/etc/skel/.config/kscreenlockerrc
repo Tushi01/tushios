@@ -16,3 +16,11 @@ Autolock=false
 LockOnResume=false
 # 0 = "Mai" in Impostazioni > Blocco schermo (coerente con Autolock=false).
 Timeout=0
+
+# Blocco schermo brandizzato (ISO13 I5): wallpaper bloom scurito anche
+# per il lock manuale in live; sull'installato il postinstall riscrive
+# questo file con autolock attivo e lo stesso sfondo.
+[Greeter][Wallpaper][org.kde.image][General]
+FillMode=2
+Image=file:///usr/share/backgrounds/tushios/lock.png
+PreviewImage=file:///usr/share/backgrounds/tushios/lock.png

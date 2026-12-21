@@ -38,6 +38,21 @@ from datetime import datetime
 from pathlib import Path
 
 VERSION = "0.3.0"
+# Modulo UI condiviso (tushios-branding, ISO13 I1/I7): identita' e
+# tema chiaro/scuro famiglia TushiOS da palette.json.
+for _candidate in (
+        "/usr/share/tushios/ui",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     "..", "tushios-branding", "ui")):
+    if os.path.isfile(os.path.join(_candidate, "tushios_ui.py")):
+        sys.path.insert(0, os.path.normpath(_candidate))
+        break
+try:
+    import tushios_ui as ui  # noqa: E402
+except ImportError:
+    ui = None
+
+
 APP_NAME = "Programmi Windows"
 
 # Palette ufficiale TushiOS (come tushios-welcome).
@@ -59,7 +74,7 @@ TRUST_TEXT = ("I programmi Windows non sono controllati da TushiOS e, "
               "un componente gratuito (per esempio di Microsoft), "
               "TushiOS può scaricarlo dal sito ufficiale e "
               "installarlo da solo, senza chiederti nulla di tecnico.")
-FALLBACK_ICON = "application-x-msdownload"
+FALLBACK_ICON = "tushios-windows"
 SUPPORTED_EXT = (".exe", ".msi")
 
 # Percorsi di sistema dove possono trovarsi i componenti opzionali.
@@ -2009,6 +2024,9 @@ def run_gui(paths: Paths) -> int:
         return _gui_unavailable()
     QtCore, QtGui, QtWidgets = qt
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+    if ui is not None:
+        ui.apply_app(app, "tushios-windows", APP_NAME,
+                     icon_name="tushios-windows")
 
     window = QtWidgets.QWidget()
     window.setWindowTitle(APP_NAME)
@@ -2022,6 +2040,14 @@ def run_gui(paths: Paths) -> int:
         "QPushButton:disabled { background: #9AA7C2; }"
         f"QListWidget {{ background: white; border: 1px solid {BORDER}; "
         "border-radius: 12px; padding: 6px; }")
+    if ui is not None and ui.is_dark(app):
+        window.setStyleSheet(window.styleSheet() + f"""
+            QWidget {{ background: {ui.C['navy']};
+                       color: {ui.C['textLight']}; }}
+            QListWidget {{ background: {ui.C['surfaceDark']};
+                border-color: {ui.C['borderDark']};
+                color: {ui.C['textLight']}; }}
+        """)
     layout = QtWidgets.QVBoxLayout(window)
 
     header = QtWidgets.QLabel(

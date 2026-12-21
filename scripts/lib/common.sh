@@ -405,6 +405,15 @@ reexec_in_chroot() {
     if [[ -n "${TUSHIOS_BUILD_USER:-}" ]]; then
         env_cmd+=("TUSHIOS_BUILD_USER=$TUSHIOS_BUILD_USER")
     fi
+    # Identita' di build calcolata sull'host (nel chroot .git non e'
+    # bindato): senza passarla, la ISO del chroot tornerebbe al nome
+    # con sola data e colliderebbe con le altre build del giorno.
+    if [[ -n "${TUSHIOS_BUILD_ID:-}" ]]; then
+        env_cmd+=("TUSHIOS_BUILD_ID=$TUSHIOS_BUILD_ID")
+    fi
+    if [[ -n "${TUSHIOS_BUILD_COMMIT:-}" ]]; then
+        env_cmd+=("TUSHIOS_BUILD_COMMIT=$TUSHIOS_BUILD_COMMIT")
+    fi
 
     local rc=0
     "${_TUSHIOS_SUDO[@]}" chroot "$ARCHROOT" "${env_cmd[@]}" \

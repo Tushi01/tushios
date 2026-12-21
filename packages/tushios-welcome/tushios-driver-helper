@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Helper privilegiato driver di TushiOS (ISO13 G4, audit B §3.4/P1).
+
+Prima il Benvenuto insegnava a incollare `sudo pacman -Syu ...` in
+Konsole: unico punto con sudo manuale e snapshot promesso ma non
+garantito. Ora è l'UNICO pezzo driver che gira come root, solo via
+pkexec (policy org.tushios.drivers, auth_admin_keep), allowlist chiusa,
+niente shell:
+
+  tushios-driver-helper install nvidia|broadcom [--pause]
+      -> snapshot pre verificato (se snapper è configurato: se lo
+         snapshot fallisce ci si ferma PRIMA di toccare il sistema)
+      -> pacman -Syu --needed --noconfirm -- <pacchetti in allowlist>
+         (aggiornamento COMPLETO, mai parziale: regola Arch/TushiOS)
+      -> verifica post minima: i pacchetti risultano installati
+      -> esito in italiano con strada di ritorno (GRUB/snapshot)
+
+La scelta umana (driver opzionale, solo se serve, guardia generazione
+NVIDIA Turing+) resta nella GUI, che gira utente normale: qui arriva
+solo un id in allowlist, mai nomi pacchetto dall'utente. Se snapper
+non è configurato (es. ext4) non esiste snapshot possibile: si procede
+con avviso esplicito, come Smart Update, invece di rendere il driver
+impossibile — ma la GUI lo dice prima nella conferma.
+
+Codici: 0 ok · 1 pacman/verifica falliti · 2 uso errato · 6 non root ·
+8 snapshot configurato ma non riuscito (sistema non toccato).
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+VERSION = "0.1.0"
+# Allowlist chiusa: id GUI -> pacchetti Arch ufficiali (kernel LTS di
+# default in TushiOS, quindi nvidia-open-lts e header LTS per DKMS).
+ALLOWLIST = {
+    "nvidia": ("nvidia-open-lts", "nvidia-utils"),
+    "broadcom": ("broadcom-wl-dkms", "linux-lts-headers"),
+}
+PACMAN = "/usr/bin/pacman"
+SNAPPER = "/usr/bin/snapper"
+SNAPPER_CONFIG = Path("/etc/snapper/configs/root")
+SNAPSHOTS_DIR = Path("/.snapshots")
+
+
+def _test_overrides() -> dict:
+    """Override per i test con mock, onorati SOLO fuori da pkexec
+    (stesso pattern di tushios-gaming-helper/recovery-helper)."""
+    if "PKEXEC_UID" in os.environ or \
+            os.environ.get("TUSHIOS_DRIVERS_TEST") != "1":
+        return {}
+    return {
+        "pacman": os.environ.get("TUSHIOS_DRIVERS_PACMAN", PACMAN),
+        "snapper": os.environ.get("TUSHIOS_DRIVERS_SNAPPER", SNAPPER),
+        "snapper_config": Path(os.environ.get(
+            "TUSHIOS_DRIVERS_SNAPPER_CONFIG", str(SNAPPER_CONFIG))),
+        "snapshots_dir": Path(os.environ.get(
+            "TUSHIOS_DRIVERS_SNAPSHOTS_DIR", str(SNAPSHOTS_DIR))),
+        "allow_nonroot": True,
+        "dry_run": os.environ.get("TUSHIOS_DRIVERS_DRY_RUN") == "1",
+    }
+
+
+def install_command(driver_id: str, pacman: str = PACMAN) -> list:
+    return [pacman, "-Syu", "--needed", "--noconfirm", "--",
+            *ALLOWLIST[driver_id]]
+
+
+def create_pre_snapshot(driver_id: str, snapper: str,
+                        snapshots_dir: Path, run=subprocess.run) -> int | None:
+    """Snapshot pre verificato: numero, o None se non è riuscito.
+
+    "Verificato" = snapper dichiara un numero E la cartella dello
+    snapshot esiste davvero: un numero senza snapshot non protegge
+    nessuno (stessa cautela di tushios-update con snap-pac).
+    """
+    try:
+        proc = run([snapper, "-c", "root", "create", "--type", "pre",
+                    "--cleanup-algorithm", "number",
+                    "--description",
+                    f"TushiOS: prima del driver {driver_id}"],
+                   capture_output=True, text=True, timeout=120,
+                   check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    numero = proc.stdout.strip().splitlines()[-1].strip() \
+        if proc.stdout.strip() else ""
+    if proc.returncode != 0 or not numero.isdigit():
+        return None
+    if not (snapshots_dir / numero / "snapshot").is_dir():
+        return None
+    return int(numero)
+
+
+def main(argv=None, run=subprocess.run) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    pause = "--pause" in argv
+    argv = [a for a in argv if a != "--pause"]
+    overrides = _test_overrides()
+    rc = _main(argv, overrides, run)
+    if pause and sys.stdin.isatty():
+        try:
+            input("\nPremi Invio per chiudere... ")
+        except EOFError:
+            pass
+    return rc
+
+
+def _main(argv, overrides, run) -> int:
+    if len(argv) != 2 or argv[0] != "install" or argv[1] not in ALLOWLIST:
+        print("Uso: tushios-driver-helper install nvidia|broadcom "
+              "[--pause]", file=sys.stderr)
+        return 2
+    driver_id = argv[1]
+    if os.geteuid() != 0 and not overrides.get("allow_nonroot"):
+        print("Serve la password di amministratore (pkexec): "
+              "l'installazione non è partita.", file=sys.stderr)
+        return 6
+    pacman = overrides.get("pacman", PACMAN)
+    command = install_command(driver_id, pacman)
+    if overrides.get("dry_run"):
+        print(" ".join(command))
+        return 0
+
+    snapper_config = overrides.get("snapper_config", SNAPPER_CONFIG)
+    snapshots_dir = overrides.get("snapshots_dir", SNAPSHOTS_DIR)
+    snapshot = None
+    if snapper_config.exists():
+        print("Creo una copia di sicurezza del sistema (snapshot) "
+              "prima di iniziare...")
+        snapshot = create_pre_snapshot(
+            driver_id, overrides.get("snapper", SNAPPER),
+            snapshots_dir, run=run)
+        if snapshot is None:
+            print("La copia di sicurezza non è riuscita: mi fermo qui, "
+                  "il sistema non è stato toccato.\n"
+                  "Riprova dopo un aggiornamento riuscito, oppure "
+                  "chiedi aiuto: installare un driver senza via di "
+                  "ritorno non è prudente.", file=sys.stderr)
+            return 8
+        print(f"Copia di sicurezza pronta: snapshot numero {snapshot}.")
+    else:
+        print("Attenzione: su questo sistema non è configurata la copia "
+              "di sicurezza automatica (snapshot), quindi non posso "
+              "crearne una prima del driver. Procedo come confermato "
+              "nella finestra.")
+
+    print("Installo il driver aggiornando tutto il sistema insieme "
+          "(mai aggiornamenti parziali): può volerci qualche minuto, "
+          "non spegnere il computer.")
+    env = dict(os.environ, LC_ALL="C", LANG="C")
+    try:
+        proc = run(command, check=False, env=env)
+    except OSError as exc:
+        print(f"pacman non avviabile: {exc}", file=sys.stderr)
+        return 1
+    if proc.returncode != 0:
+        print("L'installazione del driver NON è riuscita: il sistema "
+              "potrebbe essere aggiornato solo in parte.\n"
+              "Non riavviare subito: prima riprova «Aggiorna TushiOS» "
+              "per completare l'aggiornamento.", file=sys.stderr)
+        if snapshot is not None:
+            print(f"Oppure torna indietro: dal menu di avvio GRUB "
+                  f"scegli lo snapshot numero {snapshot}, o apri "
+                  "«Ripristina TushiOS».", file=sys.stderr)
+        return 1
+
+    # Verifica post minima: i pacchetti in allowlist risultano davvero
+    # installati (pacman -Q), non solo "pacman è uscito con 0".
+    try:
+        check = run([pacman, "-Q", *ALLOWLIST[driver_id]],
+                    capture_output=True, text=True, timeout=30,
+                    check=False, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        check = None
+    if check is None or check.returncode != 0:
+        print("Pacman ha finito ma la verifica finale non conferma il "
+              "driver installato: non riavviare subito, riprova "
+              "«Aggiorna TushiOS» o chiedi aiuto.", file=sys.stderr)
+        if snapshot is not None:
+            print(f"Copia di sicurezza di prima: snapshot {snapshot} "
+                  "(menu GRUB o «Ripristina TushiOS»).", file=sys.stderr)
+        return 1
+
+    print("Driver installato e verificato. Riavvia il computer per "
+          "usarlo davvero.")
+    if snapshot is not None:
+        print(f"Se dopo il riavvio qualcosa non va, dal menu di avvio "
+              f"GRUB puoi partire dallo snapshot numero {snapshot} "
+              "(stato di prima del driver), oppure aprire "
+              "«Ripristina TushiOS».")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

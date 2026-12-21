@@ -5,9 +5,9 @@
 # copiando questa sola cartella fuori dal monorepo.
 # Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
 pkgname=tushios-updater
-pkgver=0.2.0
-pkgrel=1
-pkgdesc="Smart Update TushiOS: verifica preventiva/post, snapshot Btrfs automatico, pacman -Syu completo, Flatpak, azione Ripristina, rollback"
+pkgver=0.3.0
+pkgrel=2
+pkgdesc="Smart Update TushiOS: verifica preventiva/post, snapshot Btrfs automatico, pacman -Syu completo, Flatpak, report/cronologia JSON, azione Ripristina, rollback"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
 license=('GPL-3.0-or-later')
@@ -44,14 +44,14 @@ source=(
   "tushios-updater.tmpfiles::file://$startdir/files/tushios-updater.tmpfiles"
   'README.md'
 )
-sha256sums=('9b25cd5333f76b947861e8262bd3cebd55e980fe157471ae645a75824e3822f7'
+sha256sums=('105b78091629acce547ee97e0fa2eb899d21205de21ebbd1c8dafba26a0cdf8c'
             '926da16f99f99c9e280a959a41b5f92e5ceba68d116b869f819800378f31a1c9'
             '3ba5ff97edeb94fe7dfc9d8ac108f7a83da75ea3b6497030dc78cd6b03830920'
             '03fc15912f6437da87703782ff9cf91416698d61fc053ec628ad2406b7de4c5b'
-            '3cdf936ef9dbfb0c7ad4cc8324437321b88ff96041e6b4c715396b2663f8df2e'
+            'e95b07467772c2d53dec2a7ae6dace3350c1ac5ef1260073af15232945517c25'
             'f386fc60ba26c06f1dc01812df5409593a2c66ff85a47babb9d0a56952eb1b28'
             'b715401895ff1de236a0fa4bd495163f859387cc7f187ecdb68b2bd407f57981'
-            'abf8b82af0d0af42cd9ce021d3c0636a25368d5f869114ff71c8257ffa364655')
+            '3ce8234dec18ea73b09d7fc7842deda516477588d627b474c44bef3b7adc49a3')
 
 package() {
   install -Dm755 "$srcdir/tushios-update" \

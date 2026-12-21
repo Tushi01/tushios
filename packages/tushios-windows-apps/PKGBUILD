@@ -4,12 +4,12 @@
 # `makepkg -f --nodeps`.
 pkgname=tushios-windows-apps
 pkgver=0.3.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Programmi Windows su TushiOS: doppio clic su .exe/.msi, icona nel menu e sul desktop"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
 license=('GPL-3.0-or-later')
-depends=('python' 'python-pyqt6')
+depends=('python' 'python-pyqt6' 'tushios-branding')
 optdepends=(
   'wine: supporto vero ai programmi Windows (preinstallato in ISO o al primo uso: decisione in docs/WINDOWS-APPS.md; senza, messaggio umano "non ancora pronto")'
   'icoutils: icona vera estratta dall eseguibile Windows (wrestool/icotool); senza, icona generica'
@@ -27,9 +27,9 @@ source=(
   'recipes.json'
   'README.md'
 )
-sha256sums=('00ceb4383c0110a443daf942332a2498d296851c4c224f46bf6e0c916a79909c'
-            '4728414f8f8d86921a29f9013978f3b717aa18796e83851c8f3ed7b66ab36ae3'
-            'edbb26907b35a7e59c5481f4ab5fa76a9e6243448ef9ba251d0fa40bd8e5b0cc'
+sha256sums=('695495e934e772f69ab9c696f96a6a3131a5ce070265803a3bd3b8b276c34218'
+            'cb2fa76e604b4fd468b705e18c9122d9efe136c6be804abf5b17e909fefb9e4b'
+            '6964e42fd702b73c3c5c38e5f09a167447844d5d4b895e73035b174c7d75bd2e'
             '9c5ba4b2888a87c7c7468932def4d04455284ebd8ef4d9b3b1c8fccbbced022f'
             '5478d6ac93a1540a46763d817a9625ec27058225541adb1a132a7d7cc275adcf')
 

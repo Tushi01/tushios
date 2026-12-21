@@ -28,8 +28,17 @@ nella root del repo.
 | `assets/os-release`, `assets/lsb-release` | Identità sistema (`NAME=TushiOS`, `ID=tushios`, `ID_LIKE=arch`, `VERSION_ID=0.1-alpha`; nessun URL finché il progetto non ha un sito) |
 | `sddm/` | Tema SDDM Qt 6: `Main.qml` (solo QtQuick; Inter, avatar, sessione, energia), `metadata.desktop`, `theme.conf` |
 | `plymouth/` | Tema Plymouth (script): logo 168px, wordmark, barra di progresso, prompt password |
-| `branding/palette.css`, `branding/palette.json` | Palette colori per welcome/Calamares/web |
-| `tools/generate-assets.py` | Rigenera tutti i PNG con python3+numpy+PIL (`--quick` per anteprime) |
+| `branding/palette.json` | **Sorgente unica** design system (ISO13 I1): colori, gradiente, tipografia, raggi |
+| `branding/palette.css` | Variabili CSS **generate** da palette.json |
+| `ui/tushios_tokens.py`, `ui/tushios_ui.py` | Token generati + modulo UI condiviso delle app tushios-* (header/card/pulsanti/dialoghi, chiaro/scuro) |
+| `assets/icons-svg/`, `assets/icons/tushios-*-*.png` | Icone famiglia recovery/emergency/gaming/windows/updater/installer (I2) |
+| `kde/` | Schemi colore TushiOSLight/Dark + Konsole (generati), temi Plasma e globali Light/Dark con ksplash (I3/I5) |
+| `grub/` | Tema GRUB **installato** + sync in /boot via hook pacman (I4) |
+| `start/index.html` | Pagina iniziale Firefox locale TushiOS (I8) |
+| `tools/generate-design-system.py` | Rigenera palette.css/token/schemi da palette.json; `--check` = generati aggiornati + nessun hex fuori palette nelle UI |
+| `tools/generate-icons.py`, `tools/generate-wallpaper-variants.py` | Icone famiglia; wallpaper chiaro/lockscreen |
+| `tools/generate-assets.py` | Rigenera logo/wallpaper PNG con python3+numpy+PIL (`--quick` per anteprime) |
+| `tools/screenshot-iso13.py` | Screenshot superfici host in `docs/screenshots/iso13/` (I9) |
 
 ## Path installati (riferimento per skel / Calamares / airootfs)
 
@@ -62,7 +71,14 @@ Uso tipico:
   `/usr/share/pixmaps/tushios.png` (o `.../branding/logo.svg`),
   sfondo `/usr/share/backgrounds/tushios/default.png`,
   colori da `/usr/share/tushios/branding/palette.json`.
-- **Welcome/app**: icona `tushios`, asset in `/usr/share/tushios/branding/`.
+- **Welcome/app**: icone famiglia `tushios-*`, modulo UI condiviso in
+  `/usr/share/tushios/ui/` (le app lo importano, dipendenza di pacchetto).
+- **KDE**: tema globale `org.tushios.desktop` / `org.tushios.dark.desktop`
+  (automatico chiaro/scuro in skel), schemi `TushiOSLight/Dark`, ksplash
+  e lockscreen brandizzati, fallback di sistema in `/etc/xdg`.
+- **GRUB installato**: tema in `/usr/share/grub/themes/tushios/`,
+  sincronizzato in `/boot/grub/themes/tushios/` da postinstall e hook
+  pacman; `GRUB_THEME` in `/etc/default/grub`.
 
 ## Attivazione (non fatta dal pacchetto, di proposito)
 

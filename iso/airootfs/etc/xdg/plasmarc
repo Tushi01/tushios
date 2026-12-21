@@ -1,0 +1,3 @@
+# TushiOS: fallback tema Plasma di sistema (vedi etc/xdg/kdeglobals).
+[Theme]
+name=tushios

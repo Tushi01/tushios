@@ -1,6 +1,6 @@
 # Smart Update (I1) — aggiornamenti guidati TushiOS
 
-Evoluzione di `tushios-updater` (0.2.0): l'aggiornamento non è più solo
+Evoluzione di `tushios-updater` (0.3.0 da ISO13 G4): l'aggiornamento non è più solo
 «snapshot + `pacman -Syu`», ma un flusso verificato prima e dopo, con
 esito in italiano umano e strada di ripristino assistita. Per chi arriva
 da Windows deve sembrare Windows Update fatto bene: controllo, copia di
@@ -125,6 +125,25 @@ Il ripristino vero resta quello esistente e testato: snapshot di sicurezza
 pre-ripristino, sostituzione del subvolume `@`, vecchio sistema conservato
 come `@.pre-rollback-*`, `/home` intatta. Smart Update non duplica nulla:
 collega l'esito alla recovery.
+
+## Report persistente e cronologia (ISO13 G4)
+
+A fine `--check`/`--apply` (anche interruzione) viene scritto un report
+JSON in `~/.local/state/tushios-update/last-report.json` dell'utente
+invocante, con cronologia `history.jsonl` (tetto 100 eventi): data, esito
+macchina (`aggiornato`, `aggiornamenti-disponibili`, `riuscito`,
+`installato-con-problemi`, `interrotto`, …), rc, conteggi pacchetti/Flatpak,
+critici, snapshot pre/post, problemi post, riavvio consigliato, `.pacnew`.
+Scrittura atomica (temporaneo+rename), mai attraverso symlink, proprietà
+dell'utente anche quando scrive il processo root elevato; best effort: un
+report mancato non fa mai fallire controllo o aggiornamento.
+`tushios-update --report` lo mostra in italiano, `--report-json` in JSON
+(contratto del Centro di controllo); assente = "sconosciuto".
+Manutenzione (orfani/cache/mirror/servizi/spazio) è **sola lettura** nel
+Centro di controllo (`tushios-welcome --maintenance`): nessuna pulizia
+automatica, mai dentro `--apply`, mai parziale, mai senza consenso.
+Guardia privilegi: sotto pkexec/sudo gli override `TUSHIOS_UPDATE_*` dei
+test sono ignorati nel codice (audit B §3.1).
 
 ## Compatibilità CLI
 

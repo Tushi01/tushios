@@ -22,6 +22,25 @@
 > nessuna ISO è stata pubblicata: v0.1-alpha è il nome della release
 > **in preparazione**, non di una release avvenuta.
 
+## ISO13 G1-G6 (2026-12-20 sera, build completata)
+
+ISO13 `tushios-2026.12.20-230205-0679632-x86_64.iso` da commit
+`0679632` (G1-G6 `029c098` + fix conflitto icona emergency/branding
+trovato in build, emergency 0.1.0-3): **3.246.342.144 byte
+(3,02 GiB, dentro target), 1188 pacchetti**, SHA256
+`3661f9b276ac4e86854a522cb95787b9039519c2756aae3ed57da994e33de644`,
+manifest accanto alla ISO, ISO12 rimossa da `out/` dopo verifica.
+Contenuto **59 PASS/0 FAIL** (greeter Wayland default, voci boot
+normale/Senza NVIDIA/nomodeset/dettagliato/console soccorso, ICD
+Vulkan lib32 presenti, nvidia-utils assente via check-pkglist,
+versioni tushios-* nuove, temi Light/Dark, GRUB theme, Control
+Center, gaming/hardware): `test-evidence/build/rebuild-13/`.
+Unit **271 PASS/0 FAIL** (20 skipped). VM QEMU UEFI TCG: Plymouth
+PASS ~45 s, nero dopo Plymouth = limite noto llvmpipe, desktop
+NOT TESTED (`test-evidence/boot-uefi-13/`). ASUS X541U: greeter
+Wayland statico PASS, hardware vero NOT TESTED (gate Tushi).
+Matrice: PASS 3 / WARN 1 / NOT TESTED 39 su 43 (TEST-PLAN §8.1).
+
 ## In una frase
 
 TushiOS v0.1-alpha **esiste, si avvia e mostra il desktop completo**:

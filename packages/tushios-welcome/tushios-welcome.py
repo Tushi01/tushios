@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Benvenuto di TushiOS: prime azioni senza terminale.
+"""Benvenuto / Centro di controllo di TushiOS, senza terminale.
+
+ISO13 G4 (audit B): il Benvenuto evolve in hub «Centro di controllo»
+(stato + lancio delle sezioni Sistema/Prestazioni/Gaming/Manutenzione/
+Aspetto/Sicurezza/Recovery riusando gli strumenti esistenti, nessun
+secondo Impostazioni KDE). Primo avvio e live restano il Benvenuto;
+riaperto dal menu sul sistema installato è il Centro di controllo.
 
 Interfaccia grafica PyQt6 (importata solo quando serve la GUI, così
 --check/--version funzionano anche senza Qt e senza display).
@@ -14,16 +20,18 @@ Comportamento all'avvio automatico (--autostart):
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 # Ritardo welcome in autostart: lascia assestare pannello/desktop
 # (e KWin coi primi frame) prima che la finestra esista. Il ritardo
 # avviene in main(), PRIMA di importare Qt/creare QApplication: un
@@ -68,6 +76,7 @@ def claim_autostart_session(env: dict | None = None) -> bool:
     os.close(fd)
     return True
 APP_NAME = "Benvenuto in TushiOS"
+CONTROL_NAME = "Centro di controllo TushiOS"
 
 
 def resolve_config_dir(env: dict | None = None, home: Path | None = None) -> Path:
@@ -98,15 +107,22 @@ URL_FLATHUB = "https://flathub.org/it"
 # lascerebbe il PC senza grafica. Lì resta nouveau (incluso); il
 # proprietario legacy esiste solo in AUR (non ufficiale, DKMS):
 # 580xx per Maxwell/Pascal/Volta, 470xx per Kepler (non più supportato
-# da NVIDIA). Vedi nvidia_generation(): il comando qui sotto si mostra
+# da NVIDIA). Vedi nvidia_generation(): il driver si propone
 # solo a GPU verificate Turing+.
-NVIDIA_COMMAND = "sudo pacman -Syu nvidia-open-lts nvidia-utils"
+# Driver guidati via helper pkexec con allowlist chiusa (G4): mai più
+# un comando sudo da copiare/incollare. La GUI decide SE proporre
+# (guardia generazione), l'helper decide COSA installare.
+DRIVER_HELPER = Path("/usr/lib/tushios-welcome/tushios-driver-helper")
+DRIVER_PACKAGES = {
+    "nvidia": ("nvidia-open-lts", "nvidia-utils"),
+    "broadcom": ("broadcom-wl-dkms", "linux-lts-headers"),
+}
 NVIDIA_LEGACY_580_AUR = "nvidia-580xx-dkms"
 NVIDIA_LEGACY_470_AUR = "nvidia-470xx-dkms"
 # Wi-Fi Broadcom che non si connette: driver proprietario wl via DKMS
 # (servono gli header del kernel LTS). Solo opt-in manuale, come NVIDIA:
 # mai installato in silenzio, e solo se il Wi-Fi non funziona già.
-BROADCOM_COMMAND = "sudo pacman -Syu broadcom-wl-dkms linux-lts-headers"
+# (pacchetti in DRIVER_PACKAGES["broadcom"], helper allowlist)
 # Modulo Stampanti di KDE (pacchetto print-manager, in ISO): id KCM da
 # verificare in VM; se fosse diverso systemsettings apre comunque le
 # Impostazioni (degrado accettabile), e restano i fallback
@@ -128,6 +144,15 @@ SUGGESTED_APPS = (
 # diverso, systemsettings apre comunque le Impostazioni: degrado
 # accettabile, mai un crash.
 KUP_KCM = "kcm_kup"
+# Moduli KCM lanciati dalle sezioni del Centro di controllo (deep-link
+# alle Impostazioni esistenti, mai un secondo pannello). Se un id
+# cambiasse, systemsettings apre comunque le Impostazioni: degrado
+# accettabile, da verificare in VM come gli altri KCM.
+POWER_KCM = "kcm_powerdevil"
+AUTOSTART_KCM = "kcm_autostart"
+THEME_KCM = "kcm_lookandfeel"
+COLORS_KCM = "kcm_colors"
+USERS_KCM = "kcm_users"
 # Segnali di presenza di kup: eseguibili nel PATH oppure file del
 # modulo KCM. Più segnali perché i nomi possono variare tra versioni.
 KUP_BINARIES = ("kup-daemon", "kup-filedigger")
@@ -141,24 +166,38 @@ KUP_MARKERS = (
 # tushios-flathub.service con retry dispatcher NM + timer 30 min).
 FLATHUB_STAMP = Path("/var/lib/tushios/flathub-done")
 
-# Palette ufficiale (packages/tushios-branding/branding/palette.json).
-NAVY = "#0B1533"
-BLUE = "#2563EB"
-SKY = "#38BDF8"
-CYAN = "#22D3EE"
-VIOLET = "#7C3AED"
-PURPLE = "#A855F7"
-TEAL = "#0E7490"
+# Palette ufficiale: sorgente unica palette.json via modulo UI
+# condiviso tushios_ui/tushios_tokens (tushios-branding, ISO13 I1).
+# I letterali sono solo fallback se il branding non e' installato.
+for _candidate in (
+        "/usr/share/tushios/ui",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     "..", "tushios-branding", "ui")):
+    if os.path.isfile(os.path.join(_candidate, "tushios_ui.py")):
+        sys.path.insert(0, os.path.normpath(_candidate))
+        break
+try:
+    import tushios_ui as ui  # noqa: E402
+except ImportError:
+    ui = None
+_C = ui.C if ui is not None else {}
+NAVY = _C.get("navy", "#0B1533")
+BLUE = _C.get("blue", "#2563EB")
+SKY = _C.get("sky", "#38BDF8")
+CYAN = _C.get("cyan", "#22D3EE")
+VIOLET = _C.get("violet", "#7C3AED")
+PURPLE = _C.get("purple", "#A855F7")
+TEAL = _C.get("teal", "#0E7490")
 # Varianti scure per superfici con testo bianco (contrasto WCAG >= 4.5:1,
-# audit docs/I18N-A11Y.md §2.2): il ciano pieno #22D3EE sotto il titolo
+# audit docs/I18N-A11Y.md §2.2): il ciano pieno sotto il titolo
 # dava 1.7:1, inutilizzabile anche per testo grande.
-BLUE_DARK = "#1D4ED8"
-VIOLET_DARK = "#6D28D9"
-LIGHT = "#F4F7FF"
-TEXT_DARK = "#111827"
-TEXT_LIGHT = "#F8FAFC"
-TEXT_MUTED = "#52607A"
-BORDER = "#DCE4F5"
+BLUE_DARK = _C.get("blueDarkText", "#1D4ED8")
+VIOLET_DARK = _C.get("violetDarkText", "#6D28D9")
+LIGHT = _C.get("light", "#F4F7FF")
+TEXT_DARK = _C.get("textDark", "#111827")
+TEXT_LIGHT = _C.get("textLight", "#F8FAFC")
+TEXT_MUTED = _C.get("textMutedOnLight", "#52607A")
+BORDER = _C.get("borderLight", "#DCE4F5")
 ICON_PATHS = (
     "/usr/share/icons/hicolor/scalable/apps/tushios.svg",
     "/usr/share/icons/hicolor/256x256/apps/tushios.png",
@@ -226,45 +265,28 @@ def parse_lspci_nvidia(out: str) -> str | None:
     return None
 
 
-def nvidia_generation(nome: str) -> str:
-    """Generazione GPU NVIDIA dal nome lspci, per scegliere il driver.
+def _load_nvidia_generation():
+    """Generazione NVIDIA dal modulo condiviso tushios_hardware
+    (stessa verità di TushiOS Gaming: sulla 920MX i due messaggi non
+    possono più contraddirsi). Se il modulo manca, fallback sicuro
+    «sconosciuta»: nvidia-open non si propone mai alla cieca."""
+    for candidate in (
+            os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "..", "tushios-hardware"),
+            "/usr/lib/tushios-hardware"):
+        if os.path.isfile(os.path.join(candidate,
+                                       "tushios_hardware.py")):
+            if os.path.normpath(candidate) not in sys.path:
+                sys.path.insert(0, os.path.normpath(candidate))
+            try:
+                import tushios_hardware
+                return tushios_hardware.nvidia_generation
+            except ImportError:
+                break
+    return lambda nome: "sconosciuta"
 
-    Ritorna "turing+" (nvidia-open supportato), "maxwell-pascal-volta"
-    (legacy AUR 580xx), "kepler-o-prima" (legacy AUR 470xx, non più
-    supportato) o "sconosciuta". Prima il codename del chip, che lspci
-    stampa quasi sempre (GM108M, GP107, TU117, GA107M, AD106, GB202,
-    GK107, GV100; anche la forma NV110/NV130/.../NV190): è il segnale
-    affidabile. Senza codename si ripiega sul modello GeForce, e solo
-    dove la serie è univoca (RTX e GTX 16xx = Turing+; GTX 10xx =
-    Pascal; GeForce 8xx/9xx = Maxwell). Nel dubbio "sconosciuta":
-    chi chiama NON deve proporre nvidia-open a una GPU non verificata
-    Turing+, meglio nouveau che uno schermo nero.
-    """
-    up = nome.upper()
-    m = re.search(r"\b(G[BMPA]|TU|GV|GK|GF)\d{2,3}", up)
-    if m:
-        chip = m.group(1)
-        if chip in ("TU", "GA", "AD", "GB"):
-            return "turing+"
-        if chip in ("GM", "GP", "GV"):
-            return "maxwell-pascal-volta"
-        return "kepler-o-prima"  # GK (Kepler), GF (Fermi)
-    m = re.search(r"\bNV(1[1-9]\d|E0)\b", up)
-    if m:
-        nv = m.group(1)
-        if nv == "E0":
-            return "kepler-o-prima"
-        # NV110 Maxwell, NV130 Pascal, NV140 Volta, NV160 Turing,
-        # NV170 Ampere, NV190 Ada.
-        return "turing+" if int(nv) >= 160 else "maxwell-pascal-volta"
-    low = nome.lower()
-    if re.search(r"\brtx\s*\d", low) or re.search(r"\bgtx\s*16\d\d\b", low):
-        return "turing+"
-    if re.search(r"\b(gtx|gt)\s*10\d\d\b", low):
-        return "maxwell-pascal-volta"  # Pascal (GTX 10xx, GT 1030)
-    if re.search(r"\b(geforce|gtx|gt)\s*[89]\d\d", low):
-        return "maxwell-pascal-volta"  # Maxwell (920MX, 940MX, GTX 9xx)
-    return "sconosciuta"
+
+nvidia_generation = _load_nvidia_generation()
 
 
 def nvidia_status() -> tuple[str, str | None]:
@@ -309,6 +331,11 @@ def tool_status() -> dict[str, str | None]:
         "btrfs-assistant": shutil.which("btrfs-assistant"),
         "tushios-recovery": shutil.which("tushios-recovery"),
         "tushios-gaming": shutil.which("tushios-gaming"),
+        "tushios-emergency": shutil.which("tushios-emergency"),
+        "plasma-systemmonitor": shutil.which("plasma-systemmonitor"),
+        "kinfocenter": shutil.which("kinfocenter"),
+        "filelight": shutil.which("filelight"),
+        "gufw": shutil.which("gufw"),
     }
 
 
@@ -687,7 +714,401 @@ def run_check() -> int:
         print(f"assistant[{sug['stato']}] {sug['titolo']}"
               + (" (opt-in)" if sug["opt_in"] else ""))
     print(f"file-non-mostrare-più: {DONE_FILE} ({'presente' if DONE_FILE.exists() else 'assente'})")
+    print(f"aggiornamenti: {report_summary(read_update_report())}")
+    print("centro-di-controllo: " + ", ".join(
+        sez["titolo"] for sez in control_sections(hub_status(), tool_status())))
     return 0
+
+
+
+# ------------------------------------------- Centro di controllo (G4)
+# Hub di stato e lancio: qui stanno solo sonde in sola lettura e
+# funzioni pure (testabili senza Qt); la GUI lancia gli strumenti
+# esistenti e non duplica logica di sistema. Stato "sconosciuto" mai
+# spacciato per "tutto bene" (stesso contratto dell'Assistant).
+def resolve_state_dir(env: dict | None = None,
+                      home: Path | None = None) -> Path:
+    """Cartella di stato utente (XDG), sempre assoluta."""
+    env = os.environ if env is None else env
+    home = Path.home() if home is None else home
+    xdg = env.get("XDG_STATE_HOME", "")
+    base = Path(xdg) if xdg and Path(xdg).is_absolute()         else home / ".local" / "state"
+    return base / "tushios-update"
+
+
+def read_update_report(path: Path | None = None) -> dict | None:
+    """Ultimo report Smart Update (JSON di tushios-update) o None.
+
+    Assente/corrotto/non-oggetto = sconosciuto (None), mai un esito
+    inventato: l'hub deve dire "non lo so", non "aggiornato"."""
+    path = resolve_state_dir() / "last-report.json" if path is None else path
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def update_history(path: Path | None = None, limit: int = 5) -> list:
+    """Ultimi eventi della cronologia Smart Update (history.jsonl)."""
+    path = resolve_state_dir() / "history.jsonl" if path is None else path
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    eventi = []
+    for line in lines[-limit:]:
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            eventi.append(data)
+    return eventi
+
+
+_ESITI_REPORT = {
+    "aggiornato": "sistema aggiornato",
+    "aggiornamenti-disponibili": "aggiornamenti disponibili",
+    "controllo-non-riuscito": "controllo non riuscito (rete?)",
+    "riuscito": "aggiornamento riuscito",
+    "installato-con-problemi": "aggiornato, ma verifica con problemi",
+    "interrotto": "aggiornamento interrotto",
+    "annullato-rete": "aggiornamento annullato (rete)",
+    "annullato-lock": "aggiornamento annullato (altro gestore attivo)",
+    "fallito": "aggiornamento non riuscito",
+}
+
+
+def report_summary(report: dict | None) -> str:
+    """Una riga umana sullo stato aggiornamenti, per hub e schede."""
+    if not report:
+        return "Ultimo aggiornamento: sconosciuto (nessun report registrato)"
+    esito = _ESITI_REPORT.get(str(report.get("outcome", "")),
+                              "esito sconosciuto")
+    quando = str(report.get("timestamp", ""))[:16].replace("T", " ")
+    testo = f"Ultimo controllo/aggiornamento: {esito}"
+    if quando:
+        testo += f" ({quando})"
+    if report.get("outcome") == "aggiornamenti-disponibili" and \
+            isinstance(report.get("pacman_count"), int):
+        testo += f": {report['pacman_count']} pacchetti di sistema"
+    if report.get("reboot_needed"):
+        testo += " · riavvio consigliato"
+    return testo
+
+
+def format_bytes(n: int | float | None) -> str:
+    if n is None:
+        return "sconosciuto"
+    for unita, soglia in (("GiB", 1024 ** 3), ("MiB", 1024 ** 2),
+                          ("KiB", 1024)):
+        if n >= soglia:
+            return f"{n / soglia:.1f} {unita}"
+    return f"{int(n)} B"
+
+
+def parse_failed_units(out: str) -> list[str]:
+    """Unità da `systemctl --failed --no-legend --plain`."""
+    unita = []
+    for line in out.splitlines():
+        parti = line.split()
+        if parti and "." in parti[0] and \
+                parti[0].rsplit(".", 1)[-1] in (
+                    "service", "mount", "socket", "timer", "target",
+                    "path", "device", "scope", "slice"):
+            unita.append(parti[0])
+    return unita
+
+
+def parse_journal_bytes(out: str) -> int | None:
+    """Byte da `journalctl --disk-usage` ("... take up 1.2G in ...")."""
+    m = re.search(r"([\d.]+)\s*([KMGT])i?B?\b", out)
+    if not m:
+        return None
+    fattore = {"K": 1024, "M": 1024 ** 2, "G": 1024 ** 3,
+               "T": 1024 ** 4}[m.group(2)]
+    return int(float(m.group(1)) * fattore)
+
+
+def parse_mirrorlist(text: str) -> dict | None:
+    """Primo Server attivo di /etc/pacman.d/mirrorlist: {url, host}."""
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("Server") and "=" in line:
+            url = line.split("=", 1)[1].strip()
+            m = re.match(r"(https?)://([^/]+)", url)
+            if m:
+                return {"url": url, "host": m.group(2),
+                        "porta": 443 if m.group(1) == "https" else 80}
+    return None
+
+
+def dir_size_bytes(path: Path, max_entries: int = 20000):
+    """(byte, troncato) o None se la cartella non è leggibile.
+
+    Sola lettura, niente symlink seguiti, tetto alle voci scandite:
+    misurare la cache non deve diventare il problema su un PC lento.
+    """
+    if not path.is_dir() or path.is_symlink():
+        return None
+    totale = 0
+    voci = 0
+    stack = [path]
+    while stack:
+        corrente = stack.pop()
+        try:
+            with os.scandir(corrente) as it:
+                for entry in it:
+                    voci += 1
+                    if voci > max_entries:
+                        return (totale, True)
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            totale += entry.stat(
+                                follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            if corrente == path:
+                return None
+            continue
+    return (totale, False)
+
+
+def _sonda(stato: str, dettaglio: str, **extra) -> dict:
+    return {"stato": stato, "dettaglio": dettaglio, **extra}
+
+
+def maintenance_status(which=shutil.which, run=subprocess.run,
+                       connect=None, now: float | None = None,
+                       paths: dict | None = None,
+                       disk_usage=shutil.disk_usage) -> dict:
+    """Manutenzione in SOLA LETTURA (audit B P1): misura e spiega.
+
+    Orfani, cache (pacman/journal/Flatpak), mirror (età lista +
+    raggiungibilità), servizi falliti (sistema+utente), spazio.
+    Nessuna azione, nessuna pulizia: rimuovere orfani o svuotare la
+    cache senza consenso e anteprima è il modo classico per rompere
+    un Arch o perdere il downgrade offline. Ogni sonda degrada a
+    "sconosciuto", mai a un falso "tutto bene".
+    """
+    paths = paths or {}
+    now = time.time() if now is None else now
+    connect = socket.create_connection if connect is None else connect
+    esito: dict = {}
+
+    # Orfani: pacchetti installati come dipendenza e non più richiesti.
+    sonda = run_readonly(["pacman", "-Qdtq"], which, run)
+    if sonda is None or sonda[0] not in (0, 1):
+        esito["orfani"] = _sonda(
+            "sconosciuto", "Non riesco a controllare i pacchetti orfani.")
+    else:
+        orfani = [r.strip() for r in sonda[1].splitlines() if r.strip()]
+        if orfani:
+            esito["orfani"] = _sonda(
+                "attenzione",
+                f"{len(orfani)} pacchetti non servono più a nulla "
+                f"({', '.join(orfani[:5])}"
+                f"{'…' if len(orfani) > 5 else ''}). Non li rimuovo da "
+                "solo: potrebbero servirti ancora. Se vuoi, chiedi a "
+                "chi ti aiuta di valutarli uno a uno.",
+                elementi=orfani)
+        else:
+            esito["orfani"] = _sonda(
+                "ok", "Nessun pacchetto orfano: tutto ciò che è "
+                "installato serve a qualcosa.", elementi=[])
+
+    # Cache: quanto occupano, senza toccarle (la cache pacman è anche
+    # la via di downgrade senza rete).
+    cache = {}
+    for chiave, percorso in (
+            ("pacman", paths.get("pacman_cache",
+                                 Path("/var/cache/pacman/pkg"))),
+            ("flatpak", paths.get("flatpak",
+                                  Path.home() / ".local/share/flatpak"))):
+        misura = dir_size_bytes(percorso)
+        cache[chiave] = misura[0] if misura else None
+        cache[chiave + "_troncato"] = bool(misura and misura[1])
+    sonda = run_readonly(["journalctl", "--disk-usage"], which, run)
+    cache["journal"] = parse_journal_bytes(sonda[1]) \
+        if sonda and sonda[0] == 0 else None
+    noti = [v for v in (cache["pacman"], cache["flatpak"],
+                        cache["journal"]) if v is not None]
+    if not noti:
+        esito["cache"] = _sonda(
+            "sconosciuto", "Non riesco a misurare le cache.", **cache)
+    else:
+        totale = sum(noti)
+        esito["cache"] = _sonda(
+            "attenzione" if totale > 5 * 1024 ** 3 else "ok",
+            f"Cache pacchetti {format_bytes(cache['pacman'])}, "
+            f"app Flatpak {format_bytes(cache['flatpak'])}, "
+            f"registro di sistema {format_bytes(cache['journal'])}. "
+            "Non svuoto nulla da solo: la cache dei pacchetti serve "
+            "anche a tornare indietro senza rete.",
+            totale=totale, **cache)
+
+    # Mirror: età della lista + raggiungibilità del primo server.
+    mirrorlist = paths.get("mirrorlist",
+                           Path("/etc/pacman.d/mirrorlist"))
+    try:
+        testo = mirrorlist.read_text(encoding="utf-8", errors="ignore")
+        eta_giorni = max(0, int((now - mirrorlist.stat().st_mtime)
+                                // 86400))
+    except OSError:
+        testo, eta_giorni = "", None
+    mirror = parse_mirrorlist(testo) if testo else None
+    if mirror is None:
+        esito["mirror"] = _sonda(
+            "sconosciuto",
+            "Non riesco a leggere la lista dei server di "
+            "aggiornamento (mirror).")
+    else:
+        raggiungibile = None
+        try:
+            with connect((mirror["host"], mirror["porta"]), timeout=2):
+                raggiungibile = True
+        except OSError:
+            raggiungibile = False
+        stato = "ok"
+        if raggiungibile is False or (eta_giorni is not None
+                                      and eta_giorni > 90):
+            stato = "attenzione"
+        esito["mirror"] = _sonda(
+            stato,
+            f"Server principale: {mirror['host']} "
+            f"({'raggiungibile' if raggiungibile else 'non raggiungibile ora: rete o server giù'}); "
+            f"lista aggiornata {eta_giorni} giorni fa. "
+            "Non riscrivo la lista da solo: un mirror lento si "
+            "diagnostica, non si sostituisce alla cieca.",
+            host=mirror["host"], eta_giorni=eta_giorni,
+            raggiungibile=raggiungibile)
+
+    # Servizi falliti, sistema e utente (fuori dall'aggiornamento
+    # prima erano invisibili finché qualcosa non si rompeva).
+    falliti: list[str] = []
+    noti_servizi = 0
+    for argv in (["systemctl", "--failed", "--no-legend", "--plain"],
+                 ["systemctl", "--user", "--failed", "--no-legend",
+                  "--plain"]):
+        sonda = run_readonly(argv, which, run)
+        if sonda is not None and sonda[0] == 0:
+            noti_servizi += 1
+            falliti += parse_failed_units(sonda[1])
+    if noti_servizi == 0:
+        esito["servizi"] = _sonda(
+            "sconosciuto", "Non riesco a controllare i servizi.")
+    elif falliti:
+        esito["servizi"] = _sonda(
+            "attenzione",
+            f"{len(falliti)} servizi in errore "
+            f"({', '.join(falliti[:5])}). Non li riavvio da solo: "
+            "se il PC funziona, segnalalo a chi ti aiuta.",
+            elementi=falliti)
+    else:
+        esito["servizi"] = _sonda(
+            "ok", "Nessun servizio in errore.", elementi=[])
+
+    # Spazio su / (soglie allineate a Smart Update: <3 GiB avviso).
+    try:
+        uso = disk_usage("/")
+        libero, totale_disco = uso.free, uso.total
+    except OSError:
+        libero = totale_disco = None
+    if libero is None:
+        esito["spazio"] = _sonda(
+            "sconosciuto", "Non riesco a misurare lo spazio libero.")
+    else:
+        esito["spazio"] = _sonda(
+            "attenzione" if libero < 3 * 1024 ** 3 else "ok",
+            f"Spazio libero: {format_bytes(libero)} su "
+            f"{format_bytes(totale_disco)}."
+            + (" È poco: gli aggiornamenti potrebbero fallire. "
+               "Guarda cosa occupa spazio prima di installare altro."
+               if libero < 3 * 1024 ** 3 else ""),
+            libero=libero, totale=totale_disco)
+    return esito
+
+
+def hub_status(report: dict | None = None,
+               disk_usage=shutil.disk_usage) -> dict:
+    """Stato sintetico per l'intestazione dell'hub (leggero: niente
+    sonde lente all'apertura, la manutenzione misura su richiesta)."""
+    report = read_update_report() if report is None else report
+    try:
+        libero = disk_usage("/").free
+    except OSError:
+        libero = None
+    return {"report": report, "aggiornamenti": report_summary(report),
+            "spazio_libero": libero, "ram_gib": ram_gib()}
+
+
+def control_sections(status: dict, tools: dict) -> list[dict]:
+    """Le 7 sezioni dell'hub: stato + azioni (chiavi gestite dalla GUI
+    riusando gli strumenti esistenti). Funzione pura."""
+    report = status.get("report") or {}
+    esito = report.get("outcome")
+    if esito == "aggiornamenti-disponibili":
+        stato_sistema = report_summary(report)
+    elif esito in ("installato-con-problemi", "interrotto", "fallito"):
+        stato_sistema = report_summary(report) + " — da guardare"
+    else:
+        stato_sistema = report_summary(report)
+    libero = status.get("spazio_libero")
+    ram = status.get("ram_gib")
+    stato_prestazioni = (
+        f"RAM {ram:.1f} GiB · spazio libero {format_bytes(libero)}"
+        if ram else f"Spazio libero {format_bytes(libero)}")
+    return [
+        {"id": "sistema", "titolo": "Sistema", "glifo": "⚙",
+         "stato": stato_sistema,
+         "azioni": [("assistant", "Configura il tuo PC"),
+                    ("aggiorna", "Aggiorna il sistema"),
+                    ("rete", "Wi-Fi e rete"),
+                    ("nvidia", "Driver NVIDIA (decidi tu)"),
+                    ("broadcom", "Wi-Fi Broadcom (solo se non va)"),
+                    ("utenti", "Utenti e account"),
+                    ("info", "Informazioni sul sistema")]},
+        {"id": "prestazioni", "titolo": "Prestazioni", "glifo": "◔",
+         "stato": stato_prestazioni,
+         "azioni": [("monitor", "Monitor di sistema"),
+                    ("energia", "Energia e batteria"),
+                    ("autostart", "App all'avvio"),
+                    ("manutenzione", "Controlla servizi e spazio")]},
+        {"id": "gaming", "titolo": "Gaming", "glifo": "▶",
+         "stato": "Steam, Heroic, Lutris e GameMode: si installano "
+                  "solo se lo chiedi tu, niente è preinstallato.",
+         "azioni": [("gaming", "Apri TushiOS Gaming"),
+                    ("windows", "Programmi Windows")]},
+        {"id": "manutenzione", "titolo": "Manutenzione", "glifo": "✚",
+         "stato": "Orfani, cache, mirror, servizi e spazio misurati "
+                  "in sola lettura: nessuna pulizia automatica.",
+         "azioni": [("manutenzione", "Misura lo stato (sola lettura)"),
+                    ("aggiorna", "Aggiorna il sistema"),
+                    ("backup", "Proteggi i tuoi file (backup)"),
+                    ("spazio", "Cosa occupa spazio (Filelight)")]},
+        {"id": "aspetto", "titolo": "Aspetto", "glifo": "◐",
+         "stato": "Tema, colori e sfondo dalle Impostazioni di "
+                  "sistema, reversibili in ogni momento.",
+         "azioni": [("tema", "Tema globale"),
+                    ("colori", "Colori"),
+                    ("impostazioni", "Tutte le Impostazioni")]},
+        {"id": "sicurezza", "titolo": "Sicurezza", "glifo": "⛨",
+         "stato": "Firewall, backup dei file e copie di sicurezza "
+                  "del sistema (snapshot).",
+         "azioni": [("firewall", "Firewall (gufw)"),
+                    ("backup", "Proteggi i tuoi file (backup)"),
+                    ("recovery", "Ripristino e snapshot")]},
+        {"id": "recovery", "titolo": "Recovery", "glifo": "↩",
+         "stato": "Se un aggiornamento va storto: torna a una copia "
+                  "di sicurezza precedente, file intatti.",
+         "azioni": [("recovery", "Ripristina TushiOS"),
+                    ("emergency", "TushiOS Emergenza (da live USB)"),
+                    ("rollback-info", "Come tornare indietro (GRUB)")]},
+    ]
 
 
 # ------------------------------------------------------------------- GUI
@@ -850,7 +1271,36 @@ STYLESHEET = f"""
 """
 
 
-def run_gui(autostart: bool = False, assistant: bool = False) -> int:
+# Variante scura (ISO13 I3): stessi selettori, token navy/surfaceDark.
+# Senza, con TushiOS Scuro la welcome restava un'isola chiara.
+DARK_OVERRIDES = f"""
+    QWidget {{ color: {TEXT_LIGHT}; }}
+    QWidget#body, QDialog, QMessageBox {{ background: {NAVY}; }}
+    QLabel#sezione, QLabel#cardTesto, QLabel#info {{
+        color: {_C.get("textMutedOnDark", "#A8B3C7")}; }}
+    QPushButton#card {{ background: {_C.get("surfaceDark", "#131E42")};
+        border-color: {_C.get("borderDark", "#2B3A6E")}; }}
+    QPushButton#card:hover {{ background: {NAVY}; border-color: {CYAN}; }}
+    QPushButton#card:pressed {{ background: {_C.get("ink", "#0F172A")}; }}
+    QLabel#chevron {{ color: {CYAN}; }}
+    QFrame#footer {{ background: {_C.get("surfaceDark", "#131E42")};
+        border-top-color: {_C.get("borderDark", "#2B3A6E")}; }}
+    QCheckBox {{ color: {TEXT_LIGHT}; }}
+    QFrame#hint {{ background: {_C.get("surfaceDark", "#131E42")};
+        border-color: {_C.get("borderDark", "#2B3A6E")}; }}
+    QLabel#hintTesto {{ color: {TEXT_LIGHT}; }}
+    QPushButton#chiudi, QDialog QPushButton, QMessageBox QPushButton {{
+        background: {_C.get("surfaceDark", "#131E42")};
+        border-color: {_C.get("borderDark", "#2B3A6E")};
+        color: {TEXT_LIGHT}; }}
+    QPushButton#chiudi:hover, QDialog QPushButton:hover,
+    QMessageBox QPushButton:hover {{ background: {NAVY};
+        border-color: {CYAN}; }}
+"""
+
+
+def run_gui(autostart: bool = False, assistant: bool = False,
+            control: bool = False) -> int:
     try:
         from PyQt6.QtCore import QLockFile, QSize, Qt, QTimer, QUrl
         from PyQt6.QtGui import (
@@ -870,6 +1320,9 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
         return 2
 
     live = is_live()
+    # In live niente Centro di controllo: lì serve il Benvenuto con
+    # Installa; le sezioni di gestione hanno senso sul sistema vero.
+    control = control and not live
     tools = tool_status()
     # Eccezione in uno slot Qt: di default PyQt6 chiama qFatal e il
     # processo muore di colpo. Con un excepthook proprio l'errore va
@@ -884,11 +1337,12 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
     sys.excepthook = _excepthook
     app = QApplication(sys.argv)
     app.setApplicationName("tushios-welcome")
-    app.setApplicationDisplayName(APP_NAME)
+    app.setApplicationDisplayName(CONTROL_NAME if control else APP_NAME)
     app.setOrganizationName("TushiOS")
     # Senza desktopFileName, su Wayland la barra delle applicazioni non
     # abbina la finestra alla sua icona/launcher (icona generica).
-    app.setDesktopFileName("tushios-welcome")
+    app.setDesktopFileName("tushios-control" if control
+                           else "tushios-welcome")
 
     # Una sola finestra: riaprirla dal menu mentre è già aperta (es.
     # dall'avvio automatico) non deve duplicarla. Il lock è però
@@ -931,13 +1385,15 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
     segna_mostrata = autostart and not live
 
     win = QWidget()
-    win.setWindowTitle(APP_NAME)
+    win.setWindowTitle(CONTROL_NAME if control else APP_NAME)
     win.resize(round(900 * scale), round(690 * scale))
     win.setMinimumSize(round(720 * scale), round(560 * scale))
     # Tetto alla dimensione: massimizzata su un 1080p la finestra
     # resterebbe mezza vuota (le schede non hanno altro da mostrare).
     win.setMaximumSize(round(1024 * scale), round(790 * scale))
-    win.setStyleSheet(scaled_stylesheet(STYLESHEET, scale))
+    dark = ui.is_dark(app) if ui is not None else False
+    win.setStyleSheet(scaled_stylesheet(
+        STYLESHEET + (DARK_OVERRIDES if dark else ""), scale))
     # Da tastiera: Esc o Ctrl+Q chiudono, come nelle altre finestre.
     QShortcut(QKeySequence("Esc"), win, win.close)
     QShortcut(QKeySequence("Ctrl+Q"), win, win.close)
@@ -1095,6 +1551,41 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
                  "Le Impostazioni di sistema non risultano installate. "
                  "Puoi cercarle dal menu Start scrivendo «Impostazioni».")
 
+    def act_driver_install(driver_id: str, nome: str) -> None:
+        """Installazione guidata via helper pkexec allowlist (G4).
+
+        La conferma umana è già avvenuta nel dialogo; qui si lancia
+        solo l'helper con un id chiuso (mai nomi pacchetto, mai shell,
+        mai sudo da incollare). Konsole mostra avanzamento ed esito,
+        come Smart Update; --pause tiene aperta la finestra."""
+        if live:
+            info_box("Driver dopo l'installazione",
+                     "I driver si installano sul sistema installato: "
+                     "in modalità live sparirebbero al riavvio.")
+            return
+        if not DRIVER_HELPER.exists() or not tools["pkexec"]:
+            warn("Installazione guidata non disponibile",
+                 "Il componente di installazione driver non risulta "
+                 "presente su questo sistema. Aggiorna TushiOS e "
+                 "riprova: non serve nessun comando a mano.")
+            return
+        if process_running("tushios-driver-helper"):
+            info_box("Installazione già in corso",
+                     "Un'installazione driver è già in corso in "
+                     "un'altra finestra: lasciala finire senza "
+                     "spegnere il PC.")
+            return
+        if tools["konsole"]:
+            avvia(f"driver-{driver_id}",
+                  [tools["konsole"], "-e", "pkexec", str(DRIVER_HELPER),
+                   "install", driver_id, "--pause"],
+                  f"L'installazione del driver {nome}")
+        else:
+            warn("Terminale non trovato",
+                 "Per mostrare l'avanzamento dell'installazione "
+                 "serve Konsole, che non risulta installato. "
+                 "Aggiorna TushiOS e riprova.")
+
     def act_nvidia() -> None:
         stato, gpu = nvidia_status()
         generazione = nvidia_generation(gpu) if gpu else None
@@ -1176,41 +1667,26 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
             "TushiOS funziona già con i driver liberi inclusi. I driver "
             "NVIDIA ufficiali servono soprattutto per giochi e programmi 3D "
             "pesanti, e vanno installati solo se hai una scheda NVIDIA.\n\n"
-            "Non installo nulla da solo: se vuoi procedere, copia questo "
-            "comando e incollalo in Konsole (ti chiederà la tua password; "
-            "usa il kernel LTS, quello predefinito di TushiOS):\n\n"
-            f"    {NVIDIA_COMMAND}\n\n"
-            "Prima di iniziare, assicurati che esista una copia di "
-            "sicurezza recente del sistema (snapshot: gli aggiornamenti "
-            "ne creano una automaticamente). Dopo l'installazione "
-            "riavvia il PC. In caso di problemi, dal "
-            "menu di avvio GRUB puoi partire da una copia di sicurezza "
-            "precedente del sistema (snapshot, se presente), oppure "
-            "rimuovere i pacchetti nvidia-open-lts e nvidia-utils da una "
-            "console di testo (Ctrl+Alt+F3)."
-        )
-        btn_copy = box.addButton(
-            "Copia comando e apri Konsole" if tools["konsole"]
-            else "Copia comando",
+            "Se vuoi procedere, l'installazione è guidata: prima viene "
+            "creata e verificata una copia di sicurezza del sistema "
+            "(snapshot, se configurata), poi il sistema si aggiorna "
+            "tutto insieme col driver "
+            f"({' e '.join(DRIVER_PACKAGES['nvidia'])}). "
+            "Ti chiederà la password di amministratore e alla fine "
+            "dovrai riavviare. Nessun comando da copiare a mano.\n\n"
+            "In caso di problemi, dal menu di avvio GRUB puoi partire "
+            "da una copia di sicurezza precedente del sistema "
+            "(snapshot, se presente).")
+        btn_install = box.addButton(
+            "Installa guidato (decido io)",
             QMessageBox.ButtonRole.ActionRole)
         btn_wiki = box.addButton("Guida Arch Wiki (in inglese)",
                                  QMessageBox.ButtonRole.ActionRole)
-        box.addButton("Ho capito", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Lascia stare", QMessageBox.ButtonRole.AcceptRole)
         box.exec()
         clicked = box.clickedButton()
-        if clicked is btn_copy:
-            app.clipboard().setText(NVIDIA_COMMAND)
-            if tools["konsole"]:
-                # Apre Konsole vuota: incollare e premere Invio resta
-                # una scelta esplicita dell'utente, niente esecuzione
-                # automatica di comandi con sudo.
-                avvia("konsole-nvidia", [tools["konsole"]], "Konsole")
-            else:
-                info_box(
-                    "Comando copiato",
-                    "Comando copiato negli appunti. Incollalo in Konsole "
-                    "solo se hai una scheda NVIDIA e vuoi installare i "
-                    "driver.")
+        if clicked is btn_install:
+            act_driver_install("nvidia", "NVIDIA")
         elif clicked is btn_wiki:
             open_url(URL_WIKI_NVIDIA)
 
@@ -1225,29 +1701,23 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
             "Se il Wi-Fi si connette già, chiudi questa finestra: non "
             "ti serve nulla.\n\n"
             "Solo se la rete Wi-Fi non si connette mai, il driver "
-            "proprietario Broadcom (wl) può aiutare. Non installo "
-            "nulla da solo: prima assicurati che esista una copia di "
-            "sicurezza recente del sistema (snapshot), poi, se vuoi "
-            "procedere, copia questo comando e incollalo in Konsole "
-            "(ti chiederà la tua password):\n\n"
-            f"    {BROADCOM_COMMAND}\n\n"
-            "Dopo l'installazione riavvia il PC. In caso di problemi, "
-            "dal menu di avvio GRUB puoi partire da una copia di "
-            "sicurezza precedente del sistema (snapshot, se presente).")
-        btn_copy = box.addButton(
-            "Copia comando e apri Konsole" if tools["konsole"]
-            else "Copia comando",
+            "proprietario Broadcom (wl) può aiutare. Se vuoi "
+            "procedere, l'installazione è guidata: prima una copia "
+            "di sicurezza del sistema (snapshot, se configurata), "
+            "poi aggiornamento completo col driver "
+            f"({' e '.join(DRIVER_PACKAGES['broadcom'])}). "
+            "Ti chiederà la password di amministratore e alla fine "
+            "dovrai riavviare. Nessun comando da copiare a mano.\n\n"
+            "In caso di problemi, dal menu di avvio GRUB puoi partire "
+            "da una copia di sicurezza precedente del sistema "
+            "(snapshot, se presente).")
+        btn_install = box.addButton(
+            "Installa guidato (decido io)",
             QMessageBox.ButtonRole.ActionRole)
         box.addButton("Lascia stare", QMessageBox.ButtonRole.AcceptRole)
         box.exec()
-        if box.clickedButton() is btn_copy:
-            app.clipboard().setText(BROADCOM_COMMAND)
-            if tools["konsole"]:
-                avvia("konsole-broadcom", [tools["konsole"]], "Konsole")
-            else:
-                info_box("Comando copiato",
-                         "Comando copiato negli appunti. Incollalo in "
-                         "Konsole solo se il Wi-Fi non si connette.")
+        if box.clickedButton() is btn_install:
+            act_driver_install("broadcom", "Broadcom")
 
     def act_printers() -> None:
         # Guidato ma con gli strumenti esistenti: modulo Stampanti di
@@ -1304,6 +1774,21 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
                 "Discover o dal gestore pacchetti, quando vuoi tu: "
                 "non sono preinstallati per tenere TushiOS leggero.")
 
+    def act_emergency() -> None:
+        # Emergenza (dalla live): ripara un'installazione che non si
+        # avvia. Qui si apre soltanto, la logica resta nel suo
+        # pacchetto (helper pkexec, conferme, niente shell).
+        if tools.get("tushios-emergency"):
+            avvia("emergency", [tools["tushios-emergency"]],
+                  "TushiOS Emergenza")
+        else:
+            info_box(
+                "TushiOS Emergenza",
+                "«TushiOS Emergenza» non risulta installata in "
+                "questa live. Per riparare un sistema che non si "
+                "avvia, riavvia dalla chiavetta TushiOS e cercala "
+                "nel menu Start.")
+
     def act_suggested_app(app_id: str) -> None:
         # Un clic alla pagina dell'app in Discover: installare resta
         # un secondo clic esplicito lì dentro, mai silenzioso.
@@ -1329,8 +1814,8 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
                   "wifi": act_network, "stampanti": act_printers,
                   "app": act_apps, "backup": act_backup,
                   "aggiorna": act_update}
-        etichette = {"nvidia": "Dettagli driver (decidi tu)",
-                     "broadcom": "Vedi come (decidi tu)",
+        etichette = {"nvidia": "Driver guidato (decidi tu)",
+                     "broadcom": "Driver guidato (decidi tu)",
                      "wifi": "Apri Wi-Fi e rete",
                      "stampanti": "Apri impostazioni stampanti",
                      "app": "Apri Discover",
@@ -1596,6 +2081,225 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
 
         dialog.exec()
 
+
+    # --- Centro di controllo: azioni di lancio (riuso strumenti) -----
+    def act_kcm(kcm: str, nome: str) -> None:
+        if tools["systemsettings"]:
+            avvia(f"kcm-{kcm}", [tools["systemsettings"], kcm], nome)
+        else:
+            act_settings()
+
+    def act_tool(chiave: str, nome: str, assente: str) -> None:
+        if tools.get(chiave):
+            avvia(chiave, [tools[chiave]], nome)
+        else:
+            info_box(nome, assente)
+
+    def act_emergency() -> None:
+        # Emergenza ha senso soprattutto dalla live USB: dall'hub si
+        # spiega e si lancia lo strumento esistente, niente duplicati.
+        if tools.get("tushios-emergency"):
+            avvia("emergency", [tools["tushios-emergency"]],
+                  "TushiOS Emergenza")
+        else:
+            info_box(
+                "TushiOS Emergenza",
+                "Se il PC non si avvia più: parti dalla chiavetta USB "
+                "di TushiOS (la stessa dell'installazione) e apri "
+                "«TushiOS Emergenza» dal menu: da lì puoi tornare a "
+                "una copia di sicurezza del sistema installato, "
+                "riparare l'avvio e resettare il desktop, senza "
+                "toccare i tuoi file.")
+
+    def act_rollback_info() -> None:
+        if tools["konsole"] and tools["tushios-update"]:
+            avvia("rollback-info",
+                  [tools["konsole"], "-e", "tushios-update",
+                   "--rollback-info", "--pause"],
+                  "Le istruzioni di ripristino")
+        else:
+            act_recovery()
+
+    def act_maintenance() -> None:
+        """Manutenzione in sola lettura: misura e spiega, mai pulisce.
+
+        Le sonde girano in un thread (timeout brevi): la finestra non
+        si congela e all'apertura non parte nessuna azione."""
+        dialog = QDialog(win)
+        dialog.setWindowTitle("Manutenzione (sola lettura)")
+        dialog.resize(680, 560)
+        dialog.setMinimumSize(540, 440)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(32, 28, 32, 24)
+        layout.setSpacing(12)
+        titolo = QLabel("Manutenzione: il PC sta bene?")
+        titolo.setObjectName("dialogTitolo")
+        layout.addWidget(titolo)
+        intro = QLabel(
+            "Misuro orfani, cache, server di aggiornamento, servizi "
+            "in errore e spazio libero. È solo lettura: non rimuovo "
+            "e non svuoto nulla da solo, perché una pulizia automatica "
+            "può rompere il sistema o toglierti la via di ritorno.")
+        intro.setObjectName("dialogTesto")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        contenuto = QWidget()
+        contenuto.setObjectName("scrollContenuto")
+        contenuto_layout = QVBoxLayout(contenuto)
+        contenuto_layout.setContentsMargins(0, 0, 8, 0)
+        contenuto_layout.setSpacing(12)
+        righe: dict[str, QLabel] = {}
+        for chiave, nome in (("spazio", "Spazio libero"),
+                             ("servizi", "Servizi"),
+                             ("orfani", "Pacchetti orfani"),
+                             ("cache", "Cache"),
+                             ("mirror", "Server di aggiornamento")):
+            riga = QLabel(f"<b>{nome} →</b> misuro…")
+            riga.setObjectName("dialogTesto")
+            riga.setWordWrap(True)
+            riga.setTextFormat(Qt.TextFormat.RichText)
+            righe[chiave] = riga
+            contenuto_layout.addWidget(riga)
+        cronologia = update_history(limit=5)
+        if cronologia:
+            testo_cron = "<b>Cronologia aggiornamenti →</b> " + " · ".join(
+                report_summary(e).replace(
+                    "Ultimo controllo/aggiornamento: ", "")
+                for e in reversed(cronologia))
+        else:
+            testo_cron = ("<b>Cronologia aggiornamenti →</b> nessun "
+                          "evento registrato finora (sconosciuto).")
+        riga_cron = QLabel(testo_cron)
+        riga_cron.setObjectName("dialogTesto")
+        riga_cron.setWordWrap(True)
+        riga_cron.setTextFormat(Qt.TextFormat.RichText)
+        contenuto_layout.addWidget(riga_cron)
+        contenuto_layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.viewport().setAutoFillBackground(False)
+        scroll.setWidget(contenuto)
+        layout.addWidget(scroll, 1)
+        pulsanti = QHBoxLayout()
+        btn_update = QPushButton("Aggiorna il sistema")
+        btn_update.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_update.clicked.connect(
+            lambda: (dialog.accept(), act_update()))
+        pulsanti.addWidget(btn_update)
+        if tools.get("filelight"):
+            btn_spazio = QPushButton("Cosa occupa spazio")
+            btn_spazio.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_spazio.clicked.connect(lambda: (
+                dialog.accept(),
+                act_tool("filelight", "Filelight",
+                         "Filelight non risulta installato.")))
+            pulsanti.addWidget(btn_spazio)
+        pulsanti.addStretch(1)
+        btn_chiudi = QPushButton("Chiudi")
+        btn_chiudi.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_chiudi.clicked.connect(dialog.accept)
+        pulsanti.addWidget(btn_chiudi)
+        layout.addLayout(pulsanti)
+
+        import threading
+        esito: dict = {}
+
+        def misura() -> None:
+            try:
+                esito["stato"] = maintenance_status()
+            except Exception:
+                esito["stato"] = {}
+
+        threading.Thread(target=misura, daemon=True).start()
+        tentativi = {"n": 0}
+        nomi = {"spazio": "Spazio libero", "servizi": "Servizi",
+                "orfani": "Pacchetti orfani", "cache": "Cache",
+                "mirror": "Server di aggiornamento"}
+        simboli = {"ok": "✓", "attenzione": "!", "sconosciuto": "?"}
+
+        def raccogli() -> None:
+            tentativi["n"] += 1
+            stato = esito.get("stato")
+            if stato is None and tentativi["n"] < 40:
+                QTimer.singleShot(250, raccogli)
+                return
+            for chiave, riga in righe.items():
+                voce = (stato or {}).get(chiave) or {}
+                simbolo = simboli.get(voce.get("stato"), "?")
+                dettaglio = voce.get(
+                    "dettaglio", "Non riesco a misurarlo (sconosciuto).")
+                riga.setText(
+                    f"<b>{simbolo} {nomi[chiave]} →</b> {dettaglio}")
+
+        QTimer.singleShot(250, raccogli)
+        dialog.exec()
+
+    def act_section(sezione: dict) -> None:
+        """Dialogo di sezione: stato + lancio strumenti esistenti."""
+        azioni = {
+            "assistant": act_assistant, "aggiorna": act_update,
+            "rete": act_network, "nvidia": act_nvidia,
+            "broadcom": act_broadcom,
+            "utenti": lambda: act_kcm(USERS_KCM, "Utenti e account"),
+            "info": lambda: act_tool(
+                "kinfocenter", "Informazioni sul sistema",
+                "Il centro informazioni non risulta installato: "
+                "cerca «Informazioni» nel menu."),
+            "monitor": lambda: act_tool(
+                "plasma-systemmonitor", "Monitor di sistema",
+                "Il Monitor di sistema non risulta installato."),
+            "energia": lambda: act_kcm(POWER_KCM, "Energia e batteria"),
+            "autostart": lambda: act_kcm(AUTOSTART_KCM, "App all'avvio"),
+            "manutenzione": act_maintenance,
+            "gaming": act_gaming, "windows": act_windows,
+            "backup": act_backup,
+            "spazio": lambda: act_tool(
+                "filelight", "Filelight",
+                "Filelight non risulta installato: apri Dolphin per "
+                "vedere le cartelle più grandi."),
+            "tema": lambda: act_kcm(THEME_KCM, "Tema globale"),
+            "colori": lambda: act_kcm(COLORS_KCM, "Colori"),
+            "impostazioni": act_settings,
+            "firewall": lambda: act_tool(
+                "gufw", "Firewall",
+                "Il firewall grafico (gufw) non risulta installato. "
+                "Il firewall di TushiOS resta attivo comunque: "
+                "nessuna porta è aperta di default."),
+            "recovery": act_recovery, "emergency": act_emergency,
+            "rollback-info": act_rollback_info,
+        }
+        dialog = QDialog(win)
+        dialog.setWindowTitle(sezione["titolo"])
+        dialog.resize(620, 480)
+        dialog.setMinimumSize(500, 380)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(32, 28, 32, 24)
+        layout.setSpacing(12)
+        titolo = QLabel(sezione["titolo"])
+        titolo.setObjectName("dialogTitolo")
+        layout.addWidget(titolo)
+        stato = QLabel(sezione["stato"])
+        stato.setObjectName("dialogTesto")
+        stato.setWordWrap(True)
+        layout.addWidget(stato)
+        for chiave, etichetta in sezione["azioni"]:
+            btn = QPushButton(etichetta)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setAccessibleName(etichetta)
+            azione = azioni[chiave]
+            btn.clicked.connect(
+                lambda _=False, a=azione: (dialog.accept(), a()))
+            layout.addWidget(btn)
+        layout.addStretch(1)
+        btn_chiudi = QPushButton("Chiudi")
+        btn_chiudi.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_chiudi.clicked.connect(dialog.accept)
+        layout.addWidget(btn_chiudi)
+        dialog.exec()
+
     # --- layout -------------------------------------------------------
     root = QVBoxLayout(win)
     root.setContentsMargins(0, 0, 0, 0)
@@ -1622,13 +2326,16 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
 
     header_text = QVBoxLayout()
     header_text.setSpacing(6)
-    titolo = QLabel("Benvenuto in TushiOS")
+    titolo = QLabel(CONTROL_NAME if control else "Benvenuto in TushiOS")
     titolo.setObjectName("titolo")
     header_text.addWidget(titolo)
     sottotitolo = QLabel(
         "Stai provando TushiOS senza installarlo: esplora pure, il disco "
         "non viene toccato. Quando sei pronto, installalo da qui."
         if live else
+        "Un unico posto per capire se il PC sta bene: stato vero e "
+        "strumenti esistenti, senza terminale."
+        if control else
         "Familiare come Windows, libero come Linux. "
         "Le prime cose utili per iniziare, senza terminale.")
     sottotitolo.setObjectName("sottotitolo")
@@ -1653,6 +2360,7 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
     body_layout.setSpacing(12)
 
     sezione = QLabel("DA DOVE VUOI INIZIARE?" if live
+                     else "IL PC STA BENE? SCEGLI UNA SEZIONE" if control
                      else "LE PRIME COSE DA FARE")
     sezione.setObjectName("sezione")
     body_layout.addWidget(sezione)
@@ -1688,6 +2396,21 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
     avviso_layout.addWidget(btn_avviso_chiudi)
     avviso.hide()
     body_layout.addWidget(avviso)
+
+    if control:
+        stato_hub = hub_status()
+        striscia = QFrame()
+        striscia.setObjectName("hint")
+        striscia_layout = QHBoxLayout(striscia)
+        striscia_layout.setContentsMargins(18, 12, 18, 12)
+        striscia_testo = QLabel(
+            stato_hub["aggiornamenti"]
+            + f"   ·   Spazio libero "
+              f"{format_bytes(stato_hub['spazio_libero'])}")
+        striscia_testo.setObjectName("hintTesto")
+        striscia_testo.setWordWrap(True)
+        striscia_layout.addWidget(striscia_testo)
+        body_layout.addWidget(striscia)
 
     def card(glifo: str, titolo_c: str, testo_c: str, azione,
              accento: str, tinta: str, primario: bool = False) -> QPushButton:
@@ -1775,7 +2498,29 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
     griglia.setSpacing(12)
     griglia.setColumnStretch(0, 1)
     griglia.setColumnStretch(1, 1)
-    schede = [
+    if control:
+        colori = [(TEAL, "#CCFBF1"), (BLUE, "#DBEAFE"),
+                  (VIOLET, "#EDE9FE"), (TEAL, "#CCFBF1"),
+                  (PURPLE, "#FAE8FF"), (BLUE_DARK, "#DBEAFE"),
+                  (TEXT_MUTED, "#E2E8F0")]
+        schede = [
+            card(sez["glifo"], sez["titolo"], sez["stato"],
+                 lambda _=False, s=sez: act_section(s),
+                 colori[i % len(colori)][0], colori[i % len(colori)][1])
+            for i, sez in enumerate(
+                control_sections(hub_status(), tools))
+        ]
+        schede.append(
+            card("?", "Aiuto e primi passi",
+                 "Dove sono Start, file e app, più le guide in italiano.",
+                 act_help, BLUE_DARK, "#DBEAFE"))
+        for riga in range((len(schede) + 1) // 2):
+            griglia.setRowStretch(riga, 1)
+        for indice, scheda in enumerate(schede):
+            griglia.addWidget(scheda, indice // 2, indice % 2)
+        body_layout.addLayout(griglia, 1)
+        schede = None  # griglia hub già aggiunta: salta quella welcome
+    schede = schede if control else [
         # Assistant leggero (I3): prima scheda, saltabile, in live
         # serve a verificare l'hardware prima di installare.
         card("✓", "Configura il tuo PC",
@@ -1805,7 +2550,7 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
              "per aggiornare e installare app.",
              act_network, BLUE, "#DBEAFE"),
     ]
-    if not live:
+    if not live and not control:
         schede += [
             card("⚙", "Impostazioni",
                  "Schermo, audio, account e tutto il resto, in un "
@@ -1831,26 +2576,38 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
                  "solo se lo chiedi tu, niente è preinstallato.",
                  act_gaming, VIOLET, "#EDE9FE"),
         ]
-    schede.append(
-        card("⊞", "Hai un programma Windows?",
-             "Doppio click su .exe/.msi: TushiOS prova a farlo "
-             "funzionare, senza Windows. Solo da siti ufficiali: "
-             "vede i tuoi file.",
-             act_windows, BLUE, "#DBEAFE"))
-    schede.append(
-        card("?", "Aiuto e primi passi",
-             "Dove sono Start, file e app, più le guide in italiano.",
-             act_help, BLUE_DARK, "#DBEAFE"))
-    for riga in range((len(schede) + 1) // 2):
-        griglia.setRowStretch(riga, 1)
-    for indice, scheda in enumerate(schede):
-        # Ultima scheda dispari (Aiuto, live): tutta la larghezza,
-        # niente mezza riga vuota.
-        span = 2 if indice == len(schede) - 1 and len(schede) % 2 else 1
-        griglia.addWidget(scheda, indice // 2, indice % 2, 1, span)
-    # La griglia assorbe lo spazio verticale in più: niente banda
-    # vuota tra schede e suggerimento in modalità installata.
-    body_layout.addLayout(griglia, 1)
+    if live:
+        # Emergenza solo in live: è lì che serve (sistema installato
+        # che non si avvia), e in live deve trovarsi senza cercare
+        # nel menu. Su installato resta nel Centro di controllo
+        # (sezione Recovery) e nel menu Start.
+        schede.append(
+            card("✚", "Il PC installato non si avvia?",
+                 "TushiOS Emergenza: torna a una copia di sicurezza, "
+                 "ripara l'avvio o reimposta il desktop del sistema "
+                 "installato, senza terminale.",
+                 act_emergency, TEAL, "#CCFBF1"))
+    if not control:
+        schede.append(
+                card("⊞", "Hai un programma Windows?",
+                 "Doppio click su .exe/.msi: TushiOS prova a farlo "
+                 "funzionare, senza Windows. Solo da siti ufficiali: "
+                 "vede i tuoi file.",
+                 act_windows, BLUE, "#DBEAFE"))
+        schede.append(
+            card("?", "Aiuto e primi passi",
+                 "Dove sono Start, file e app, più le guide in italiano.",
+                 act_help, BLUE_DARK, "#DBEAFE"))
+        for riga in range((len(schede) + 1) // 2):
+            griglia.setRowStretch(riga, 1)
+        for indice, scheda in enumerate(schede):
+            # Ultima scheda dispari (Aiuto, live): tutta la larghezza,
+            # niente mezza riga vuota.
+            span = 2 if indice == len(schede) - 1 and len(schede) % 2 else 1
+            griglia.addWidget(scheda, indice // 2, indice % 2, 1, span)
+        # La griglia assorbe lo spazio verticale in più: niente banda
+        # vuota tra schede e suggerimento in modalità installata.
+        body_layout.addLayout(griglia, 1)
 
     hint = QFrame()
     hint.setObjectName("hint")
@@ -1902,6 +2659,14 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
         nota = QLabel(
             "In modalità live questa finestra si apre a ogni avvio: "
             "è da qui che installi TushiOS.")
+        nota.setObjectName("info")
+        nota.setWordWrap(True)
+        footer_text.addWidget(nota)
+    elif control:
+        nota = QLabel(
+            "Il Benvenuto resta qui dentro: «Configura il tuo PC» "
+            "nella sezione Sistema. Riapri questa finestra dal menu "
+            "quando vuoi controllare il PC.")
         nota.setObjectName("info")
         nota.setWordWrap(True)
         footer_text.addWidget(nota)
@@ -1998,7 +2763,8 @@ def run_gui(autostart: bool = False, assistant: bool = False) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="tushios-welcome",
-        description="Finestra di benvenuto di TushiOS (prime azioni senza terminale).")
+        description="Benvenuto / Centro di controllo di TushiOS "
+                    "(prime azioni e gestione del PC senza terminale).")
     parser.add_argument("--version", action="version",
                         version=f"tushios-welcome {VERSION}")
     parser.add_argument("--check", action="store_true",
@@ -2009,10 +2775,35 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--assistant", action="store_true",
                         help="apri subito «Configura il tuo PC» "
                              "(Assistant leggero, saltabile)")
+    parser.add_argument("--control", action="store_true",
+                        help="apri il Centro di controllo (hub di stato "
+                             "e sezioni); sul sistema installato è già "
+                             "il comportamento riaprendo dal menu")
+    parser.add_argument("--welcome", action="store_true",
+                        help="apri il Benvenuto anche sul sistema "
+                             "installato (invece del Centro di controllo)")
+    parser.add_argument("--maintenance", action="store_true",
+                        help="manutenzione in sola lettura in JSON "
+                             "(orfani/cache/mirror/servizi/spazio) ed esci")
+    parser.add_argument("--status-json", action="store_true",
+                        help="stato hub e sezioni in JSON ed esci")
     args = parser.parse_args(argv)
 
     if args.check:
         return run_check()
+    if args.maintenance:
+        print(json.dumps(maintenance_status(), ensure_ascii=False,
+                         indent=1))
+        return 0
+    if args.status_json:
+        stato = hub_status()
+        print(json.dumps(
+            {"aggiornamenti": stato["aggiornamenti"],
+             "report": stato["report"],
+             "spazio_libero": stato["spazio_libero"],
+             "sezioni": control_sections(stato, tool_status())},
+            ensure_ascii=False, indent=1))
+        return 0
     live = is_live()
     if args.autostart and not live and DONE_FILE.exists():
         return 0
@@ -2027,9 +2818,15 @@ def main(argv: list[str] | None = None) -> int:
         ritardo = autostart_delay_ms(True, live)
         if ritardo:
             time.sleep(ritardo / 1000)
+    # Evoluzione G4: riaperto a mano sul sistema installato il
+    # Benvenuto è il Centro di controllo; primo avvio (autostart),
+    # live e --welcome restano il Benvenuto di sempre.
+    control = args.control or (
+        not args.autostart and not args.assistant
+        and not args.welcome and not live)
     try:
         return run_gui(autostart=args.autostart,
-                       assistant=args.assistant)
+                       assistant=args.assistant, control=control)
     except Exception as exc:
         # Mai un traceback/crash a login: in autostart si esce in
         # silenzio (errore nel journal), a mano si segnala.

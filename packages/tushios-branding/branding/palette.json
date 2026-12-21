@@ -29,11 +29,33 @@
     "blueDarkText": "#1D4ED8",
     "violetDarkText": "#6D28D9",
     "violetPressed": "#5B21B6",
-    "warningOnDark": "#FCD34D"
+    "warningOnDark": "#FCD34D",
+    "white": "#FFFFFF",
+    "surfaceDark": "#131E42",
+    "borderDark": "#2B3A6E",
+    "warning": "#F59E0B",
+    "warningBg": "#FEF3C7",
+    "warningHover": "#FFFBEB",
+    "warningText": "#92400E",
+    "error": "#B91C1C",
+    "errorBright": "#F87171",
+    "success": "#15803D",
+    "successOnDark": "#86EFAC",
+    "successBright": "#4ADE80",
+    "slateMuted": "#94A3B8",
+    "slateBorder": "#E2E8F0",
+    "indigoMuted": "#9AA7C2"
   },
   "derivedTints": {
     "comment": "Tinte chiare derivate per superfici light (welcome): fondi icona/hover/hint. Non colori primari.",
     "tints": ["#DBEAFE", "#CCFBF1", "#EDE9FE", "#FAE8FF", "#EFF4FF", "#E2EAFB", "#E0EAFF", "#A8BEEB"]
+  },
+  "designSystem": {
+    "comment": "Sorgente unica ISO13 (I1): tools/generate-design-system.py genera da questo file palette.css, ui/tushios_tokens.py, schemi colore KDE Light/Dark e Konsole. Non copiare hex a mano nelle app: consumare tushios_ui/tushios_tokens.",
+    "generator": "tools/generate-design-system.py",
+    "uiModule": "/usr/share/tushios/ui/tushios_ui.py",
+    "colorSchemes": ["TushiOSLight", "TushiOSDark"],
+    "globalThemes": ["org.tushios.desktop", "org.tushios.dark.desktop"]
   },
   "gradient": {
     "angleDeg": 135,

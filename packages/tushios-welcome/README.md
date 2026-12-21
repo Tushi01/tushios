@@ -1,7 +1,14 @@
 # tushios-welcome
 
-Finestra di benvenuto di TushiOS: le prime azioni per chi arriva da Windows,
-senza terminale. In italiano, con l'identità visiva di TushiOS (gradiente
+Benvenuto e **Centro di controllo** di TushiOS (0.4.0, ISO13 G4): le prime
+azioni per chi arriva da Windows e, riaperto dal menu sul sistema
+installato, l'hub di stato/gestione del PC — sezioni Sistema, Prestazioni,
+Gaming, Manutenzione, Aspetto, Sicurezza e Recovery che mostrano stato vero
+(report Smart Update, spazio, RAM) e lanciano gli strumenti esistenti,
+senza terminale e senza un secondo Impostazioni KDE. Primo avvio e live
+restano il Benvenuto (`--welcome` lo forza, `--control` forza l'hub).
+Manutenzione in sola lettura anche da CLI: `--maintenance` e
+`--status-json` (JSON). In italiano, con l'identità visiva di TushiOS (gradiente
 ciano → blu → viola da `tushios-branding/branding/palette.json`, logo,
 font Inter se presente) e schede cliccabili grandi e leggibili.
 
@@ -96,10 +103,11 @@ invece di un traceback.
   rispettata.
 - **Driver NVIDIA opzionali**: rileva la scheda e la sua **generazione**
   con `lspci` (codename chip GM/GP/TU/GA/AD/GB…, distinguendo "assente"
-  da "non riesco a verificare"). Il comando guidato
-  `sudo pacman -Syu nvidia-open-lts nvidia-utils` (kernel LTS
-  predefinito, pulsanti "Copia comando e apri Konsole" e "Guida Arch
-  Wiki") si mostra **solo a GPU verificate Turing+** (GTX 16xx, RTX
+  da "non riesco a verificare"). L'installazione **guidata** (helper
+  pkexec `tushios-driver-helper`, allowlist chiusa, snapshot pre
+  verificato se snapper è configurato, `pacman -Syu` completo, verifica
+  post; mai più un `sudo pacman` da copiare/incollare) si propone
+  **solo a GPU verificate Turing+** (GTX 16xx, RTX
   20xx+): `nvidia-open` su Maxwell/Pascal/Volta (es. GeForce 920MX
   dell'ASUS X541U) non si carica e lascerebbe il PC senza grafica. Lì
   (e a generazione non verificata) la finestra dice che resta
@@ -113,7 +121,7 @@ invece di un traceback.
   wizard. Rilevamento solo in lettura (`lspci`/`lsusb`/`lpstat -p`,
   timeout 2 s, fallback «sconosciuto») di GPU, Wi-Fi, stampanti CUPS e
   periferiche USB; suggerimenti prudenti: driver NVIDIA/Broadcom solo
-  opt-in con avviso snapshot e comando da copiare a mano, stampanti
+  opt-in con installazione driver guidata via helper, stampanti
   via modulo KDE/CUPS, app suggerite con un clic alla pagina Discover
   (`appstream://`), backup kup e link aggiornamenti/ripristino
   esistenti. Dettaglio e gate in `docs/ASSISTANT.md`.

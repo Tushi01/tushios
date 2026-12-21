@@ -5,14 +5,15 @@
 # Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
 pkgname=tushios-emergency
 pkgver=0.1.0
-pkgrel=1
+pkgrel=3
 pkgdesc="TushiOS Emergenza: ripara dalla live USB un'installazione che non si avvia (rollback, GRUB, reset KDE)"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
 license=('GPL-3.0-or-later')
 depends=(
   'python'
-  'python-pyqt6'         # GUI (come tushios-welcome/recovery)
+  'python-pyqt6'         # GUI (come tushios-welcome/recovery
+  'tushios-branding'  # modulo UI condiviso + icone famiglia (ISO13 I1/I2)
   'polkit'               # pkexec verso l'helper privilegiato
   'util-linux'           # lsblk/findmnt/mount/umount
   'arch-install-scripts' # arch-chroot per rollback/GRUB sul target
@@ -23,7 +24,6 @@ depends=(
 )
 optdepends=(
   'os-prober: rilevare Windows in dual boot rigenerando il menu GRUB'
-  'tushios-branding: icona e tema TushiOS'
 )
 source=(
   'tushios-emergency.py'
@@ -33,12 +33,12 @@ source=(
   "org.tushios.emergency.policy::file://$startdir/files/org.tushios.emergency.policy"
   'README.md'
 )
-sha256sums=('f97edc8fcead880465fcc7474ff97b3992f7fa54bbf0a8bc6c452530049fd7a7'
+sha256sums=('9bc09c77e8198e98493bfb25c6debe867dce486e5f53db1e0b300885613bc03a'
             'd99d01ecca28a1546d06b66f1ad66bfca5e9413cc5d5482ef7c877966ac5d348'
-            '204f7ead9e83e2b76086b9724fab0360b38af291433730e2e5f83604ebaa519b'
+            'ac4ca881b23168d285e307a53da6b58209d0afd6e0d25f168941655270dba63c'
             '1bea89fcff3aaef4c9d3ab575de817258aa10babb475796aaafb2d86cf67eba4'
             '140178559e6dc90fecfc9f137366d38cd1bf7a22b5b91dba4dc8f63c42f1bd1a'
-            '8491028283158a2eb07958d2b095ba9db038b6e4ed457607c4e5ab56dabfd2eb')
+            'ed002ffee8b18271d00810f0024be292f3f7248c409688c084f37bfa538edf16')
 
 package() {
   # GUI/CLI: gira sempre come utente normale, mai root (GUI).
@@ -46,6 +46,8 @@ package() {
     "$pkgdir/usr/bin/tushios-emergency"
   install -Dm644 "$srcdir/tushios-emergency.desktop" \
     "$pkgdir/usr/share/applications/tushios-emergency.desktop"
+  # Icona: la fornisce tushios-branding (famiglia icone ISO13);
+  # installarla anche qui = conflitto file in pacstrap (fix ISO13).
 
   # Core + helper privilegiato: fuori dal PATH, l'helper lo invoca
   # solo la GUI/CLI via pkexec (policy org.tushios.emergency,

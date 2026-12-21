@@ -17,8 +17,11 @@ GRUB_PRELOAD_MODULES="part_gpt part_msdos"
 GRUB_TERMINAL_INPUT=console
 GRUB_GFXMODE=auto
 GRUB_GFXPAYLOAD_LINUX=keep
-# Menu navy leggibile anche senza tema (il tema live gfxmenu sta
-# sull'ISO, non viene installato su disco in v0.1-alpha).
+# Tema GRUB TushiOS anche da installato (ISO13 I4): postinstall copia
+# /usr/share/grub/themes/tushios in /boot/grub/themes/tushios e l'hook
+# pacman del branding lo tiene aggiornato. Colori navy come fallback
+# leggibile se il tema mancasse (hardware ostile, /boot separata...).
+GRUB_THEME="/boot/grub/themes/tushios/theme.txt"
 GRUB_COLOR_NORMAL="light-gray/black"
 GRUB_COLOR_HIGHLIGHT="white/blue"
 # Rileva Windows in dual boot (richiede il pacchetto os-prober).
@@ -35,7 +38,11 @@ GRUB_DISABLE_RECOVERY=false
 GRUB_CMDLINE_LINUX_RECOVERY="single plymouth.enable=0 systemd.show_status=true loglevel=7"
 # Ibrido Intel+NVIDIA con schermo nero da installato (bug ASUS
 # X541U/920MX in live): NON blacklist nouveau per tutti di default
-# (chi usa la discreta la perderebbe). Su quella macchina aggiungere
-# a GRUB_CMDLINE_LINUX_DEFAULT e rigenerare grub.cfg:
-#   nouveau.modeset=0 modprobe.blacklist=nouveau rd.driver.blacklist=nouveau
-# (stessi parametri della voce live "Senza NVIDIA - solo Intel").
+# (chi usa la discreta la perderebbe). Le vie di fuga sono voci di
+# menu vere (ISO13 G1): /etc/grub.d/41_tushios_fallback genera a
+# ogni grub-mkconfig il submenu "TushiOS: avvio di soccorso" con
+# Senza NVIDIA / Grafica sicura (nomodeset, greeter X11) / Avvio
+# dettagliato / Console di soccorso (multi-user.target), derivando
+# root/kernel/cmdline di base da queste impostazioni (LUKS inclusa).
+# Solo se una voce di soccorso deve diventare il default permanente
+# si aggiungono i suoi parametri a GRUB_CMDLINE_LINUX_DEFAULT.

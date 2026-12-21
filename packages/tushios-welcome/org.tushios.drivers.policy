@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>TushiOS</vendor>
+
+  <!-- Azione per pkexec /usr/lib/tushios-welcome/tushios-driver-helper.
+       La GUI (Benvenuto/Centro di controllo) gira sempre utente normale;
+       solo l'helper diventa root, e sa fare una cosa: installare il
+       driver NVIDIA (solo GPU Turing+ verificate dalla GUI) o Broadcom
+       wl dai repo ufficiali, allowlist chiusa, pacman -Syu completo,
+       snapshot pre verificato se snapper è configurato.
+       auth_admin_keep come le altre azioni TushiOS. Mai "yes": un
+       driver è sempre una scelta consapevole (opt-in con conferma).
+       Niente allow_gui: l'helper non è un'app grafica. -->
+  <action id="org.tushios.drivers">
+    <description>Installare il driver NVIDIA o Wi-Fi Broadcom</description>
+    <description xml:lang="it">Installare il driver NVIDIA o Wi-Fi Broadcom</description>
+    <message>Per installare il driver serve la password di amministratore</message>
+    <message xml:lang="it">Per installare il driver serve la password di amministratore</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/tushios-welcome/tushios-driver-helper</annotate>
+  </action>
+</policyconfig>

@@ -30,13 +30,14 @@ pura (`assistant_suggestions`) testata con mock di lspci/lsusb/lpstat.
 - **Nessuna installazione silenziosa, mai.** L'Assistant apre
   strumenti esistenti o spiega; installare resta un atto esplicito.
 - **NVIDIA** (solo installato): dialog esistente — spiega che i
-  driver liberi bastano, comando `nvidia-open-lts` da copiare a mano
-  in Konsole, **avviso snapshot** prima di iniziare, via di fuga
-  GRUB/snapshot. In live rimanda a dopo l'installazione.
+  driver liberi bastano; installazione **guidata** via helper pkexec
+  con allowlist (`tushios-driver-helper install nvidia`: snapshot pre
+  verificato se snapper è configurato, `pacman -Syu` completo, verifica
+  post, via di fuga GRUB/snapshot). Mai un `sudo pacman` da incollare
+  (ISO13 G4). In live rimanda a dopo l'installazione.
 - **Wi-Fi Broadcom** (solo installato): se si connette già, «non fare
-  nulla». Solo se non si connette mai, dialog opt-in con comando
-  `broadcom-wl-dkms linux-lts-headers` da copiare a mano e avviso
-  snapshot. AMD/Intel e Wi-Fi non-Broadcom: «già a posto», nessun
+  nulla». Solo se non si connette mai, dialog opt-in con la stessa
+  installazione guidata (`install broadcom`). AMD/Intel e Wi-Fi non-Broadcom: «già a posto», nessun
   driver proposto.
 - **Stampanti guidate**: apre il modulo Stampanti KDE
   (`systemsettings kcm_printer_manager`, print-manager in ISO);

@@ -176,14 +176,34 @@ commentato.
 - **Sicurezza/memoria**: `ufw` attivo di serie + `gufw` GUI (spec);
   `zram-generator` per i 4 GB di RAM (config in airootfs);
   `fwupd` per aggiornamenti firmware da Discover.
-- **Grafica**: `mesa` + Vulkan Intel/Radeon + `vulkan-swrast`
-  (lavapipe: device Vulkan su CPU per VM senza virgl/Venus e GPU
-  senza driver Vulkan, +2,4 MB compressi; audit e limiti in
-  `docs/VULKAN-ICD-AUDIT.md`) + VA-API (dentro `mesa`
+- **Grafica**: `mesa` + ICD Vulkan 64 **e 32 bit** espliciti
+  Intel/Radeon/nouveau/swrast (lavapipe: device Vulkan su CPU per VM
+  senza virgl/Venus e GPU senza driver Vulkan; audit e limiti in
+  `docs/VULKAN-ICD-AUDIT.md`) + `vulkan-tools` + VA-API (dentro `mesa`
   stessa, ex `libva-mesa-driver`, + `intel-media-driver`) per video
-  fluido in Firefox/VLC su hardware integrato. Niente driver NVIDIA proprietari
-  in ISO (spec: offerti dopo, `nvidia-open-lts`); niente
+  fluido in Firefox/VLC su hardware integrato. ISO13 G3 (audit D1 P0):
+  senza ICD lib32 espliciti, il provider virtuale `lib32-vulkan-driver`
+  di umu-launcher veniva soddisfatto dal default pacman
+  `lib32-nvidia-utils` (+ `nvidia-utils`, rebuild-11: ~455 MiB download /
+  ~1589 MiB installati, giochi 32-bit su Intel/AMD senza ICD). Ora
+  provider deterministici e guardia `scripts/check-pkglist.sh` (lista
+  esplicita + pkglist build: ICD presenti, `nvidia-utils` assente).
+  Peso atteso (snapshot db sync 2026-12-20): ICD lib32 13,8 MiB dl /
+  90,1 MiB inst + vulkan-tools 0,5/2,0, meno nvidia-utils+lib32
+  455,2/1589,0 = **netto circa -441 MiB download, -1497 MiB installati,
+  ISO compressa stimata -350..-440 MiB** (da confermare al rebuild con
+  pkglist; dipendenze lib32 già in ISO via umu). Niente driver NVIDIA
+  proprietari in ISO (spec: offerti dopo, `nvidia-open-lts`); niente
   `xf86-video-*`: con Wayland e il greeter SDDM basta modesetting.
+  Energia/profili (audit A1/A5): `power-profiles-daemon` abilitato
+  (graphical.target, live e installato), profili
+  Balanced/Performance/Battery/Gaming da applet batteria o
+  `tushios-profile` (reversibile, `restore` rimette i valori precedenti),
+  taratura PowerDevil installata dal postinstall (AC dim 10/off 15/niente
+  sospensione; batteria dim 3/off 5/sospensione 15; lock 10 min).
+  KDE Connect opt-in (autostart mascherato in skel), tema chiaro/scuro
+  automatico, notifiche dichiarate in skel `plasmanotifyrc`, TRIM unico
+  via `fstrim.timer` (niente discard in fstab), bootlog solo-live.
 - **Plasma essenziale**: sottoinsieme esplicito del gruppo `plasma`,
   **non** `plasma-meta` intero (tirerebbe es. `plasma-welcome`,
   sostituito da `tushios-welcome`, e altri componenti non voluti) e

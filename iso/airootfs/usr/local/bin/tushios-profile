@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# tushios-profile — profili prestazioni TushiOS (ISO13 G3, audit A5).
+# Un solo concetto utente sopra le leve esistenti, niente demone nuovo:
+#   balanced     power-profiles-daemon=balanced,    blur on,  animazioni 0.7
+#   performance  power-profiles-daemon=performance, blur on,  animazioni 0.7
+#   battery      power-profiles-daemon=power-saver, blur off, animazioni 0.4
+#   gaming       power-profiles-daemon=performance, blur off, animazioni 0.4
+#                (GameMode resta per-gioco in tushios-gaming: qui niente
+#                wrap di launcher, niente kill, niente DND permanente)
+# Reversibile: al primo cambio salviamo i valori precedenti (profilo ppd,
+# blur KWin, AnimationDurationFactor) in ~/.config/tushios/profile-backup;
+# "restore" li rimette (chiave assente prima = chiave rimossa) e cancella
+# stato+backup. "set balanced" torna ai default TushiOS senza toccare il
+# backup. L'applet batteria Plasma resta l'UI ppd di serie: questo script
+# e il suo .desktop (azioni dal menu) sono il selettore unico dei 4 profili.
+# Uso: tushios-profile set <balanced|performance|battery|gaming>
+#      tushios-profile get|list|restore
+set -u
+
+CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE_DIR="$CFG/tushios"
+STATE="$STATE_DIR/profile"
+BACKUP="$STATE_DIR/profile-backup"
+PPD="${TUSHIOS_POWERPROFILESCTL:-powerprofilesctl}"
+
+die() { echo "tushios-profile: $*" >&2; exit 2; }
+
+# --- INI minimale (fallback senza kwriteconfig6, e per i test) -------------
+# ini_get <file> <gruppo> <chiave>: stampa valore o niente (rc=1 se assente)
+ini_get() {
+  [ -f "$1" ] || return 1
+  awk -v g="[$2]" -v k="$3" '
+    /^\[/ { ing = ($0 == g) }
+    ing && index($0, k "=") == 1 { print substr($0, length(k) + 2); found=1; exit }
+    END { exit !found }' "$1"
+}
+# ini_set <file> <gruppo> <chiave> <valore>: valore vuoto = rimuovi la chiave
+ini_set() {
+  local file=$1 group=$2 key=$3 val=$4 tmp
+  mkdir -p "$(dirname "$file")"
+  [ -f "$file" ] || : >"$file"
+  tmp=$(mktemp)
+  awk -v g="[$group]" -v k="$key" -v v="$val" '
+    /^\[/ {
+      if (ing && !done && v != "") { print k "=" v; done=1 }
+      ing = ($0 == g); seen = seen || ing; print; next
+    }
+    ing && index($0, k "=") == 1 {
+      if (!done && v != "") print k "=" v
+      done=1; next
+    }
+    { print }
+    END {
+      if (!done && v != "") {
+        if (!seen) print g
+        print k "=" v
+      }
+    }' "$file" >"$tmp" && mv "$tmp" "$file"
+}
+# Preferisci kwriteconfig6 (notifica KConfig alla sessione), fallback INI.
+cfg_set() { # <file-relativo> <gruppo> <chiave> <valore>
+  if command -v kwriteconfig6 >/dev/null 2>&1; then
+    if [ -n "$4" ]; then
+      kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4" && return 0
+    else
+      kwriteconfig6 --file "$1" --group "$2" --key "$3" --delete && return 0
+    fi
+  fi
+  ini_set "$CFG/$1" "$2" "$3" "$4"
+}
+cfg_get() { ini_get "$CFG/$1" "$2" "$3"; }
+
+ppd_get() { command -v "$PPD" >/dev/null 2>&1 && "$PPD" get 2>/dev/null; }
+ppd_set() {
+  command -v "$PPD" >/dev/null 2>&1 || return 1
+  "$PPD" set "$1" >/dev/null 2>&1
+}
+kwin_reconfigure() {
+  command -v qdbus6 >/dev/null 2>&1 || return 0
+  qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+}
+
+save_backup_once() {
+  [ -e "$BACKUP" ] && return 0
+  mkdir -p "$STATE_DIR"
+  {
+    printf 'ppd=%s\n' "$(ppd_get || true)"
+    printf 'blur=%s\n' "$(cfg_get kwinrc Plugins blurEnabled || true)"
+    printf 'anim=%s\n' "$(cfg_get kdeglobals KDE AnimationDurationFactor || true)"
+  } >"$BACKUP"
+}
+
+apply() { # <ppd> <blur> <anim>
+  save_backup_once
+  local rc=0
+  ppd_set "$1" || { echo "tushios-profile: power-profiles-daemon non raggiungibile, profilo energetico non cambiato" >&2; rc=1; }
+  cfg_set kwinrc Plugins blurEnabled "$2"
+  cfg_set kdeglobals KDE AnimationDurationFactor "$3"
+  kwin_reconfigure
+  return $rc
+}
+
+cmd=${1:-}
+case "$cmd" in
+  set)
+    profile=${2:-}
+    case "$profile" in
+      balanced)    apply balanced    true  0.7 ;;
+      performance) apply performance true  0.7 ;;
+      battery)     apply power-saver false 0.4 ;;
+      gaming)      apply performance false 0.4 ;;
+      *) die "profilo sconosciuto: ${profile:-<vuoto>} (balanced|performance|battery|gaming)" ;;
+    esac
+    rc=$?
+    mkdir -p "$STATE_DIR"; printf '%s\n' "$profile" >"$STATE"
+    echo "Profilo TushiOS: $profile (torna indietro con: tushios-profile restore)"
+    exit $rc
+    ;;
+  get)
+    if [ -f "$STATE" ]; then cat "$STATE";
+    else echo "balanced (default, nessun profilo impostato)"; fi
+    ;;
+  list)
+    echo "balanced performance battery gaming"
+    ;;
+  restore)
+    [ -f "$BACKUP" ] || die "nessun backup: nessun profilo da ripristinare"
+    # shellcheck disable=SC1090
+    ppd= blur= anim=
+    while IFS='=' read -r k v; do
+      case "$k" in ppd) ppd=$v ;; blur) blur=$v ;; anim) anim=$v ;; esac
+    done <"$BACKUP"
+    [ -n "$ppd" ] && ppd_set "$ppd" || true
+    cfg_set kwinrc Plugins blurEnabled "$blur"
+    cfg_set kdeglobals KDE AnimationDurationFactor "$anim"
+    kwin_reconfigure
+    rm -f "$STATE" "$BACKUP"
+    echo "Profilo TushiOS: ripristinate le impostazioni precedenti"
+    ;;
+  *) die "uso: tushios-profile set <balanced|performance|battery|gaming>|get|list|restore" ;;
+esac

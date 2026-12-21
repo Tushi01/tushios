@@ -12,7 +12,12 @@ iso_name="tushios"
 iso_label="TUSHIOS_$(date +%Y_%m)"
 iso_publisher="TushiOS Project"
 iso_application="TushiOS Live/Install Medium"
-iso_version="$(date +%Y.%m.%d)"
+# Identita' di build univoca (audit ISO13 area F, P0-6): build.sh
+# esporta TUSHIOS_BUILD_ID=YYYY.MM.DD-HHMMSS-<commit>[-dirty] e il
+# nome ISO diventa tushios-<build-id>-x86_64.iso, mai omonimo di
+# un'altra build dello stesso giorno. Senza la variabile (mkarchiso
+# lanciato a mano) resta il comportamento storico: solo la data.
+iso_version="${TUSHIOS_BUILD_ID:-$(date +%Y.%m.%d)}"
 install_dir="arch"
 buildmodes=('iso')
 # Nomi correnti archiso (verificati su releng master / mkarchiso recente):
@@ -76,7 +81,14 @@ file_permissions=(
   # diretto nelle unit, senza 755 mkarchiso li copierebbe 644 e la
   # rete di fallback non partirebbe mai (audit BOOT-CHAIN 2026-12-20).
   ["/usr/local/bin/tushios-session-watchdog"]="0:0:755"
+  # Voci fallback GRUB installato (ISO13 G1): grub-mkconfig esegue
+  # solo gli script eseguibili di /etc/grub.d; a 644 il submenu
+  # "TushiOS: avvio di soccorso" non verrebbe mai generato.
+  ["/etc/grub.d/41_tushios_fallback"]="0:0:755"
   ["/usr/local/bin/tushios-bootlog"]="0:0:755"
+  # Selettore profili prestazioni (ISO13 G3): lanciato dal .desktop in
+  # /usr/share/applications, senza 755 mkarchiso lo copierebbe 644.
+  ["/usr/local/bin/tushios-profile"]="0:0:755"
   # DisplayCommand SDDM (layout greeter): eseguibile, altrimenti SDDM
   # non lo lancia e l'indicatore resta US al primo boot installato.
   ["/etc/sddm/Xsetup-tushios"]="0:0:755"

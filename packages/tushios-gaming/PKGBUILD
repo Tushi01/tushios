@@ -5,27 +5,28 @@
 # Costruzione: scripts/repo.sh dalla root, oppure qui
 # `makepkg -f --nodeps`.
 pkgname=tushios-gaming
-pkgver=0.1.0
-pkgrel=1
-pkgdesc="TushiOS Gaming: scheda grafica, Steam/Heroic/Lutris opt-in e modalità Gaming senza terminale"
+pkgver=0.2.0
+pkgrel=2
+pkgdesc="TushiOS Gaming: scheda grafica, Steam/Heroic/Lutris/MangoHud/gamescope opt-in (anche bundle unico) e modalità Gaming persistente senza terminale"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
 license=('GPL-3.0-or-later')
 depends=(
   'python'
-  'python-pyqt6'    # GUI (come tushios-welcome)
+  'python-pyqt6'    # GUI (come tushios-welcome
+  'tushios-branding'  # modulo UI condiviso + icone famiglia (ISO13 I1/I2)
   'polkit'          # pkexec verso l'helper privilegiato
   'pacman'          # verifica disponibilità/stime e installazioni
   'pciutils'        # rilevamento scheda grafica via lspci
+  'tushios-hardware' # rilevamento GPU/Vulkan condiviso col Benvenuto
 )
-# Steam/Heroic/Lutris/GameMode NON sono dipendenze né optdepends da
+# Steam/Heroic/Lutris/GameMode/MangoHud/gamescope NON sono dipendenze da
 # preinstallare: sono l'opt-in che la finestra propone dopo verifica
 # nei repo e conferma dell'utente (docs/GAMING.md). Qui solo gli
 # strumenti che la finestra usa se presenti.
 optdepends=(
   'flatpak: Heroic da Flathub e verifica disponibilità'
   'tushios-windows-apps: supporto giochi GE-Proton (stato e gestione)'
-  'tushios-branding: icona e tema TushiOS'
 )
 source=(
   'tushios-gaming.py'
@@ -34,11 +35,11 @@ source=(
   "org.tushios.gaming.policy::file://$startdir/files/org.tushios.gaming.policy"
   'README.md'
 )
-sha256sums=('d7356c0c5fcb56fa5795e63c83ef70f6ace15a24756fee39f1367cc46ae268c7'
-            '26d3cd61c7a1ca705b8714f4ebe9f0d3db772ee0b83752e2edd4d246488df2bf'
-            '752fbda474698e963dc07d0c096a90cfeeac3bd4022c822eb5fbf8df9003609c'
+sha256sums=('f531261a951113c3b2e4fcb9972948d24dff4da113a52870da23a8b57ff1d815'
+            'b7a4f010215232c684e0ba9b4d02d524663203df997d0a25d9f89a24260b19f9'
+            'f865f0036478548b089872e88c7061d7832270c8084894ea01bd902b24dd41c4'
             'af68a9f8ca3472ba513db2228dc6aa4f8c548d71c11564f52abf82ca8c29eb85'
-            '758090b012faa4cfe5c3d79239a6b192d3b89ebaed162eb4f7d50154f9426260')
+            'aefffdb979bb0720100742dfb795eef57ee2fba36b1ddad6a990518794ca600a')
 
 package() {
   # GUI/CLI: gira sempre come utente normale, mai root.
@@ -49,7 +50,8 @@ package() {
 
   # Helper privilegiato: fuori dal PATH, lo invoca solo la GUI via
   # pkexec (policy org.tushios.gaming, auth_admin_keep). Installa
-  # solo steam/lutris/gamemode dai repo ufficiali (allowlist).
+  # solo steam/lutris/gamemode/mangohud/gamescope/bundle dai repo
+  # ufficiali (allowlist chiusa, bundle in una transazione).
   install -Dm755 "$srcdir/tushios-gaming-helper" \
     "$pkgdir/usr/lib/tushios-gaming/tushios-gaming-helper"
   install -Dm644 "$srcdir/org.tushios.gaming.policy" \

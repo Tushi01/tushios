@@ -89,3 +89,10 @@ reali (helper/policy in `./files/`, mai `./src/`):
 cd packages/tushios-emergency
 makepkg -f --nodeps   # in pratica: scripts/repo.sh dalla root
 ```
+
+## Scopribilità
+
+Icona propria `tushios-emergency` (squircle TushiOS + salvagente,
+`hicolor/scalable/apps`), scheda «Il PC installato non si avvia?»
+nella welcome live e voce nel Centro di controllo (Recovery):
+chi ha un sistema rotto la trova senza cercare nel menu.
