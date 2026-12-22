@@ -45,7 +45,7 @@ INDIGO_MUTED = "#9AA7C2"
 
 FONT_FAMILY = 'Inter'
 FONT_FALLBACK = 'Noto Sans'
-RADIUS_CARD = 24
+RADIUS_CARD = 18
 RADIUS_CONTROL = 12
 RADIUS_PILL = 999
 
@@ -92,3 +92,15 @@ COLORS = {
     "slateBorder": "#E2E8F0",
     "indigoMuted": "#9AA7C2",
 }
+
+SURFACE = {'dark': {'bg': '#0D1226', 's1': '#131A34', 's2': '#192242', 's3': '#212C52', 'line': '#344270', 'text': '#F8FAFC', 'muted': '#A8B3C7'}, 'light': {'bg': '#EEF2FB', 's1': '#FFFFFF', 's2': '#F4F7FF', 's3': '#E7EDFA', 'line': '#D3DCF2', 'text': '#111827', 'muted': '#52607A'}}
+SEMANTIC = {'light': {'ok': '#15803D', 'warn': '#92400E', 'error': '#B91C1C', 'info': '#1D4ED8', 'okBg': '#DCFCE7', 'warnBg': '#FEF3C7', 'errorBg': '#FEE2E2', 'infoBg': '#DBEAFE'}, 'dark': {'ok': '#86EFAC', 'warn': '#FCD34D', 'error': '#FCA5A5', 'info': '#67E8F9', 'okBg': '#14532D', 'warnBg': '#713F12', 'errorBg': '#7F1D1D', 'infoBg': '#1E3A8A'}}
+SPACING = {'grid': [4, 8, 12, 16, 24, 32, 48], 'cardPadding': 20, 'cardGap': 16, 'windowMargin': 24, 'panelTargetMin': 40}
+RADIUS = {'small': 8, 'control': 12, 'card': 18, 'panel': 26, 'window': 16, 'pill': 999}
+ELEVATION = {'card': '0 1px 2px rgba(13,18,38,0.10), 0 4px 16px rgba(13,18,38,0.08)', 'window': '0 8px 32px rgba(13,18,38,0.22)', 'panel': '0 12px 40px rgba(13,18,38,0.30)', 'glassBorderLight': 'rgba(255,255,255,0.55)', 'glassBorderDark': 'rgba(255,255,255,0.14)'}
+GLASS = {'blurRadiusMax': 24, 'kwinBlurStrength': 4, 'darkOpacity': 0.82, 'lightOpacity': 0.88, 'fallback': 'tinta opaca surface.s1, zero blur su renderer software (tushios-kwin-renderer)'}
+MOTION = {'fastMs': 120, 'baseMs': 180, 'slowMs': 220, 'desktopSwitchMs': 240, 'easing': 'cubic-bezier(.2,.8,.25,1)', 'startScaleFrom': 0.96, 'animationDurationFactor': 0.7, 'reduceMotion': 'istantaneo'}
+FOCUS = {'color': '#22D3EE', 'widthPx': 2, 'offsetPx': 2}
+TYPE_SCALE = {'display': 30, 'title': 19, 'subtitle': 15, 'body': 14, 'secondary': 13, 'minimum': 12}
+ICON_TINTS = {'recovery': ['#2563EB', '#4338CA'], 'emergency': ['#F97316', '#DC2626'], 'gaming': ['#7C3AED', '#A855F7'], 'windows': ['#22D3EE', '#0EA5E9'], 'updater': ['#14B8A6', '#22C55E'], 'installer': ['#2563EB', '#7C3AED']}
+CURSOR = {'theme': 'tushios-cursors', 'sizes': [24, 32, 48], 'outline': '#0B1533', 'accent': '#22D3EE', 'fill': '#FFFFFF', 'fallback': 'breeze_cursors'}

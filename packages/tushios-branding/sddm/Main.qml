@@ -1,7 +1,9 @@
 // TushiOS SDDM theme — originale, GPL-3.0-or-later.
 // Solo QtQuick (Qt 6 / Plasma 6): nessuna dipendenza da SddmComponents,
 // così il tema resta semplice e robusto. Grafica originale TushiOS:
-// wallpaper "bloom", card vetro scuro, accento ciano, font Inter.
+// wallpaper "bloom", card vetro calmo surface dark (token palette:
+// bg #0D1226, s1 #131A34, line #344270, raggio pannello 26),
+// campi a pillola con focus ciano, gradiente solo su avatar/Accedi.
 // Accessibilità (audit docs/I18N-A11Y.md §2.4/§2.5): TUTTI i controlli
 // sono raggiungibili da tastiera (Tab/Shift+Tab, Invio/Spazio per
 // attivare, frecce ←/→ su sessione e layout), con bordo di focus ciano
@@ -15,7 +17,7 @@ Rectangle {
     id: root
     width: 1920
     height: 1080
-    color: "#070b1e"
+    color: "#0d1226"
 
     // Scala responsiva: stessa composizione da 1366x768 a 4K.
     property real u: Math.max(0.72, Math.min(1.12,
@@ -52,7 +54,7 @@ Rectangle {
         Accessible.ignored: true   // sfondo decorativo
     }
     // Velo blu notte: contrasto garantito per testo e card.
-    Rectangle { anchors.fill: parent; color: "#070b1e"; opacity: 0.28
+    Rectangle { anchors.fill: parent; color: "#0d1226"; opacity: 0.35
                 Accessible.ignored: true }
 
     function doLogin() {
@@ -163,11 +165,11 @@ Rectangle {
         id: card
         width: 440 * root.u
         height: 618 * root.u
-        radius: 24 * root.u
+        radius: 26 * root.u
         anchors.centerIn: parent
         anchors.verticalCenterOffset: 56 * root.u
-        color: "#b30f172a"              // vetro scuro (palette glassDark)
-        border.color: "#33ffffff"
+        color: "#d9131a34"              // vetro calmo: surface.s1 85% (opaco senza blur)
+        border.color: "#344270"        // surface.line, bordo luminoso 1px
         border.width: 1
         transform: Translate { id: shakeT; x: 0 }
 
@@ -226,7 +228,7 @@ Rectangle {
 
         Rectangle {
             id: userBox
-            width: 336 * root.u; height: 48 * root.u; radius: 12 * root.u
+            width: 336 * root.u; height: 48 * root.u; radius: 24 * root.u
             color: userField.activeFocus ? "#26ffffff" : "#1affffff"
             border.color: userField.activeFocus ? "#22d3ee" : "#40ffffff"
             border.width: userField.activeFocus ? 2 : 1
@@ -262,7 +264,7 @@ Rectangle {
 
         Rectangle {
             id: passwordBox
-            width: 336 * root.u; height: 48 * root.u; radius: 12 * root.u
+            width: 336 * root.u; height: 48 * root.u; radius: 24 * root.u
             color: passwordField.activeFocus ? "#26ffffff" : "#1affffff"
             border.color: passwordField.activeFocus ? "#22d3ee" : "#40ffffff"
             border.width: passwordField.activeFocus ? 2 : 1
@@ -385,7 +387,7 @@ Rectangle {
 
         Rectangle {
             id: loginButton
-            width: 336 * root.u; height: 50 * root.u; radius: 12 * root.u
+            width: 336 * root.u; height: 50 * root.u; radius: 25 * root.u
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: messageArea.bottom; anchors.topMargin: 6 * root.u
             opacity: root.busy ? 0.65 : 1.0

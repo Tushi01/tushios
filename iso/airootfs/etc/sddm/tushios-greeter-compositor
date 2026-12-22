@@ -5,12 +5,18 @@
 # eseguibile richiesto in profiledef (mkarchiso copia 644).
 #
 # Perche' un wrapper e non kwin_wayland diretto:
-# 1. Ordine GPU ibrido: KWIN_DRM_DEVICES=solo schede con un display
-#    connesso. Su Optimus (ASUS X541U, Intel+NVIDIA 920MX/nouveau)
-#    la dGPU non ha uscite: resta fuori dal greeter del tutto,
-#    come gia' fa tushios-kwin-renderer per la sessione. Se nessuna
-#    scheda risulta connessa (headless/rilevamento fallito) non si
-#    imposta nulla e kwin usa il suo default.
+# 1. Ordine GPU ibrido, classificando il driver da device/driver
+#    (fix post-ISO14 candidata, debug ASUS X541U 2026-12-21: prima
+#    entravano TUTTE le schede con un connettore "connected" senza
+#    guardare il driver — nouveau poteva entrare/essere prima e
+#    l'Intel con eDP in stato "unknown" restava esclusa).
+#    Regole: i915/xe con pannello interno eDP/LVDS connesso o
+#    unknown = greeter SOLO Intel (nouveau fuori del tutto);
+#    altrimenti schede connesse non-NVIDIA prima, NVIDIA dopo;
+#    solo NVIDIA connessa = resta lei (niente regressione su
+#    macchine tipo Acer dove la live ISO13 funziona); nessun
+#    connettore connesso ma i915/xe presente = solo Intel; senza
+#    Intel e senza connesse non si imposta nulla (kwin default).
 # 2. Layout tastiera: XKB_DEFAULT_* letti da
 #    /etc/X11/xorg.conf.d/00-keyboard.conf (live "it", installato =
 #    scelta Calamares), stessa fonte di locale1 (--locale1 sotto) e
@@ -58,18 +64,57 @@ if [ -n "$variant" ]; then
 fi
 
 if [ -z "${KWIN_DRM_DEVICES:-}" ]; then
-  devices=
+  intel_internal= intel_any= conn_non_nvidia= conn_nvidia=
   for card in "$SYSFS_DRM"/card[0-9]*; do
     [ -d "$card" ] || continue
     name=${card##*/}
     case $name in *-*) continue ;; esac # connettori cardN-XXX, non schede
+    driver=
+    if [ -L "$card/device/driver" ]; then
+      driver=$(readlink "$card/device/driver"); driver=${driver##*/}
+    fi
+    connected=0 internal=0
     for status in "$card"-*/status; do
-      if [ "$(cat "$status" 2>/dev/null)" = connected ]; then
-        devices=${devices:+$devices:}/dev/dri/$name
-        break
-      fi
+      [ -r "$status" ] || continue
+      conn=${status%/status}; conn=${conn##*/}
+      case "$(cat "$status" 2>/dev/null)" in
+        connected)
+          connected=1
+          case $conn in *-eDP-*|*-LVDS-*) internal=1 ;; esac ;;
+        unknown)
+          # Pannello interno Intel spesso "unknown" prima che un
+          # compositor lo accenda: e' comunque il display del
+          # portatile, non va escluso a favore della dGPU.
+          case $conn in *-eDP-*|*-LVDS-*) internal=1 ;; esac ;;
+      esac
     done
+    case $driver in
+      i915|xe)
+        [ -n "$intel_any" ] || intel_any=/dev/dri/$name
+        if [ "$internal" = 1 ] && [ -z "$intel_internal" ]; then
+          intel_internal=/dev/dri/$name
+        fi
+        [ "$connected" = 1 ] && \
+          conn_non_nvidia=${conn_non_nvidia:+$conn_non_nvidia:}/dev/dri/$name ;;
+      nouveau|nvidia|nvidia-drm)
+        [ "$connected" = 1 ] && \
+          conn_nvidia=${conn_nvidia:+$conn_nvidia:}/dev/dri/$name ;;
+      *)
+        [ "$connected" = 1 ] && \
+          conn_non_nvidia=${conn_non_nvidia:+$conn_non_nvidia:}/dev/dri/$name ;;
+    esac
   done
+  if [ -n "$intel_internal" ]; then
+    devices=$intel_internal
+  elif [ -n "$conn_non_nvidia" ] && [ -n "$conn_nvidia" ]; then
+    devices=$conn_non_nvidia:$conn_nvidia
+  elif [ -n "$conn_non_nvidia" ]; then
+    devices=$conn_non_nvidia
+  elif [ -n "$conn_nvidia" ]; then
+    devices=$conn_nvidia
+  else
+    devices=$intel_any
+  fi
   if [ -n "$devices" ]; then
     KWIN_DRM_DEVICES=$devices; export KWIN_DRM_DEVICES
   fi

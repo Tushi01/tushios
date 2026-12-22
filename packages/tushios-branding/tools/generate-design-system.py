@@ -8,6 +8,8 @@ Genera (file versionati, da rigenerare e committare insieme):
   kde/TushiOSLight.colors       schema colore KDE chiaro
   kde/TushiOSDark.colors        schema colore KDE scuro
   kde/TushiOS.colorscheme       schema Konsole (navy, entrambe le modalita')
+  kde/desktoptheme/*/widgets/*.svg  vetro pannello/Start/notifiche
+  ../tushios-calamares-config/.../stylesheet.qss  installer coerente
 
 Uso:
   python3 tools/generate-design-system.py           # rigenera
@@ -32,6 +34,9 @@ UI_FILES = [
     "packages/tushios-branding/ui/tushios_ui.py",
     "packages/tushios-branding/sddm/Main.qml",
     "packages/tushios-gaming/tushios-gaming.py",
+    "packages/tushios-recovery/tushios-recovery.py",
+    "packages/tushios-emergency/tushios-emergency.py",
+    "packages/tushios-windows-apps/tushios-windows.py",
     "packages/tushios-welcome/tushios-welcome.py",
     "packages/tushios-calamares-config/files/etc/calamares/branding/"
     "tushios/stylesheet.qss",
@@ -75,6 +80,32 @@ def gen_css(p: dict) -> str:
         f"\"{p['typography']['fallback']}\", sans-serif;",
         f"  --tushios-radius-card: {p['shape']['radiusCardPx']}px;",
         f"  --tushios-radius-control: {p['shape']['radiusControlPx']}px;",
+    ]
+    for mode in ("light", "dark"):
+        for name, value in p["surface"][mode].items():
+            lines.append(f"  --tushios-surface-{mode}-{kebab(name)}: "
+                         f"{value.lower()};")
+        for name, value in p["semantic"][mode].items():
+            lines.append(f"  --tushios-{mode}-{kebab(name)}: "
+                         f"{value.lower()};")
+    for name, value in p["radius"].items():
+        lines.append(f"  --tushios-radius-{kebab(name)}: {value}px;")
+    for i, value in enumerate(p["spacing"]["grid"]):
+        lines.append(f"  --tushios-space-{i + 1}: {value}px;")
+    lines += [
+        f"  --tushios-card-padding: {p['spacing']['cardPadding']}px;",
+        f"  --tushios-card-gap: {p['spacing']['cardGap']}px;",
+        f"  --tushios-window-margin: {p['spacing']['windowMargin']}px;",
+        f"  --tushios-shadow-card: {p['elevation']['card']};",
+        f"  --tushios-shadow-window: {p['elevation']['window']};",
+        f"  --tushios-shadow-panel: {p['elevation']['panel']};",
+        f"  --tushios-motion-fast: {p['motion']['fastMs']}ms;",
+        f"  --tushios-motion-base: {p['motion']['baseMs']}ms;",
+        f"  --tushios-motion-slow: {p['motion']['slowMs']}ms;",
+        f"  --tushios-motion-easing: {p['motion']['easing']};",
+        f"  --tushios-focus: {p['focus']['widthPx']}px solid "
+        f"{p['focus']['color'].lower()};",
+        f"  --tushios-focus-offset: {p['focus']['offsetPx']}px;",
         "}", ""]
     return "\n".join(lines)
 
@@ -95,6 +126,16 @@ def gen_tokens(p: dict) -> str:
     for name, value in p["colors"].items():
         lines.append(f'    "{name}": "{value.upper()}",')
     lines += ["}", ""]
+    for const, key in (("SURFACE", "surface"), ("SEMANTIC", "semantic"),
+                       ("SPACING", "spacing"), ("RADIUS", "radius"),
+                       ("ELEVATION", "elevation"), ("GLASS", "glass"),
+                       ("MOTION", "motion"), ("FOCUS", "focus"),
+                       ("TYPE_SCALE", None), ("ICON_TINTS", "iconTints"),
+                       ("CURSOR", "cursor")):
+        value = (p["typography"]["scale"] if key is None else
+                 {k: v for k, v in p[key].items() if k != "comment"})
+        lines.append(f"{const} = {value!r}")
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -107,26 +148,28 @@ def gen_kde_scheme(p: dict, dark: bool) -> str:
     name = "TushiOS Dark" if dark else "TushiOS Light"
     scheme = "TushiOSDark" if dark else "TushiOSLight"
     if dark:
-        win, view, view_alt = c["navy"], c["ink"], c["surfaceDark"]
-        btn, btn_alt = c["surfaceDark"], c["navy"]
+        surf = p["surface"]["dark"]
+        win, view, view_alt = surf["bg"], surf["s1"], surf["s2"]
+        btn, btn_alt = surf["s2"], surf["s1"]
         fg, fg_inactive = c["textLight"], c["textMutedOnDark"]
-        header, header_fg = c["navyDeep"], c["textLight"]
-        tooltip, tooltip_fg = c["surfaceDark"], c["textLight"]
+        header, header_fg = surf["s1"], c["textLight"]
+        tooltip, tooltip_fg = surf["s3"], c["textLight"]
         link, neg, pos, neu = (c["cyanPale"], c["errorOnDark"],
                                c["successOnDark"], c["warningOnDark"])
         comp, comp_fg = c["navyDeep"], c["textLight"]
-        wm_active, wm_inactive = c["navy"], c["navyDeep"]
+        wm_active, wm_inactive = surf["s1"], surf["bg"]
         wm_fg, wm_fg_inactive = c["textLight"], c["textMutedOnDark"]
     else:
-        win, view, view_alt = c["light"], c["white"], c["light"]
-        btn, btn_alt = c["white"], c["light"]
+        surf = p["surface"]["light"]
+        win, view, view_alt = surf["bg"], surf["s1"], surf["s2"]
+        btn, btn_alt = surf["s1"], surf["s2"]
         fg, fg_inactive = c["textDark"], c["textMutedOnLight"]
-        header, header_fg = c["light"], c["navy"]
+        header, header_fg = surf["s2"], c["navy"]
         tooltip, tooltip_fg = c["navy"], c["textLight"]
         link, neg, pos, neu = (c["blueDarkText"], c["error"],
                                c["success"], c["warningText"])
         comp, comp_fg = c["navy"], c["textLight"]
-        wm_active = wm_inactive = c["light"]
+        wm_active = wm_inactive = surf["s2"]
         wm_fg, wm_fg_inactive = c["textDark"], c["textMutedOnLight"]
 
     def colors(bg, bg_alt, foreground):
@@ -228,6 +271,237 @@ def gen_konsole(p: dict) -> str:
     return "\n".join(out)
 
 
+
+# --- Desktoptheme vetro (revamp): frame SVG Plasma dai token surface ---
+# FrameSvg Plasma: 9 elementi (center/bordi/angoli) + hint-*-margin
+# (rettangoli invisibili la cui dimensione e' il margine di contenuto).
+# Un solo livello di blur per volta lo decide KWin (budget in kwinrc);
+# qui solo tinta+bordo luminoso: il vetro regge anche opaco (fallback
+# renderer software, blur off) perche' la tinta e' quasi opaca.
+
+def _frame(prefix, x, y, w, h, fill, opacity, stroke, radius):
+    """Un frame 9-patch con angoli arrotondati (bordo r su tutti i lati)."""
+    r = radius
+    parts = [f'<g id="{prefix}">']
+    # center + bordi rettilinei
+    parts.append(f'<rect id="{prefix}-center" x="{x + r}" y="{y + r}" '
+                 f'width="{w - 2 * r}" height="{h - 2 * r}" fill="{fill}" '
+                 f'fill-opacity="{opacity}"/>')
+    for name, rx, ry, rw, rh in (
+            ("top", x + r, y, w - 2 * r, r),
+            ("bottom", x + r, y + h - r, w - 2 * r, r),
+            ("left", x, y + r, r, h - 2 * r),
+            ("right", x + w - r, y + r, r, h - 2 * r)):
+        parts.append(f'<rect id="{prefix}-{name}" x="{rx}" y="{ry}" '
+                     f'width="{rw}" height="{rh}" fill="{fill}" '
+                     f'fill-opacity="{opacity}"/>')
+    # angoli: quarto di cerchio (path) con bordo luminoso 1px
+    for name, cx, cy, dx, dy in (
+            ("topleft", x + r, y + r, -1, -1),
+            ("topright", x + w - r, y + r, 1, -1),
+            ("bottomleft", x + r, y + h - r, -1, 1),
+            ("bottomright", x + w - r, y + h - r, 1, 1)):
+        x0, y0 = cx + dx * r, cy
+        x1, y1 = cx, cy + dy * r
+        parts.append(
+            f'<path id="{prefix}-{name}" d="M {x0} {y0} '
+            f'A {r} {r} 0 0 {1 if dx * dy > 0 else 0} {x1} {y1} '
+            f'L {cx} {cy} Z" fill="{fill}" fill-opacity="{opacity}"/>')
+    parts.append(f'<rect x="{x + 0.5}" y="{y + 0.5}" width="{w - 1}" '
+                 f'height="{h - 1}" rx="{r}" fill="none" '
+                 f'stroke="{stroke}" stroke-opacity="0.55"/>')
+    parts.append("</g>")
+    return parts
+
+
+def _hints(margin):
+    return [f'<rect id="hint-{side}-margin" x="0" y="0" '
+            f'width="{margin if side in ("left", "right") else 1}" '
+            f'height="{margin if side in ("top", "bottom") else 1}" '
+            f'fill="none"/>'
+            for side in ("top", "bottom", "left", "right")]
+
+
+def gen_plasma_svg(p: dict, dark: bool, kind: str) -> str:
+    surf = p["surface"]["dark" if dark else "light"]
+    opacity = p["glass"]["darkOpacity" if dark else "lightOpacity"]
+    fill, line = surf["s1"], surf["line"]
+    radius = {"panel-background": p["radius"]["panel"],
+              "background": p["radius"]["card"],
+              "tooltip": p["radius"]["control"]}.get(kind, 12)
+    w = h = 96
+    body = []
+    if kind in ("panel-background", "background", "tooltip"):
+        body += _frame("", 0, 0, w, h, fill, opacity, line, radius)
+        # Plasma cerca anche gli id senza prefisso: _frame("") li emette
+        # come "-center" ecc.; rinomina nel formato atteso.
+        body = [b.replace('id="-', 'id="').replace('<g id="">', "<g>")
+                for b in body]
+        body += _hints(10 if kind != "tooltip" else 6)
+    elif kind == "button":
+        states = [("normal", surf["s2"], opacity),
+                  ("hover", surf["s3"], opacity),
+                  ("pressed", surf["s3"], 1),
+                  ("focus", surf["s2"], opacity)]
+        for i, (name, f_, o_) in enumerate(states):
+            body += _frame(name, i * w, 0, w, h, f_, o_,
+                           p["focus"]["color"] if name == "focus" else line,
+                           p["radius"]["control"])
+        w *= len(states)
+        body += _hints(6)
+    elif kind == "viewitem":
+        states = [("normal", fill, 0), ("hover", surf["s2"], opacity),
+                  ("selected", p["colors"]["blue"], 1)]
+        for i, (name, f_, o_) in enumerate(states):
+            body += _frame(name, i * w, 0, w, h, f_, o_, line,
+                           p["radius"]["control"])
+        w *= len(states)
+        body += _hints(4)
+    elif kind == "tasks":
+        # Indicatore app attiva = gradiente firma (sottile, in basso):
+        # focus ha bordo ciano, normal quasi trasparente sul pannello.
+        states = [("normal", fill, 0), ("hover", surf["s2"], opacity),
+                  ("focus", surf["s3"], opacity),
+                  ("minimized", fill, 0), ("attention", surf["s3"], opacity)]
+        for i, (name, f_, o_) in enumerate(states):
+            stroke = (p["focus"]["color"] if name in ("focus", "attention")
+                      else line)
+            body += _frame(name, i * w, 0, w, h, f_, o_, stroke,
+                           p["radius"]["control"])
+            if name == "focus":
+                body.append(
+                    f'<rect x="{i * w + 18}" y="{h - 7}" width="{w - 36}" '
+                    f'height="3" rx="1.5" fill="url(#tushios-signature)"/>')
+        w *= len(states)
+        body += _hints(4)
+    stops = "".join(
+        f'<stop offset="{st["offset"]}" stop-color="{st["color"]}"/>'
+        for st in p["gradient"]["stops"])
+    return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<!-- TushiOS desktoptheme vetro — GENERATO da palette.json "
+            "con tools/generate-design-system.py: non modificare. -->\n"
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" '
+            f'height="{h}" viewBox="0 0 {w} {h}">\n'
+            f'<defs><linearGradient id="tushios-signature" x1="0" y1="0" '
+            f'x2="1" y2="0">{stops}</linearGradient></defs>\n'
+            + "\n".join(body) + "\n</svg>\n")
+
+
+def gen_calamares_qss(p: dict) -> str:
+    """Installer coerente col desktop: perla, card 18, sidebar navy
+    calma, primario/progresso gradiente firma, focus ciano 2px."""
+    li, da, c = p["surface"]["light"], p["surface"]["dark"], p["colors"]
+    sem = p["semantic"]["light"]
+    r_card, r_ctl = p["radius"]["card"], p["radius"]["control"]
+    grad = (f"qlineargradient(x1:0, y1:0, x2:1, y2:0, "
+            f"stop:0 {c['cyan']}, stop:0.45 {c['blue']}, "
+            f"stop:1 {c['violet']})")
+    grad_primary = (f"qlineargradient(x1:0, y1:0, x2:1, y2:0, "
+                    f"stop:0 {c['blue']}, stop:1 {c['violet']})")
+    return f"""/* TushiOS Calamares — GENERATO da palette.json con
+   packages/tushios-branding/tools/generate-design-system.py.
+   Non modificare a mano: cambia i token. Revamp vetro calmo:
+   sidebar navy, contenuto perla a card, gradiente solo su
+   azione primaria/progresso/selezione, focus ciano. */
+QWidget {{ background-color: {li['bg']}; color: {li['text']};
+    font-family: "Inter", "Noto Sans", sans-serif; font-size: 14px; }}
+QLabel {{ background-color: transparent; }}
+#sidebarApp {{ background-color: {da['bg']}; color: {da['muted']}; }}
+#sidebarApp QLabel {{ background-color: transparent; color: {da['muted']}; }}
+#sidebarApp QListView {{ background-color: transparent; border: none;
+    outline: none; }}
+#sidebarApp QListView::item {{ background-color: transparent;
+    color: {da['muted']}; border-radius: {r_ctl}px; padding: 8px 12px; }}
+#sidebarApp QListView::item:selected {{ background-color: {da['s2']};
+    color: {da['text']}; font-weight: bold;
+    border-left: 3px solid {c['cyan']}; }}
+QPushButton {{ background-color: {li['s1']}; color: {li['text']};
+    border: 1px solid {li['line']}; border-radius: {r_ctl}px;
+    padding: 8px 18px; font-weight: 600; }}
+QPushButton:hover {{ background-color: {li['s2']};
+    border-color: {c['blue']}; }}
+QPushButton:pressed {{ background-color: {li['s3']}; }}
+QPushButton:focus {{ border: 2px solid {p['focus']['color']};
+    padding: 7px 17px; }}
+QPushButton:disabled {{ background-color: {li['s2']};
+    color: {li['muted']}; }}
+QPushButton:default {{ background-color: {grad_primary};
+    color: {c['white']}; border: none; font-weight: bold; }}
+QPushButton:default:hover {{ background-color: {grad};
+    color: {c['white']}; }}
+QPushButton:default:pressed {{ background-color: {c['violetPressed']}; }}
+QPushButton:default:disabled {{ background-color: {li['s3']};
+    color: {li['muted']}; }}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTextEdit,
+QPlainTextEdit {{ background-color: {li['s1']}; color: {li['text']};
+    border: 1px solid {li['line']}; border-radius: {r_ctl}px;
+    padding: 6px 10px; selection-background-color: {c['blue']};
+    selection-color: {c['white']}; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus,
+QDoubleSpinBox:focus, QTextEdit:focus, QPlainTextEdit:focus {{
+    border: 2px solid {p['focus']['color']}; padding: 5px 9px; }}
+QComboBox::drop-down {{ border: none; width: 24px; }}
+QComboBox QAbstractItemView {{ background-color: {li['s1']};
+    color: {li['text']}; selection-background-color: {c['blue']};
+    selection-color: {c['white']}; border: 1px solid {li['line']};
+    border-radius: {r_ctl}px; outline: none; }}
+QListView, QTreeView, QTableView {{ background-color: {li['s1']};
+    color: {li['text']}; border: 1px solid {li['line']};
+    border-radius: {r_card}px; outline: none;
+    selection-background-color: {c['blue']};
+    selection-color: {c['white']}; }}
+QListView::item {{ padding: 8px 12px; border-radius: {r_ctl}px; }}
+QListView::item:selected, QTreeView::item:selected,
+QTableView::item:selected {{ background-color: {c['blue']};
+    color: {c['white']}; }}
+QHeaderView::section {{ background-color: {li['s2']}; color: {li['text']};
+    border: none; border-bottom: 1px solid {li['line']};
+    padding: 6px 8px; font-weight: bold; }}
+QProgressBar {{ background-color: {li['s3']}; border: none;
+    border-radius: 9px; text-align: center; color: {li['text']};
+    min-height: 18px; }}
+QProgressBar::chunk {{ background-color: {grad}; border-radius: 9px; }}
+QGroupBox {{ background-color: {li['s1']}; border: 1px solid {li['line']};
+    border-radius: {r_card}px; margin-top: 12px; padding: 14px;
+    font-weight: bold; color: {li['text']}; }}
+QGroupBox::title {{ subcontrol-origin: margin; left: 12px;
+    padding: 0 4px; }}
+QCheckBox, QRadioButton {{ background-color: transparent; spacing: 8px;
+    color: {li['text']}; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 18px;
+    height: 18px; border: 2px solid {li['line']}; border-radius: 5px;
+    background: {li['s1']}; }}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
+    background: {c['blue']}; border-color: {c['blue']}; }}
+QCheckBox:focus::indicator {{ border-color: {p['focus']['color']}; }}
+QTabWidget::pane {{ border: 1px solid {li['line']};
+    border-radius: {r_card}px; background-color: {li['s1']}; }}
+QTabBar::tab {{ background-color: {li['s2']}; color: {li['text']};
+    border: 1px solid {li['line']}; border-bottom: none;
+    border-top-left-radius: {r_ctl}px; border-top-right-radius: {r_ctl}px;
+    padding: 6px 14px; }}
+QTabBar::tab:selected {{ background-color: {c['blue']};
+    color: {c['white']}; font-weight: bold; }}
+QScrollBar:vertical {{ background-color: transparent; width: 10px;
+    margin: 2px; }}
+QScrollBar::handle:vertical {{ background-color: {li['line']};
+    border-radius: 5px; min-height: 32px; }}
+QScrollBar::handle:vertical:hover {{ background-color: {c['blue']}; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+    height: 0; }}
+QToolTip {{ background-color: {da['s2']}; color: {da['text']};
+    border: 1px solid {c['cyan']}; border-radius: 8px;
+    padding: 6px 8px; }}
+/* Stati semantici (errori/avvisi moduli): mai rosa stock. */
+QLabel[styleClass="error"] {{ color: {sem['error']};
+    background-color: {sem['errorBg']}; border-radius: {r_ctl}px;
+    padding: 8px 12px; }}
+QLabel[styleClass="warning"] {{ color: {sem['warn']};
+    background-color: {sem['warnBg']}; border-radius: {r_ctl}px;
+    padding: 8px 12px; }}
+"""
+
+
 def outputs(p: dict) -> dict:
     return {
         ROOT / "branding" / "palette.css": gen_css(p),
@@ -235,14 +509,35 @@ def outputs(p: dict) -> dict:
         ROOT / "kde" / "TushiOSLight.colors": gen_kde_scheme(p, False),
         ROOT / "kde" / "TushiOSDark.colors": gen_kde_scheme(p, True),
         ROOT / "kde" / "TushiOS.colorscheme": gen_konsole(p),
+        REPO / "packages" / "tushios-calamares-config" / "files" / "etc"
+        / "calamares" / "branding" / "tushios" / "stylesheet.qss":
+            gen_calamares_qss(p),
+        **{ROOT / "kde" / "desktoptheme" / theme / "widgets"
+           / f"{kind}.svg": gen_plasma_svg(p, dark, kind)
+           for theme, dark in (("tushios", False), ("tushios-dark", True))
+           for kind in ("panel-background", "background", "tooltip",
+                        "button", "viewitem", "tasks")},
     }
 
 
 def allowed_hex(p: dict) -> set:
-    allowed = {v.upper() for v in p["colors"].values()}
-    allowed |= {t.upper() for t in p["derivedTints"]["tints"]}
-    allowed |= {s["color"].upper() for s in p["gradient"]["stops"]}
-    return allowed
+    """Ogni hex dichiarato in palette.json (colori, superfici, semantici,
+    tinte icone, focus, cursori): la sorgente resta una."""
+    found = set()
+
+    def walk(node):
+        if isinstance(node, str):
+            found.update(h.upper() for h in
+                         re.findall(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b",
+                                    node))
+        elif isinstance(node, dict):
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(p)
+    return found
 
 
 def check_ui_hex(p: dict) -> list:

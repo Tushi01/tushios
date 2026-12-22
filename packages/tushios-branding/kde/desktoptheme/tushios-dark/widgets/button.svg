@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TushiOS desktoptheme vetro — GENERATO da palette.json con tools/generate-design-system.py: non modificare. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="96" viewBox="0 0 384 96">
+<defs><linearGradient id="tushios-signature" x1="0" y1="0" x2="1" y2="0"><stop offset="0.0" stop-color="#22D3EE"/><stop offset="0.45" stop-color="#2563EB"/><stop offset="1.0" stop-color="#7C3AED"/></linearGradient></defs>
+<g id="normal">
+<rect id="normal-center" x="12" y="12" width="72" height="72" fill="#192242" fill-opacity="0.82"/>
+<rect id="normal-top" x="12" y="0" width="72" height="12" fill="#192242" fill-opacity="0.82"/>
+<rect id="normal-bottom" x="12" y="84" width="72" height="12" fill="#192242" fill-opacity="0.82"/>
+<rect id="normal-left" x="0" y="12" width="12" height="72" fill="#192242" fill-opacity="0.82"/>
+<rect id="normal-right" x="84" y="12" width="12" height="72" fill="#192242" fill-opacity="0.82"/>
+<path id="normal-topleft" d="M 0 12 A 12 12 0 0 1 12 0 L 12 12 Z" fill="#192242" fill-opacity="0.82"/>
+<path id="normal-topright" d="M 96 12 A 12 12 0 0 0 84 0 L 84 12 Z" fill="#192242" fill-opacity="0.82"/>
+<path id="normal-bottomleft" d="M 0 84 A 12 12 0 0 0 12 96 L 12 84 Z" fill="#192242" fill-opacity="0.82"/>
+<path id="normal-bottomright" d="M 96 84 A 12 12 0 0 1 84 96 L 84 84 Z" fill="#192242" fill-opacity="0.82"/>
+<rect x="0.5" y="0.5" width="95" height="95" rx="12" fill="none" stroke="#344270" stroke-opacity="0.55"/>
+</g>
+<g id="hover">
+<rect id="hover-center" x="108" y="12" width="72" height="72" fill="#212C52" fill-opacity="0.82"/>
+<rect id="hover-top" x="108" y="0" width="72" height="12" fill="#212C52" fill-opacity="0.82"/>
+<rect id="hover-bottom" x="108" y="84" width="72" height="12" fill="#212C52" fill-opacity="0.82"/>
+<rect id="hover-left" x="96" y="12" width="12" height="72" fill="#212C52" fill-opacity="0.82"/>
+<rect id="hover-right" x="180" y="12" width="12" height="72" fill="#212C52" fill-opacity="0.82"/>
+<path id="hover-topleft" d="M 96 12 A 12 12 0 0 1 108 0 L 108 12 Z" fill="#212C52" fill-opacity="0.82"/>
+<path id="hover-topright" d="M 192 12 A 12 12 0 0 0 180 0 L 180 12 Z" fill="#212C52" fill-opacity="0.82"/>
+<path id="hover-bottomleft" d="M 96 84 A 12 12 0 0 0 108 96 L 108 84 Z" fill="#212C52" fill-opacity="0.82"/>
+<path id="hover-bottomright" d="M 192 84 A 12 12 0 0 1 180 96 L 180 84 Z" fill="#212C52" fill-opacity="0.82"/>
+<rect x="96.5" y="0.5" width="95" height="95" rx="12" fill="none" stroke="#344270" stroke-opacity="0.55"/>
+</g>
+<g id="pressed">
+<rect id="pressed-center" x="204" y="12" width="72" height="72" fill="#212C52" fill-opacity="1"/>
+<rect id="pressed-top" x="204" y="0" width="72" height="12" fill="#212C52" fill-opacity="1"/>
+<rect id="pressed-bottom" x="204" y="84" width="72" height="12" fill="#212C52" fill-opacity="1"/>
+<rect id="pressed-left" x="192" y="12" width="12" height="72" fill="#212C52" fill-opacity="1"/>
+<rect id="pressed-right" x="276" y="12" width="12" height="72" fill="#212C52" fill-opacity="1"/>
+<path id="pressed-topleft" d="M 192 12 A 12 12 0 0 1 204 0 L 204 12 Z" fill="#212C52" fill-opacity="1"/>
+<path id="pressed-topright" d="M 288 12 A 12 12 0 0 0 276 0 L 276 12 Z" fill="#212C52" fill-opacity="1"/>
+<path id="pressed-bottomleft" d="M 192 84 A 12 12 0 0 0 204 96 L 204 84 Z" fill="#212C52" fill-opacity="1"/>
+<path id="pressed-bottomright" d="M 288 84 A 12 12 0 0 1 276 96 L 276 84 Z" fill="#212C52" fill-opacity="1"/>
+<rect x="192.5" y="0.5" width="95" height="95" rx="12" fill="none" stroke="#344270" stroke-opacity="0.55"/>
+</g>
+<g id="focus">
+<rect id="focus-center" x="300" y="12" width="72" height="72" fill="#192242" fill-opacity="0.82"/>
+<rect id="focus-top" x="300" y="0" width="72" height="12" fill="#192242" fill-opacity="0.82"/>
+<rect id="focus-bottom" x="300" y="84" width="72" height="12" fill="#192242" fill-opacity="0.82"/>
+<rect id="focus-left" x="288" y="12" width="12" height="72" fill="#192242" fill-opacity="0.82"/>
+<rect id="focus-right" x="372" y="12" width="12" height="72" fill="#192242" fill-opacity="0.82"/>
+<path id="focus-topleft" d="M 288 12 A 12 12 0 0 1 300 0 L 300 12 Z" fill="#192242" fill-opacity="0.82"/>
+<path id="focus-topright" d="M 384 12 A 12 12 0 0 0 372 0 L 372 12 Z" fill="#192242" fill-opacity="0.82"/>
+<path id="focus-bottomleft" d="M 288 84 A 12 12 0 0 0 300 96 L 300 84 Z" fill="#192242" fill-opacity="0.82"/>
+<path id="focus-bottomright" d="M 384 84 A 12 12 0 0 1 372 96 L 372 84 Z" fill="#192242" fill-opacity="0.82"/>
+<rect x="288.5" y="0.5" width="95" height="95" rx="12" fill="none" stroke="#22D3EE" stroke-opacity="0.55"/>
+</g>
+<rect id="hint-top-margin" x="0" y="0" width="1" height="6" fill="none"/>
+<rect id="hint-bottom-margin" x="0" y="0" width="1" height="6" fill="none"/>
+<rect id="hint-left-margin" x="0" y="0" width="6" height="1" fill="none"/>
+<rect id="hint-right-margin" x="0" y="0" width="6" height="1" fill="none"/>
+</svg>

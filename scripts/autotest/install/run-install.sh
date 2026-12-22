@@ -62,7 +62,9 @@ prepare_vars "$RUN_DIR" "$RESET_VARS"
 build_common_args "$RUN_DIR" "$RAM" "$SMP" "$SSH_PORT" "$SHARE" "$REPO_ROOT"
 QEMU_ARGS+=(
     -drive "file=$ISO,format=raw,media=cdrom,readonly=on,if=ide,index=2"
-    -drive "file=$DISK,format=qcow2,if=virtio"
+    # DISK_CACHE: default writeback (QEMU); unsafe solo per run TCG
+    # dichiarate (flush guest ignorati: disco da buttare se host cade).
+    -drive "file=$DISK,format=qcow2,if=virtio,cache=${DISK_CACHE:-writeback}"
     -boot "order=d,menu=on"
 )
 [ "$ALLOW_REBOOT" = 1 ] || QEMU_ARGS+=(-no-reboot)

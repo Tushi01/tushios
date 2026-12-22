@@ -13,7 +13,7 @@ PKGBUILD
 files/etc/calamares/
   settings.conf                 sequenza pagine + exec, branding tushios
   modules/
-    welcome.conf                requisiti: 12 GiB disco, 2 GiB RAM min (4 cons.), rete non obbligatoria
+    welcome.conf                requisiti: 16 GiB disco, 2 GiB RAM min (4 cons.), rete non obbligatoria
     locale.conf                 default Europe/Rome -> it_IT, niente geoip
     keyboard.conf               layout it, pc105
     partition.conf              ESP 512 MiB /boot/efi, Btrfs default (subvolumi in mount.conf),
@@ -40,8 +40,9 @@ files/etc/calamares/
                                 tushios-branding, welcome + slide1-3 SVG in palette
 ```
 
-Moduli exec senza `.conf` (`machineid`, `summary`) usano i default
-Calamares. `mount` invece DEVE avere la sua config: senza mount.conf
+`machineid.conf` è obbligatorio: senza, il modulo è un no-op (default
+3.4.3 `systemd: false`) e l'installato eredita il machine-id dello
+squashfs. Solo `summary`/`umount` girano senza `.conf`. `mount` invece DEVE avere la sua config: senza mount.conf
 Calamares crea solo /@ e /@home con opzioni `defaults` (audit
 2026-12-20, docs/CALAMARES-AUDIT.md: subvolumi/opzioni in
 partition.conf/fstab.conf erano chiavi inesistenti in 3.4.3).
@@ -111,8 +112,9 @@ in `docs/PERF-4GB.md` §3/§6 (workstream I2).
    log `/root/.cache/calamares/session.log`.
 3. **Utente live** chiamato `tushios` (verificato in airootfs: uid 1000,
    sudoers `10-tushios-live`, autologin `10-tushios-live.conf`): l'utente
-   creato da Calamares avrà uid 1001 e il nome `tushios` non sarà
-   selezionabile (già esistente). **CRITICO**: in live non c'è nessuna
+   creato da Calamares avrà uid 1001 e il nome `tushios` è vietato in
+   `users.conf` (`forbidden_names`, audit 2026-12-21: prima useradd
+   falliva in fase exec, a disco già partizionato). **CRITICO**: in live non c'è nessuna
    regola polkit, quindi `pkexec calamares` (icona desktop + welcome)
    chiede una password che l'utente live non ha. Serve una regola
    live-only `/etc/polkit-1/rules.d/49-tushios-live.rules` in airootfs
@@ -150,7 +152,7 @@ in `docs/PERF-4GB.md` §3/§6 (workstream I2).
   `stylesheet.qss` (caricato automaticamente da Calamares): tenere i
   colori dei due file in sync. Versione `0.1-alpha` coerente con
   os-release/welcome.
-- Il typo "E' richiesto almeno 12 GiB" visto in run uefi-02 è nella
+- Il typo "E' richiesto almeno 16 GiB" visto in run uefi-02 è nella
   traduzione italiana upstream di Calamares (modulo welcome), non in
   questo pacchetto: qui i testi sono già con "È". Correggerlo richiede
   una patch nel pacchetto `calamares` o upstream, fuori da questo scope.

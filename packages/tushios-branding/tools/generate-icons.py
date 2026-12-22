@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Icone famiglia TushiOS (ISO13 I2): stessa squircle gradiente del logo,
+"""Icone famiglia TushiOS (revamp): stessa squircle, tinta propria per app
 glifo bianco semplice e spesso (leggibile a 32px) per ogni app.
 
 Genera assets/icons-svg/tushios-<app>.svg (canonici) e
@@ -42,7 +42,7 @@ GLYPHS_SVG = {
     "emergency": (
         '<circle cx="256" cy="256" r="118" fill="none" stroke="#ffffff" '
         'stroke-width="54"/>'
-        '<circle cx="256" cy="256" r="34" fill="#67e8f9"/>'
+        '<circle cx="256" cy="256" r="34" fill="#ffffff"/>'
         '<path d="M256 138 L256 192 M256 320 L256 374 M138 256 L192 256 '
         'M320 256 L374 256" stroke="#ffffff" stroke-width="40" '
         'stroke-linecap="round"/>'),
@@ -78,7 +78,7 @@ GLYPHS_SVG = {
 
 SVG_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 <!-- TushiOS {name}: icona famiglia, opera originale GPL-3.0-or-later.
-     Squircle gradiente firma come il logo, glifo bianco. Generata da
+     Squircle tinta-app (palette iconTints), glifo bianco spesso. Generata da
      tools/generate-icons.py: non modificare a mano. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
   <title id="title">TushiOS {name}</title>
@@ -118,17 +118,21 @@ def _squircle_points(cx, cy, r, exponent=4.4, n=720):
     return pts
 
 
-def base(size=512):
-    """Squircle gradiente identica al logo, senza glifo."""
+def base(size=512, name=None):
+    """Squircle con gradiente tinta-app (palette iconTints), senza glifo.
+    Stessa famiglia, riconoscibile a 24-32px nel pannello."""
     ss = 4
     s = size * ss
     k = s / 512.0
     ys, xs = np.mgrid[0:s, 0:s].astype(np.float32)
     t = np.clip((xs + ys) / (2 * s), 0, 1)
-    cyan, blue, violet = _rgb(C["cyan"]), _rgb(C["blue"]), _rgb(C["violet"])
-    img = np.where((t < 0.45)[..., None],
-                   _mix(cyan, blue, np.clip(t / 0.45, 0, 1)),
-                   _mix(blue, violet, np.clip((t - 0.45) / 0.55, 0, 1)))
+    tints = PALETTE.get("iconTints", {})
+    pair = tints.get(name) or [C["cyan"], C["violet"]]
+    start, end = _rgb(pair[0]), _rgb(pair[1])
+    mid = tuple((a + b) // 2 for a, b in zip(start, end))
+    img = np.where((t < 0.5)[..., None],
+                   _mix(start, mid, np.clip(t / 0.5, 0, 1)),
+                   _mix(mid, end, np.clip((t - 0.5) / 0.5, 0, 1)))
     img *= (1.06 - 0.16 * (ys / s))[..., None]
     body = Image.fromarray(
         (np.clip(img, 0, 1) * 255).astype(np.uint8), "RGB").convert("RGBA")
@@ -169,7 +173,7 @@ def draw_glyph(d, name, k):
         for pts in ([(256, 138), (256, 192)], [(256, 320), (256, 374)],
                     [(138, 256), (192, 256)], [(320, 256), (374, 256)]):
             line(pts, WHITE, 40)
-        circle(256, 256, 34, fill=DOT)
+        circle(256, 256, 34, fill=WHITE)
     elif name == "gaming":
         d.rounded_rectangle([104 * k, 176 * k, 408 * k, 344 * k],
                             radius=84 * k, fill=WHITE)
@@ -194,7 +198,7 @@ def draw_glyph(d, name, k):
 
 
 def icon(name, size=512):
-    img, k = base(size)
+    img, k = base(size, name)
     draw_glyph(ImageDraw.Draw(img), name, k)
     return img.resize((size, size), Image.LANCZOS)
 
@@ -205,9 +209,13 @@ def main():
     os.makedirs(svg_dir, exist_ok=True)
     os.makedirs(png_dir, exist_ok=True)
     for name, glyph in GLYPHS_SVG.items():
+        pair = PALETTE.get("iconTints", {}).get(
+            name, [C["cyan"], C["violet"]])
+        mid = "#%02x%02x%02x" % tuple(
+            (a + b) // 2 for a, b in zip(_rgb(pair[0]), _rgb(pair[1])))
         svg = SVG_TEMPLATE.format(
-            name=name, glyph=glyph, cyan=C["cyan"].lower(),
-            blue=C["blue"].lower(), violet=C["violet"].lower())
+            name=name, glyph=glyph, cyan=pair[0].lower(),
+            blue=mid, violet=pair[1].lower())
         with open(os.path.join(svg_dir, f"tushios-{name}.svg"), "w",
                   encoding="utf-8") as fh:
             fh.write(svg)

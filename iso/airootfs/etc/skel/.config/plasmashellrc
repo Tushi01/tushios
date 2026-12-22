@@ -1,10 +1,12 @@
-# TushiOS: pannello basso flottante, alto 48px, sempre visibile.
+# TushiOS revamp: pannello vetro basso flottante, alto 56px (target
+# >=40px, icone 32px leggibili), sempre visibile, solo schermo
+# principale di serie (multi-monitor: niente pannelli duplicati).
 # alignment=132 (Qt::AlignCenter); con gli spacer in appletsrc Start/task restano centrati.
 [PlasmaViews][Panel 2]
 alignment=132
 floating=1
 panelVisibility=0
-thickness=48
+thickness=56
 
 [PlasmaViews][Panel 2][Defaults]
-thickness=48
+thickness=56

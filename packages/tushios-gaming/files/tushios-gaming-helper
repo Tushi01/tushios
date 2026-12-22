@@ -53,11 +53,11 @@ PACMAN = "/usr/bin/pacman"
 def _test_overrides() -> dict:
     """Override per i test automatici (mock di pacman).
 
-    Onorati SOLO fuori da pkexec: se PKEXEC_UID è presente siamo nel
+    Onorati SOLO fuori da pkexec/sudo: se PKEXEC_UID è presente siamo nel
     percorso vero e l'ambiente non deve poter dirottare il binario
     che gira come root. Stesso spirito di tushios-recovery-helper.
     """
-    if "PKEXEC_UID" in os.environ or \
+    if "PKEXEC_UID" in os.environ or "SUDO_UID" in os.environ or \
             os.environ.get("TUSHIOS_GAMING_TEST") != "1":
         return {}
     return {

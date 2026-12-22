@@ -340,58 +340,24 @@ def run_gui(demo: bool = False) -> int:
     win.setWindowTitle(APP_NAME)
     win.resize(720, 680)
     win.setMinimumSize(580, 540)
-    win.setStyleSheet(f"""
-        QWidget {{ background: {LIGHT}; color: {TEXT_DARK}; }}
-        QLabel#titolo {{ font-size: 20px; font-weight: 700;
-                         color: {NAVY}; }}
-        QLabel#sotto {{ color: {TEXT_MUTED}; }}
-        QListWidget {{ background: white; border: 1px solid {BORDER};
-                       border-radius: 10px; padding: 6px; }}
-        QListWidget::item {{ padding: 10px; border-radius: 8px; }}
-        QListWidget::item:selected {{ background: #DBEAFE;
-                                      color: {NAVY}; }}
-        QPushButton {{ padding: 10px 16px; border-radius: 8px;
-                       border: 1px solid {BORDER}; background: white; }}
-        QPushButton#primario {{ background: {BLUE_DARK}; color: white;
-                                font-weight: 700; border: none; }}
-        QPushButton:disabled {{ color: #94A3B8; }}
-        QPlainTextEdit {{ background: white;
-                          border: 1px solid {BORDER};
-                          border-radius: 8px; font-size: 11px; }}
-    """)
-
-    if ui is not None and ui.is_dark(app):
-        # Niente isola chiara su desktop scuro (ISO13 I3).
-        win.setStyleSheet(win.styleSheet() + f"""
-            QWidget {{ background: {ui.C['navy']};
-                       color: {ui.C['textLight']}; }}
-            QLabel#titolo {{ color: {ui.C['textLight']}; }}
-            QLabel#sotto {{ color: {ui.C['textMutedOnDark']}; }}
-            QListWidget, QPlainTextEdit {{
-                background: {ui.C['surfaceDark']};
-                border-color: {ui.C['borderDark']};
-                color: {ui.C['textLight']}; }}
-            QListWidget::item:selected {{
-                background: {ui.C['blue']}; color: {ui.C['white']}; }}
-            QPushButton {{ background: {ui.C['surfaceDark']};
-                border-color: {ui.C['borderDark']};
-                color: {ui.C['textLight']}; }}
-        """)
-
+    win.setObjectName("tushiosBody")
+    # Revamp: componenti tushios_ui condivisi, icona soccorso
+    # arancio/rosso; superficie calma, azioni chiare.
     layout = QVBoxLayout(win)
     layout.setContentsMargins(24, 20, 24, 20)
     layout.setSpacing(10)
-    titolo = QLabel("Il computer non si avvia? Ripariamolo da qui")
-    titolo.setObjectName("titolo")
-    layout.addWidget(titolo)
-    sotto = QLabel(
-        "Stai usando la chiavetta USB di TushiOS. Da qui posso cercare "
-        "l'installazione sul disco e ripararla: tornare a una copia di "
-        "sicurezza, sistemare l'avvio o reimpostare il desktop. "
-        "Niente viene modificato senza la tua conferma.")
-    sotto.setObjectName("sotto")
-    sotto.setWordWrap(True)
-    layout.addWidget(sotto)
+    if ui is not None:
+        layout.addWidget(ui.header(
+            "Il computer non si avvia? Ripariamolo da qui",
+            "Stai usando la chiavetta USB di TushiOS: cerco "
+            "l'installazione sul disco e la riparo da qui.",
+            icon_name="tushios-emergency",
+            pills=[("✓ Nessuna azione cancella i file senza conferma",
+                    "warn")]))
+    else:
+        titolo = QLabel("Il computer non si avvia? Ripariamolo da qui")
+        titolo.setObjectName("titolo")
+        layout.addWidget(titolo)
 
     stato = QLabel("Premi «Cerca installazioni» per iniziare. "
                    "Ti verrà chiesta la password di amministratore.")

@@ -28,8 +28,8 @@ IntensityAmount=0
 IntensityEffect=0
 
 [Colors:Button]
-BackgroundAlternate=11,21,51
-BackgroundNormal=19,30,66
+BackgroundAlternate=19,26,52
+BackgroundNormal=25,34,66
 DecorationFocus=34,211,238
 DecorationHover=56,189,248
 ForegroundActive=34,211,238
@@ -56,8 +56,8 @@ ForegroundPositive=134,239,172
 ForegroundVisited=168,85,247
 
 [Colors:Header]
-BackgroundAlternate=7,11,30
-BackgroundNormal=7,11,30
+BackgroundAlternate=19,26,52
+BackgroundNormal=19,26,52
 DecorationFocus=34,211,238
 DecorationHover=56,189,248
 ForegroundActive=34,211,238
@@ -70,8 +70,8 @@ ForegroundPositive=134,239,172
 ForegroundVisited=168,85,247
 
 [Colors:Header][Inactive]
-BackgroundAlternate=7,11,30
-BackgroundNormal=7,11,30
+BackgroundAlternate=19,26,52
+BackgroundNormal=19,26,52
 DecorationFocus=34,211,238
 DecorationHover=56,189,248
 ForegroundActive=34,211,238
@@ -98,8 +98,8 @@ ForegroundPositive=255,255,255
 ForegroundVisited=255,255,255
 
 [Colors:Tooltip]
-BackgroundAlternate=19,30,66
-BackgroundNormal=19,30,66
+BackgroundAlternate=33,44,82
+BackgroundNormal=33,44,82
 DecorationFocus=34,211,238
 DecorationHover=56,189,248
 ForegroundActive=34,211,238
@@ -112,8 +112,8 @@ ForegroundPositive=134,239,172
 ForegroundVisited=168,85,247
 
 [Colors:View]
-BackgroundAlternate=19,30,66
-BackgroundNormal=15,23,42
+BackgroundAlternate=25,34,66
+BackgroundNormal=19,26,52
 DecorationFocus=34,211,238
 DecorationHover=56,189,248
 ForegroundActive=34,211,238
@@ -126,8 +126,8 @@ ForegroundPositive=134,239,172
 ForegroundVisited=168,85,247
 
 [Colors:Window]
-BackgroundAlternate=11,21,51
-BackgroundNormal=11,21,51
+BackgroundAlternate=13,18,38
+BackgroundNormal=13,18,38
 DecorationFocus=34,211,238
 DecorationHover=56,189,248
 ForegroundActive=34,211,238
@@ -140,9 +140,9 @@ ForegroundPositive=134,239,172
 ForegroundVisited=168,85,247
 
 [WM]
-activeBackground=11,21,51
+activeBackground=19,26,52
 activeBlend=248,250,252
 activeForeground=248,250,252
-inactiveBackground=7,11,30
+inactiveBackground=13,18,38
 inactiveBlend=168,179,199
 inactiveForeground=168,179,199

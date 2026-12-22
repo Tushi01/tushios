@@ -17,7 +17,12 @@ Description=TushiOS live: aggiorna il mirrorlist con reflector (solo live)
 # scrive lo stamp /run solo a successo (una volta a sessione live).
 ConditionKernelCommandLine=archisolabel
 ConditionPathExists=!/run/tushios/reflector-done
-After=NetworkManager.service
+After=NetworkManager.service multi-user.target graphical.target
+# Diagnostica ASUS X541U 2026-12-21: boot userspace 3min33, questa
+# unit 3min5s (reflector) / 1min55s (flathub) in critical chain pur
+# con bg_delay: WantedBy=multi-user la teneva nella transazione di
+# boot. After=multi-user+graphical la sposta DOPO login/desktop:
+# lavoro di rete in background, mai sul percorso del primo desktop.
 
 [Service]
 Type=oneshot

@@ -51,11 +51,24 @@ né pkexec** (sono file dell'utente).
   subvolume `@`, vecchio sistema in `@.pre-rollback-<data>`, `/home`
   intatta; mai `snapper rollback` da solo, vedi gate `subvol=@` in
   `docs/UPDATE-ROLLBACK.md`).
-- L'helper valida `<n>` come intero positivo prima di qualunque
-  esecuzione; nessuna shell viene mai invocata, né dalla GUI né
-  dall'helper. Gli override di test dell'helper
-  (`TUSHIOS_RECOVERY_TEST=1` + percorsi mock) sono ignorati quando
-  `PKEXEC_UID` è presente, cioè nel percorso vero via pkexec.
+- L'helper valida `<n>` come intero positivo (solo cifre ASCII,
+  1–999999) prima di qualunque esecuzione; nessuna shell viene mai
+  invocata, né dalla GUI né dall'helper, e i binari chiamati da root
+  (snapper, tushios-update) e dalla GUI (pkexec, systemctl) sono
+  percorsi assoluti, mai cercati nel `PATH`. Gli override di test
+  dell'helper (`TUSHIOS_RECOVERY_TEST=1` + percorsi mock) sono
+  ignorati quando `PKEXEC_UID` o `SUDO_UID` sono presenti, cioè nel
+  percorso vero via pkexec/sudo (anche `sudo -E`).
+- Prima di delegare il ripristino, l'helper verifica che `/home`
+  stia su un mount separato dalla radice (subvolume `@home` o altra
+  partizione): se stesse dentro `@`, sostituire `@` toccherebbe i
+  file personali, quindi rifiuta (rc 5) senza modificare nulla.
+  `list` su radice non Btrfs (ext4) risponde subito `not-btrfs`
+  (rc 4), anche con una config snapper residua.
+- Mentre il ripristino gira, la finestra non si può chiudere (X
+  ignorata, pulsanti disabilitati): chiuderla ucciderebbe
+  helper/updater anche a metà sostituzione del sistema. Un crash
+  del processo helper non viene mai scambiato per un successo.
 - `list` serve privilegiato perché `/.snapshots` è leggibile solo da
   root. Con `auth_admin_keep` la password dell'elenco copre anche il
   ripristino subito dopo: una password per tutto il flusso.

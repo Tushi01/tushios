@@ -86,6 +86,10 @@ file_permissions=(
   # "TushiOS: avvio di soccorso" non verrebbe mai generato.
   ["/etc/grub.d/41_tushios_fallback"]="0:0:755"
   ["/usr/local/bin/tushios-bootlog"]="0:0:755"
+  # Fix fstab subvolumi + wrapper grub-btrfs no-snapshot: chiamato da
+  # postinstall Calamares e hook libalpm, senza 755 non parte
+  # (install-14-03: grub-mkconfig exit 1, disco non avviabile).
+  ["/usr/local/bin/tushios-fix-btrfs-boot"]="0:0:755"
   # Selettore profili prestazioni (ISO13 G3): lanciato dal .desktop in
   # /usr/share/applications, senza 755 mkarchiso lo copierebbe 644.
   ["/usr/local/bin/tushios-profile"]="0:0:755"

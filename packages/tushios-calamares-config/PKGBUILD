@@ -13,7 +13,7 @@
 # Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
 pkgname=tushios-calamares-config
 pkgver=0.1.0
-pkgrel=17
+pkgrel=20
 pkgdesc="Configurazione installer Calamares per TushiOS (branding, moduli, post-install)"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -47,6 +47,7 @@ source=(
   "keyboard.conf::file://$startdir/files/etc/calamares/modules/keyboard.conf"
   "locale.conf::file://$startdir/files/etc/calamares/modules/locale.conf"
   "localecfg.conf::file://$startdir/files/etc/calamares/modules/localecfg.conf"
+  "machineid.conf::file://$startdir/files/etc/calamares/modules/machineid.conf"
   "mount.conf::file://$startdir/files/etc/calamares/modules/mount.conf"
   "networkcfg.conf::file://$startdir/files/etc/calamares/modules/networkcfg.conf"
   "packages.conf::file://$startdir/files/etc/calamares/modules/packages.conf"
@@ -78,26 +79,27 @@ sha256sums=('20fe9d3654a952c2798be283bbb999eeeee8d4260d56135735ed98dd4433666e'
             'a806bad7a30a67ac92fcd7a93642f540a22d149ed71df7adbe25efcd91355260'
             '0eeab1977091faef463898f188753f5d96efdfdfd9746f7af403c321b1c34798'
             '3888ba34a7c06a370ec4e19c291385ce3235e88e38adda037f138edbdb2f680e'
-            '31a42fb6080826d12d2b305a432947ac9e11db3919ffd19d89823f5059cc9511'
+            'bbbcf54b4c39703b5b6aa2344d6e61fb742ba01fabcb1a80e36b869d4758f967'
+            '0d8be019c809640b8719db95731ddeffb3f879556d6bc57a67f04c0881563366'
             'a0bdde113023cd120ea95861e550b7c8b5fb2e705e11e93c5162f0abbaf3f28d'
             '7334f63f35657fd6334647410a6b9b25da091e101c6a77c874621c04d0d76a76'
-            '64656a3b884924cac5a602d9ec02a115f0f0961f488095da50fec34a5d5189a9'
+            '31be6e957731bc56c57f85eb6f9f481e786a76d37196e7b882444635fddd8995'
             'f8fcd54c71d0b8fb7444261fe960e952688ad96e8704773e8820d0b84e7dd696'
             '6c495e658d52a6217ff76278d0d494e53018ca4b81daa5906eed4a3797ddd1f7'
             'c3c2bafe9c7cad4fc73b627348adb32e0c339d281fc17db6a7e7e6ef3fa5846c'
-            '86c59ae257d5df11713329d9b7ec454a733c4137d512b23c6d0d45d2633413e6'
-            '107421d93e1e88e5061feb41dbec963c6a19b16414a502d8ddcf99f17099128a'
-            '98db69de5f382999e462d96d3fa7451e77c7a2aaab2eb5cbeedb817cbbcb4666'
-            '20a7466206b011471a3ebcf52b25d79af064bcec5b8cc5c6dcdef5472446de0a'
+            'd7421fe0507cb18a725880bce18a7192f41bd916adfc50f283e4792f5660a2db'
+            '8eeaeec05e0a623e2b48af4ef2d4182d293abe87ed71c51d88309f94f45cd34c'
+            'ef1efe967dda07906bd987ca03e753056c76151be5c3106f3959872af150030b'
+            '5da4226ae467d51e8155e7012a8451690f93d045ef73d792fb71bc65d67b3c4d'
             '23fd6e98d14bc50ab8808ea9f678a08fb6b3181e263cadaffdd6c64368d3a09e'
-            '23aa46cd042d552b311d01c5d72723aea1f977b3651b881dd07c6cf87788919b'
+            '899989e7afeca45007dbe3077c013a442f80359ad2dc9e1a8fe9a892348f3b95'
             '8bd9cc324d4a7eaa09919746495c4ddb1f4df8f2f84a2393ed30359989e50442'
             '5749f365e4c139d212761d34d2166e1a944698182a7fdb3717537a934632a730'
             '9207995e3f0aadddc7fb5f60f1e4551d5cab84bc832dafbaaf14bc001414f13d'
             '3a7de45ea759572ec036431d6e8ac3a9024b03919df11787251ebbdd08702882'
             '25d3876d8a102fa8fa9aa90e961f8fb8f0b34ea8e7c9df5e720c2288d6bdddfd'
-            '21ef2a60a1fa0b5b5f7e8a4df28573765973a39e1459a6d4ad2ed72080883e50'
-            '07f8c92569bc4ef4b2bff92c10d7d8911e37d6df8d9cf47f49d962ed7eda2ba7')
+            '24e38ca098cdd80cbcb32b7cefcf8d3743f629279c96bed4374257baaed6b5d2'
+            '0332a9a4281be57eae82d5952ee91ac02e5e993b41533b23da813c49275111b9')
 
 package() {
   # Sequenza installer + branding selezionato.
@@ -123,6 +125,8 @@ package() {
     "$pkgdir/etc/calamares/modules/locale.conf"
   install -Dm644 "$srcdir/localecfg.conf" \
     "$pkgdir/etc/calamares/modules/localecfg.conf"
+  install -Dm644 "$srcdir/machineid.conf" \
+    "$pkgdir/etc/calamares/modules/machineid.conf"
   install -Dm644 "$srcdir/mount.conf" \
     "$pkgdir/etc/calamares/modules/mount.conf"
   install -Dm644 "$srcdir/networkcfg.conf" \

@@ -1,4 +1,7 @@
-# TushiOS: effetti leggeri per 4 GB RAM e GPU integrata debole.
+# TushiOS revamp: animazioni brevi con budget (token motion
+# 120/180/220ms, AnimationDurationFactor=0.7 in kdeglobals;
+# Riduci animazioni in Impostazioni = istantaneo) ed effetti leggeri
+# per 4 GB RAM e GPU integrata debole. Niente animazioni continue.
 # Principio (docs/PERF-4GB.md): restano gli effetti "da prodotto"
 # (blur pannello/menu, overview, scala/minimizzazione, popup scorrevoli:
 # trasformazioni/opacita' composte in GPU, costo quasi nullo a riposo);
@@ -24,7 +27,7 @@ fadeEnabled=true
 diminactiveEnabled=false
 loginEnabled=false
 scaleEnabled=true
-squashEnabled=true
+squashEnabled=false
 translucencyEnabled=false
 wobblywindowsEnabled=false
 magiclampEnabled=false
@@ -43,11 +46,17 @@ zoomEnabled=true
 # fill-rate GPU (pannello, menu Start, tooltip). A 4 l'aspetto
 # "vetro smerigliato" resta, con meno passate di campionamento.
 # NoiseStrength=0: niente texture di rumore da campionare.
+# = token glass.kwinBlurStrength in palette.json (budget blur:
+# un solo livello attivo, raggio contenuto, zero su software).
 BlurStrength=4
 NoiseStrength=0
 
+# Overview revamp: angolo caldo in alto a sinistra (7=ElectricTopLeft)
+# + Meta+Tab (kglobalshortcutsrc). Miniature statiche su GPU debole:
+# decide KWin col renderer; su software il blur e' spento dal gate
+# tushios-kwin-renderer, l'overview resta utilizzabile.
 [Effect-overview]
-BorderActivate=9
+BorderActivate=7
 
 [Effect-scale]
 InScale=0.9
@@ -75,7 +84,9 @@ SeparateScreenFocus=false
 WindowSnapZone=10
 
 [Tiling]
-padding=8
+# Snap 1/2 e 1/4 (bordi/angoli + scorciatoie Meta+Alt+Q/W/A/S):
+# padding = spacing grid revamp, anteprima vetro di KWin.
+padding=12
 
 [MouseBindings]
 CommandAll1=Raise

@@ -1,0 +1,25 @@
+[Unit]
+Description=TushiOS: inizializza il keyring pacman (live e primo boot installato)
+# Diagnostica ASUS X541U 2026-12-21 (ISO13 live via SSH): keyring
+# pacman assente/non scrivibile, installazione pacchetti impossibile.
+# Causa: nell'airootfs non esiste /etc/pacman.d/gnupg (pacstrap -G non
+# copia il keyring di build) e nessuna unit lo inizializzava; il releng
+# Arch ha pacman-init.service, TushiOS non lo aveva copiato.
+# Gira solo se pubring.gpg manca: in live (squashfs effimero) a ogni
+# avvio, nell'installato al primo boot se il target non ha ereditato un
+# keyring gia' popolato dalla live; ai boot successivi viene saltata.
+# After=multi-user/graphical: NON deve ritardare login/desktop (stesso
+# principio di reflector/flathub): pacman diventa usabile pochi
+# secondi dopo il desktop, non prima a costo di minuti di boot.
+ConditionPathExists=!/etc/pacman.d/gnupg/pubring.gpg
+After=multi-user.target graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate archlinux
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

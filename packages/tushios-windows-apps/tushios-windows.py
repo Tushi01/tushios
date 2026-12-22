@@ -2031,33 +2031,34 @@ def run_gui(paths: Paths) -> int:
     window = QtWidgets.QWidget()
     window.setWindowTitle(APP_NAME)
     window.resize(720, 520)
-    window.setStyleSheet(
-        f"QWidget {{ background: {LIGHT}; color: {TEXT_DARK}; }}"
-        f"QPushButton {{ background: {BLUE_DARK}; color: white; "
-        "border: none; border-radius: 10px; padding: 10px 18px; "
-        "font-weight: 600; }"
-        f"QPushButton:hover {{ background: {VIOLET_DARK}; }}"
-        "QPushButton:disabled { background: #9AA7C2; }"
-        f"QListWidget {{ background: white; border: 1px solid {BORDER}; "
-        "border-radius: 12px; padding: 6px; }")
-    if ui is not None and ui.is_dark(app):
-        window.setStyleSheet(window.styleSheet() + f"""
-            QWidget {{ background: {ui.C['navy']};
-                       color: {ui.C['textLight']}; }}
-            QListWidget {{ background: {ui.C['surfaceDark']};
-                border-color: {ui.C['borderDark']};
-                color: {ui.C['textLight']}; }}
-        """)
+    window.setObjectName("tushiosBody")
+    # Revamp: componenti tushios_ui condivisi (niente stylesheet locale).
     layout = QtWidgets.QVBoxLayout(window)
 
-    header = QtWidgets.QLabel(
-        f"<span style='font-size:22px;font-weight:700;color:{NAVY}'>"
-        "Programmi Windows</span><br>"
-        f"<span style='color:{TEXT_MUTED}'>I programmi Windows che hai "
-        "installato: avviali o rimuovili con un clic, senza pensieri."
-        "</span>")
-    header.setWordWrap(True)
-    layout.addWidget(header)
+    layout.setContentsMargins(24, 20, 24, 20)
+    layout.setSpacing(12)
+    if ui is not None:
+        layout.addWidget(ui.header(
+            "Programmi Windows",
+            "I programmi Windows che hai installato: avviali o "
+            "rimuovili con un clic, senza pensieri. Zero gergo tecnico.",
+            icon_name="tushios-windows",
+            pills=[("Isolati dal resto del sistema", "info")]))
+        # Drop-zone revamp: trascina qui il .exe/.msi scaricato dal
+        # sito ufficiale; stessa installazione guidata del pulsante.
+        def _on_drop(paths):
+            if paths:
+                run_gui_install(Path(paths[0]), paths_obj)
+                refresh()
+        paths_obj = paths
+        layout.addWidget(ui.drop_zone(
+            "Trascina qui un programma Windows (.exe o .msi)",
+            "Scaricalo solo dal sito ufficiale del programma: "
+            "pensiamo noi al resto.", _on_drop))
+    else:
+        header = QtWidgets.QLabel("Programmi Windows")
+        header.setObjectName("titolo")
+        layout.addWidget(header)
 
     listing = QtWidgets.QListWidget()
     listing.setIconSize(QtCore.QSize(40, 40))
@@ -2069,19 +2070,21 @@ def run_gui(paths: Paths) -> int:
         "Scarica un programma dal suo sito ufficiale e fai doppio clic "
         "sul file .exe o .msi: pensiamo noi al resto.")
     empty.setWordWrap(True)
-    empty.setStyleSheet(f"color: {TEXT_MUTED}; padding: 12px;")
+    empty.setObjectName("tushiosMuted")
     layout.addWidget(empty)
 
     # Supporto giochi avanzato (GE-Proton pinnato): un pulsante, niente
     # scelte tecniche né versioni da scegliere (la ritirata non esiste).
     games_label = QtWidgets.QLabel()
     games_label.setWordWrap(True)
-    games_label.setStyleSheet(f"color: {TEXT_MUTED}; padding: 6px 2px;")
+    games_label.setObjectName("tushiosMuted")
     layout.addWidget(games_label)
     games_row = QtWidgets.QHBoxLayout()
     games_btn = QtWidgets.QPushButton()
-    games_check = QtWidgets.QCheckBox(
+    games_check = (ui.toggle(
         "Usa il supporto giochi avanzato per i nuovi giochi")
+        if ui is not None else QtWidgets.QCheckBox(
+        "Usa il supporto giochi avanzato per i nuovi giochi"))
     games_row.addWidget(games_btn)
     games_row.addWidget(games_check)
     layout.addLayout(games_row)
@@ -2151,6 +2154,7 @@ def run_gui(paths: Paths) -> int:
 
     buttons = QtWidgets.QHBoxLayout()
     install_btn = QtWidgets.QPushButton("Installa un programma Windows…")
+    install_btn.setObjectName("tushiosPrimary")
     launch_btn = QtWidgets.QPushButton("Avvia")
     remove_btn = QtWidgets.QPushButton("Rimuovi")
     for btn in (install_btn, launch_btn, remove_btn):

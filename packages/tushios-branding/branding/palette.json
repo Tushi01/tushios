@@ -2,7 +2,7 @@
   "name": "TushiOS",
   "version": "0.1-alpha",
   "license": "GPL-3.0-or-later",
-  "comment": "Palette originale TushiOS. Gradiente firma ciano -> blu -> viola su blu notte; nessun asset Microsoft.",
+  "comment": "Palette originale TushiOS. Revamp DE: vetro calmo, gradiente firma ciano->blu->viola solo su logo/azione primaria/attivo/progresso/selezione; nessun asset Microsoft.",
   "colors": {
     "navyDeep": "#070B1E",
     "navy": "#0B1533",
@@ -48,39 +48,210 @@
   },
   "derivedTints": {
     "comment": "Tinte chiare derivate per superfici light (welcome): fondi icona/hover/hint. Non colori primari.",
-    "tints": ["#DBEAFE", "#CCFBF1", "#EDE9FE", "#FAE8FF", "#EFF4FF", "#E2EAFB", "#E0EAFF", "#A8BEEB"]
+    "tints": [
+      "#DBEAFE",
+      "#CCFBF1",
+      "#EDE9FE",
+      "#FAE8FF",
+      "#EFF4FF",
+      "#E2EAFB",
+      "#E0EAFF",
+      "#A8BEEB"
+    ]
   },
   "designSystem": {
-    "comment": "Sorgente unica ISO13 (I1): tools/generate-design-system.py genera da questo file palette.css, ui/tushios_tokens.py, schemi colore KDE Light/Dark e Konsole. Non copiare hex a mano nelle app: consumare tushios_ui/tushios_tokens.",
+    "comment": "Sorgente unica revamp: tools/generate-design-system.py genera da questo file palette.css, ui/tushios_tokens.py, schemi KDE Light/Dark, Konsole, desktoptheme vetro (SVG) e stylesheet Calamares. Non copiare hex a mano nelle app: consumare tushios_ui/tushios_tokens.",
     "generator": "tools/generate-design-system.py",
     "uiModule": "/usr/share/tushios/ui/tushios_ui.py",
-    "colorSchemes": ["TushiOSLight", "TushiOSDark"],
-    "globalThemes": ["org.tushios.desktop", "org.tushios.dark.desktop"]
+    "colorSchemes": [
+      "TushiOSLight",
+      "TushiOSDark"
+    ],
+    "globalThemes": [
+      "org.tushios.desktop",
+      "org.tushios.dark.desktop"
+    ]
   },
   "gradient": {
     "angleDeg": 135,
     "stops": [
-      { "offset": 0.0, "color": "#22D3EE" },
-      { "offset": 0.45, "color": "#2563EB" },
-      { "offset": 1.0, "color": "#7C3AED" }
+      {
+        "offset": 0.0,
+        "color": "#22D3EE"
+      },
+      {
+        "offset": 0.45,
+        "color": "#2563EB"
+      },
+      {
+        "offset": 1.0,
+        "color": "#7C3AED"
+      }
     ]
   },
   "typography": {
     "fontFamily": "Inter",
     "fallback": "Noto Sans",
     "displayWeight": 700,
-    "bodyWeight": 400
+    "bodyWeight": 400,
+    "scale": {
+      "display": 30,
+      "title": 19,
+      "subtitle": 15,
+      "body": 14,
+      "secondary": 13,
+      "minimum": 12
+    },
+    "tabularNumbers": true
   },
   "shape": {
-    "radiusCardPx": 24,
+    "radiusCardPx": 18,
     "radiusControlPx": 12,
     "radiusPillPx": 999
+  },
+  "surface": {
+    "comment": "Livelli revamp (docs/GUI-REVAMP.md): neutri tinti navy/perla, elevazione per livello, non gradiente.",
+    "dark": {
+      "bg": "#0D1226",
+      "s1": "#131A34",
+      "s2": "#192242",
+      "s3": "#212C52",
+      "line": "#344270",
+      "text": "#F8FAFC",
+      "muted": "#A8B3C7"
+    },
+    "light": {
+      "bg": "#EEF2FB",
+      "s1": "#FFFFFF",
+      "s2": "#F4F7FF",
+      "s3": "#E7EDFA",
+      "line": "#D3DCF2",
+      "text": "#111827",
+      "muted": "#52607A"
+    }
+  },
+  "semantic": {
+    "light": {
+      "ok": "#15803D",
+      "warn": "#92400E",
+      "error": "#B91C1C",
+      "info": "#1D4ED8",
+      "okBg": "#DCFCE7",
+      "warnBg": "#FEF3C7",
+      "errorBg": "#FEE2E2",
+      "infoBg": "#DBEAFE"
+    },
+    "dark": {
+      "ok": "#86EFAC",
+      "warn": "#FCD34D",
+      "error": "#FCA5A5",
+      "info": "#67E8F9",
+      "okBg": "#14532D",
+      "warnBg": "#713F12",
+      "errorBg": "#7F1D1D",
+      "infoBg": "#1E3A8A"
+    }
+  },
+  "spacing": {
+    "grid": [
+      4,
+      8,
+      12,
+      16,
+      24,
+      32,
+      48
+    ],
+    "cardPadding": 20,
+    "cardGap": 16,
+    "windowMargin": 24,
+    "panelTargetMin": 40
+  },
+  "radius": {
+    "small": 8,
+    "control": 12,
+    "card": 18,
+    "panel": 26,
+    "window": 16,
+    "pill": 999
+  },
+  "elevation": {
+    "card": "0 1px 2px rgba(13,18,38,0.10), 0 4px 16px rgba(13,18,38,0.08)",
+    "window": "0 8px 32px rgba(13,18,38,0.22)",
+    "panel": "0 12px 40px rgba(13,18,38,0.30)",
+    "glassBorderLight": "rgba(255,255,255,0.55)",
+    "glassBorderDark": "rgba(255,255,255,0.14)"
+  },
+  "glass": {
+    "blurRadiusMax": 24,
+    "kwinBlurStrength": 4,
+    "darkOpacity": 0.82,
+    "lightOpacity": 0.88,
+    "fallback": "tinta opaca surface.s1, zero blur su renderer software (tushios-kwin-renderer)"
+  },
+  "motion": {
+    "fastMs": 120,
+    "baseMs": 180,
+    "slowMs": 220,
+    "desktopSwitchMs": 240,
+    "easing": "cubic-bezier(.2,.8,.25,1)",
+    "startScaleFrom": 0.96,
+    "animationDurationFactor": 0.7,
+    "reduceMotion": "istantaneo"
+  },
+  "focus": {
+    "color": "#22D3EE",
+    "widthPx": 2,
+    "offsetPx": 2
+  },
+  "iconTints": {
+    "comment": "Tinta propria per app nella stessa squircle: riconoscibili a 24-32px nel pannello.",
+    "recovery": [
+      "#2563EB",
+      "#4338CA"
+    ],
+    "emergency": [
+      "#F97316",
+      "#DC2626"
+    ],
+    "gaming": [
+      "#7C3AED",
+      "#A855F7"
+    ],
+    "windows": [
+      "#22D3EE",
+      "#0EA5E9"
+    ],
+    "updater": [
+      "#14B8A6",
+      "#22C55E"
+    ],
+    "installer": [
+      "#2563EB",
+      "#7C3AED"
+    ]
+  },
+  "cursor": {
+    "theme": "tushios-cursors",
+    "sizes": [
+      24,
+      32,
+      48
+    ],
+    "outline": "#0B1533",
+    "accent": "#22D3EE",
+    "fill": "#FFFFFF",
+    "fallback": "breeze_cursors"
   },
   "usage": {
     "wallpaper": "Fondo navy/indigo, petali bloom ciano-blu-viola a destra, sinistra calma per icone",
     "sddm": "Wallpaper + velo navy 25%, card vetro scuro, accento ciano sui focus, pulsante gradiente blu -> viola",
     "plymouth": "Fondo navyDeep -> indigo, logo 168px, barra progresso gradiente firma",
-    "logo": "Squircle gradiente firma, T bianca, punto cyanPale"
+    "logo": "Squircle gradiente firma, T bianca, punto cyanPale",
+    "panel": "Vetro flottante surface.s1 (blur budget, fallback opaco), Start+app centrati, indicatore attivo gradiente firma, tray/orologio a destra",
+    "start": "Kickoff centrato nel gruppo pannello, ricerca, preferiti TushiOS di prima classe",
+    "apps": "Superfici calme surface, stato prima delle azioni, gradiente solo azione primaria/progresso/selezione",
+    "installer": "Sidebar surface dark, card radius 18 su perla, progresso gradiente firma"
   },
   "assets": {
     "logo": "/usr/share/icons/hicolor/scalable/apps/tushios.svg",

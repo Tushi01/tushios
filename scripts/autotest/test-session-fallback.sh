@@ -142,6 +142,9 @@ check "default/grub: recovery con loglevel=7" \
 G41=$TMP/g41; mkdir -p "$G41/boot"
 touch "$G41/boot/vmlinuz-linux-lts" "$G41/boot/initramfs-linux-lts.img"
 cat >"$G41/lib" <<'EOF'
+# Come la lib vera: legge $grub_probe senza default (con set -u nel
+# chiamante il source uccide la shell: regressione install-15-03).
+test "x$grub_probe" = x && grub_probe=/usr/bin/grub-probe
 prepare_grub_to_access_device() { printf 'insmod part_gpt\nsearch --no-floppy --fs-uuid --set=root AAAA\n'; }
 grub_add_tab() { sed 's/^/\t/'; }
 make_system_path_relative_to_its_root() { if [ "$1" = / ]; then echo /@; else echo /boot; fi; }

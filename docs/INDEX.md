@@ -74,6 +74,7 @@
 | [APP-DEFAULTS.md](APP-DEFAULTS.md) · [DEFAULT-APPS.md](DEFAULT-APPS.md) | App predefinite (doppione noto: due audit stesso tema) |
 | [POLISH-BRANDING.md](POLISH-BRANDING.md) · [POLISH-WELCOME.md](POLISH-WELCOME.md) · [POLISH-REVIEW.md](POLISH-REVIEW.md) | Polish visivo |
 | [VISUAL-QA.md](VISUAL-QA.md) | Checklist verifica visiva ISO4+ |
+| [GUI-REVAMP.md](GUI-REVAMP.md) | Proposta revamp GUI/DE post-ISO13: mockup prima/dopo in screenshots/revamp/, design system, piano implementazione |
 | [QA-NOTES.md](QA-NOTES.md) | Rischi residui e domande aperte iniziali |
 | [ISO5-VM-CHECKLIST.md](ISO5-VM-CHECKLIST.md) | Checklist VM ISO5 |
 | [GITHUB-PUBLISH-PLAN.md](GITHUB-PUBLISH-PLAN.md) | Piano pubblicazione sorgenti (eseguito) |

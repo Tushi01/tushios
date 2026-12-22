@@ -37,7 +37,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -69,6 +68,11 @@ except ImportError:
 
 APP_NAME = "Ripristina TushiOS"
 HELPER = "/usr/lib/tushios-recovery/tushios-recovery-helper"
+# Percorsi assoluti, mai ricerca nel PATH: un pkexec finto in una
+# cartella utente nel PATH potrebbe chiedere la password di
+# amministratore al posto di quello vero.
+PKEXEC = "/usr/bin/pkexec"
+SYSTEMCTL = "/usr/bin/systemctl"
 
 # Palette ufficiale TushiOS (stessa della welcome).
 NAVY = "#0B1533"
@@ -200,9 +204,13 @@ def is_recommended(snap: dict, snapshots: list[dict]) -> bool:
 
 def restorable(snapshots: list[dict]) -> list[dict]:
     """Copie ripristinabili, dalla più recente. La n. 0 è il sistema
-    attuale (snapper la elenca sempre): non è una copia, fuori."""
+    attuale (snapper la elenca sempre): non è una copia, fuori.
+    Solo numeri che l'helper accetta davvero (1..999999, niente bool:
+    True è un int in Python ma non è una copia)."""
     out = [s for s in snapshots
-           if isinstance(s.get("number"), int) and s["number"] > 0]
+           if isinstance(s.get("number"), int)
+           and not isinstance(s.get("number"), bool)
+           and 1 <= s["number"] <= 999999]
     return sorted(out, key=lambda s: s["number"], reverse=True)
 
 
@@ -227,9 +235,16 @@ def confirm_text(snap: dict, now: datetime | None = None) -> str:
     """Testo di conferma: cosa succede, in parole semplici, tutto."""
     titolo = human_title(snap, now)
     quando = human_date(parse_date(snap.get("date")), now)
+    desc = str(snap.get("description", "")).lower()
+    avviso = (
+        "\nAttenzione: questa copia è stata salvata dopo un "
+        "aggiornamento non riuscito, quindi potrebbe contenere già "
+        "il problema. Di solito conviene scegliere la copia di "
+        "prima dell'aggiornamento.\n"
+        if "fallito" in desc or "interrotto" in desc else "")
     return (
         f"Vuoi riportare il computer a com'era in questa copia?\n\n"
-        f"«{titolo}» ({quando})\n\n"
+        f"«{titolo}» ({quando})\n{avviso}\n"
         "Cosa succede:\n"
         "• Programmi, aggiornamenti e impostazioni di sistema tornano "
         "a com'erano in quel momento. Quello che hai installato dopo "
@@ -237,8 +252,9 @@ def confirm_text(snap: dict, now: datetime | None = None) -> str:
         "• I tuoi file personali (documenti, foto, musica nella tua "
         "cartella) NON vengono toccati.\n"
         "• Prima di iniziare salvo automaticamente una copia di com'è "
-        "il computer adesso: se cambi idea, puoi tornare indietro "
-        "anche da questo ripristino.\n"
+        "il computer adesso, e il sistema attuale resta comunque "
+        "conservato: se cambi idea, puoi tornare indietro anche da "
+        "questo ripristino.\n"
         "• Alla fine dovrai riavviare il computer per usare il sistema "
         "ripristinato.\n\n"
         "Salva il lavoro aperto prima di continuare."
@@ -279,11 +295,30 @@ def error_text(code: str, message: str = "") -> tuple[str, str]:
             "Manca il componente che chiede la password di "
             "amministratore (polkit/pkexec). Il ripristino guidato non "
             "è possibile da qui."),
+        "not-btrfs": (
+            "Copie automatiche non disponibili",
+            "Su questo computer le copie di sicurezza automatiche non "
+            "sono disponibili, perché il disco di sistema non è "
+            "Btrfs (per esempio è ext4). Non c'è nulla da "
+            "ripristinare da qui.\n\n"
+            "I tuoi file non sono a rischio: manca solo questa rete "
+            "di sicurezza."),
+        "home-not-separate": (
+            "Ripristino fermato per proteggere i tuoi file",
+            "Su questo computer la tua cartella personale sta dentro "
+            "il sistema da sostituire, quindi il ripristino "
+            "toccherebbe anche documenti e foto. Per sicurezza mi "
+            "sono fermato prima di modificare qualunque cosa.\n\n"
+            "Nessuna modifica è stata fatta."),
         "restore-failed": (
             "Ripristino non riuscito",
             "Qualcosa è andato storto e il ripristino non è stato "
-            "completato. Il computer non è stato lasciato a metà: "
-            "puoi riprovare, oppure scegliere una copia diversa."),
+            "completato.\n\n"
+            "Leggi i dettagli tecnici nella finestra prima di "
+            "riavviare: di solito il sistema è rimasto com'era e "
+            "puoi riprovare o scegliere una copia diversa, ma se "
+            "nei dettagli c'è scritto di NON riavviare, segui "
+            "quella indicazione e chiedi aiuto."),
         "restore-locked": (
             "Un'altra operazione è in corso",
             "Sembra che un aggiornamento o un altro ripristino sia "
@@ -307,7 +342,20 @@ def restore_error_code(rc: int) -> str:
     """Codice di uscita helper/tushios-update -> errore umano."""
     return {126: "auth-cancelled", 127: "auth-cancelled",
             3: "restore-locked", 4: "restore-unsupported",
+            5: "home-not-separate",
             6: "not-root"}.get(rc, "restore-failed")
+
+
+def process_rc(rc: int, crashed: bool) -> int:
+    """Codice di uscita effettivo di QProcess.
+
+    Se il processo è morto per un segnale (crash), QProcess non ha
+    un codice di uscita valido e può riportare 0: senza questo
+    controllo un helper morto a metà sembrerebbe un ripristino
+    riuscito. Un crash è sempre un fallimento."""
+    if crashed and rc == 0:
+        return 1
+    return rc
 
 
 DEMO_SNAPSHOTS = [
@@ -332,7 +380,7 @@ DEMO_SNAPSHOTS = [
 # ---------------------------------------------------------------- GUI
 def run_gui(demo: bool = False) -> int:
     try:
-        from PyQt6.QtCore import QProcess, Qt
+        from PyQt6.QtCore import QEvent, QObject, QProcess, Qt
         from PyQt6.QtGui import QFont, QFontDatabase, QIcon
         from PyQt6.QtWidgets import (
             QApplication, QDialog, QFrame, QHBoxLayout, QLabel,
@@ -367,54 +415,23 @@ def run_gui(demo: bool = False) -> int:
     win.setWindowTitle(APP_NAME)
     win.resize(680, 640)
     win.setMinimumSize(560, 520)
-    win.setStyleSheet(f"""
-        QWidget {{ background: {LIGHT}; color: {TEXT_DARK}; }}
-        QLabel#titolo {{ font-size: 20px; font-weight: 700; color: {NAVY}; }}
-        QLabel#sotto {{ color: {TEXT_MUTED}; }}
-        QListWidget {{ background: white; border: 1px solid {BORDER};
-                       border-radius: 10px; padding: 6px; }}
-        QListWidget::item {{ padding: 10px; border-radius: 8px; }}
-        QListWidget::item:selected {{ background: #DBEAFE; color: {NAVY}; }}
-        QPushButton {{ padding: 10px 18px; border-radius: 8px;
-                       border: 1px solid {BORDER}; background: white; }}
-        QPushButton#primario {{ background: {BLUE_DARK}; color: white;
-                               font-weight: 700; border: none; }}
-        QPushButton#primario:disabled {{ background: #94A3B8; }}
-        QPlainTextEdit {{ background: white; border: 1px solid {BORDER};
-                          border-radius: 8px; font-size: 11px; }}
-    """)
-
-    if ui is not None and ui.is_dark(app):
-        # Niente isola chiara su desktop scuro (ISO13 I3).
-        win.setStyleSheet(win.styleSheet() + f"""
-            QWidget {{ background: {ui.C['navy']};
-                       color: {ui.C['textLight']}; }}
-            QLabel#titolo {{ color: {ui.C['textLight']}; }}
-            QLabel#sotto {{ color: {ui.C['textMutedOnDark']}; }}
-            QListWidget, QPlainTextEdit {{
-                background: {ui.C['surfaceDark']};
-                border-color: {ui.C['borderDark']};
-                color: {ui.C['textLight']}; }}
-            QListWidget::item:selected {{
-                background: {ui.C['blue']}; color: {ui.C['white']}; }}
-            QPushButton {{ background: {ui.C['surfaceDark']};
-                border-color: {ui.C['borderDark']};
-                color: {ui.C['textLight']}; }}
-        """)
-
+    win.setObjectName("tushiosBody")
+    # Revamp: niente stylesheet locale, componenti tushios_ui condivisi
+    # (superfici calme chiaro/scuro dai token, focus ciano).
     layout = QVBoxLayout(win)
     layout.setContentsMargins(24, 20, 24, 20)
     layout.setSpacing(12)
-    titolo = QLabel("Torna a una copia di sicurezza")
-    titolo.setObjectName("titolo")
-    layout.addWidget(titolo)
-    sotto = QLabel(
-        "Se dopo un aggiornamento qualcosa non funziona più, qui puoi "
-        "riportare il computer a com'era prima. I tuoi file personali "
-        "non vengono toccati.")
-    sotto.setObjectName("sotto")
-    sotto.setWordWrap(True)
-    layout.addWidget(sotto)
+    if ui is not None:
+        layout.addWidget(ui.header(
+            "Torna a una copia di sicurezza",
+            "Se dopo un aggiornamento qualcosa non funziona più, qui "
+            "puoi riportare il computer a com'era prima.",
+            icon_name="tushios-recovery",
+            pills=[("✓ I tuoi file non vengono toccati", "ok")]))
+    else:
+        titolo = QLabel("Torna a una copia di sicurezza")
+        titolo.setObjectName("titolo")
+        layout.addWidget(titolo)
 
     stato = QLabel(
         "Premi il pulsante per vedere le copie disponibili. "
@@ -422,9 +439,15 @@ def run_gui(demo: bool = False) -> int:
     stato.setWordWrap(True)
     layout.addWidget(stato)
 
-    lista = QListWidget()
-    lista.setVisible(False)
-    layout.addWidget(lista, 1)
+    # Timeline revamp: copie in ordine, consigliata con bordo ciano e
+    # badge; la scelta avviene dal pulsante della riga (stato esplicito).
+    from PyQt6.QtWidgets import QScrollArea
+    timeline_scroll = QScrollArea()
+    timeline_scroll.setWidgetResizable(True)
+    timeline_scroll.setVisible(False)
+    timeline_scroll.setAccessibleName("Copie di sicurezza disponibili")
+    layout.addWidget(timeline_scroll, 1)
+    scelta = {"number": None}
 
     dettagli = QPlainTextEdit()
     dettagli.setReadOnly(True)
@@ -452,8 +475,7 @@ def run_gui(demo: bool = False) -> int:
     separatore.setStyleSheet(f"color: {BORDER};")
     layout.addWidget(separatore)
     titolo_desktop = QLabel("Desktop incasinato?")
-    titolo_desktop.setStyleSheet(
-        f"font-size: 16px; font-weight: 700; color: {NAVY};")
+    titolo_desktop.setObjectName("titolo")
     layout.addWidget(titolo_desktop)
     sotto_desktop = QLabel(
         "Se barra, menu Start o tema sono andati a posto sbagliato, "
@@ -474,6 +496,22 @@ def run_gui(demo: bool = False) -> int:
 
     snapshots: list[dict] = []
     proc: QProcess | None = None
+    # Mentre il ripristino gira la finestra NON si deve poter
+    # chiudere: chiuderla ucciderebbe il processo helper/updater
+    # anche a metà sostituzione del sistema. Il pulsante Chiudi e
+    # i pulsanti desktop si disabilitano, e la X viene ignorata.
+    ripristino_in_corso = {"attivo": False}
+
+    class _CloseGuard(QObject):
+        def eventFilter(self, _obj, event):
+            if (ripristino_in_corso["attivo"]
+                    and event.type() == QEvent.Type.Close):
+                event.ignore()
+                return True
+            return False
+
+    close_guard = _CloseGuard(win)
+    win.installEventFilter(close_guard)
 
     def mostra_errore(code: str, message: str = "") -> None:
         t, testo = error_text(code, message)
@@ -482,17 +520,40 @@ def run_gui(demo: bool = False) -> int:
     def popola(snaps: list[dict]) -> None:
         nonlocal snapshots
         snapshots = restorable(snaps)
-        lista.clear()
-        for snap in snapshots:
-            when = human_date(parse_date(snap.get("date")))
-            badge = ("  ★ Consigliata" if is_recommended(snap, snapshots)
-                     else "")
-            item = QListWidgetItem(
-                f"{human_title(snap)}{badge}\n{when}  ·  copia n. "
-                f"{snap['number']}")
-            item.setData(Qt.ItemDataRole.UserRole, snap["number"])
-            lista.addItem(item)
-        lista.setVisible(True)
+        # Preseleziona la consigliata, non la più recente in assoluto.
+        consigliata = next(
+            (snap for snap in snapshots
+             if is_recommended(snap, snapshots)), None)
+        scelta["number"] = (consigliata["number"] if consigliata
+                            else snapshots[0]["number"] if snapshots
+                            else None)
+
+        def scegli(number):
+            scelta["number"] = number
+            on_selection()
+            popola_timeline()
+
+        def popola_timeline() -> None:
+            if ui is None:
+                return
+            items = []
+            for snap in snapshots:
+                rec = is_recommended(snap, snapshots)
+                when = human_date(parse_date(snap.get("date")))
+                items.append({
+                    "title": human_title(snap),
+                    "subtitle": f"{when}  ·  copia n. {snap['number']}",
+                    "badge": "★ Consigliata" if rec else None,
+                    "badge_kind": "info",
+                    "recommended": rec,
+                    "action": ("✓ Scelta" if scelta["number"]
+                               == snap["number"] else "Scegli"),
+                    "on_click": (lambda n=snap["number"]: scegli(n)),
+                })
+            timeline_scroll.setWidget(ui.timeline(items))
+
+        popola_timeline()
+        timeline_scroll.setVisible(bool(snapshots))
         btn_ripristina.setVisible(True)
         btn_mostra.setText("Aggiorna l'elenco")
         if snapshots:
@@ -501,45 +562,40 @@ def run_gui(demo: bool = False) -> int:
                 "«Ripristina questa copia». La ★ è quella da provare "
                 "per prima se il problema è iniziato dopo un "
                 "aggiornamento.")
-            # Preseleziona la consigliata, non la più recente in
-            # assoluto (che spesso è «dopo l'aggiornamento riuscito»,
-            # cioè quasi il sistema attuale).
-            consigliata = next(
-                (i for i, s in enumerate(snapshots)
-                 if is_recommended(s, snapshots)), 0)
-            lista.setCurrentRow(consigliata)
         else:
             stato.setText(
                 "Non ci sono ancora copie di sicurezza su questo "
                 "computer. Vengono create automaticamente prima di "
                 "ogni aggiornamento.")
             btn_ripristina.setEnabled(False)
+        on_selection()
 
     def selezionata() -> dict | None:
-        item = lista.currentItem()
-        if item is None:
-            return None
-        num = item.data(Qt.ItemDataRole.UserRole)
-        return next((s for s in snapshots if s["number"] == num), None)
+        return next((snap for snap in snapshots
+                     if snap["number"] == scelta["number"]), None)
 
     def on_selection() -> None:
         btn_ripristina.setEnabled(selezionata() is not None)
 
-    lista.currentItemChanged.connect(lambda *_: on_selection())
-
-    def avvia_helper(args: list[str], on_done, on_chunk=None) -> None:
+    def avvia_helper(args: list[str], on_done, on_chunk=None) -> bool:
+        """True se l'helper è partito (on_done verrà chiamato).
+        False se non è nemmeno partito: il chiamante deve rimettere
+        a posto pulsanti/stato, altrimenti la finestra resta bloccata
+        su «in corso» per sempre."""
         nonlocal proc
         if demo:
             on_done(0, json.dumps({"snapshots": DEMO_SNAPSHOTS}), "")
-            return
-        if not shutil.which("pkexec"):
+            return True
+        if not os.access(PKEXEC, os.X_OK):
             mostra_errore("no-pkexec")
-            return
+            return False
         proc = QProcess(win)
         proc.setProcessChannelMode(
             QProcess.ProcessChannelMode.SeparateChannels)
         out_chunks: list[bytes] = []
         err_chunks: list[bytes] = []
+        concluso = {"fatto": False}
+
         def leggi(stream, chunks):
             data = bytes(stream())
             chunks.append(data)
@@ -551,21 +607,43 @@ def run_gui(demo: bool = False) -> int:
         proc.readyReadStandardError.connect(
             lambda: leggi(proc.readAllStandardError, err_chunks))
 
-        def finished(rc: int, _status) -> None:
+        def concludi(rc: int) -> None:
+            if concluso["fatto"]:
+                return
+            concluso["fatto"] = True
+            # Ultimi byte rimasti nei buffer prima di chiudere.
+            leggi(proc.readAllStandardOutput, out_chunks)
+            leggi(proc.readAllStandardError, err_chunks)
             on_done(rc,
                     b"".join(out_chunks).decode("utf-8", "replace"),
                     b"".join(err_chunks).decode("utf-8", "replace"))
 
+        def finished(rc: int, status) -> None:
+            concludi(process_rc(
+                rc, status != QProcess.ExitStatus.NormalExit))
+
+        def error_occurred(error) -> None:
+            # FailedToStart: finished non verrà mai emesso. Gli altri
+            # errori (crash) passano da finished con stato CrashExit.
+            if error == QProcess.ProcessError.FailedToStart:
+                concludi(127)
+
         proc.finished.connect(finished)
+        proc.errorOccurred.connect(error_occurred)
         # pkexec + helper: la GUI resta utente, solo l'helper è root.
-        proc.start("pkexec", [HELPER, *args])
+        proc.start(PKEXEC, [HELPER, *args])
+        return True
 
     def carica() -> None:
         btn_mostra.setEnabled(False)
+        # Niente ripristino mentre l'elenco si ricarica: due helper
+        # in parallelo si sovrascriverebbero processo e output.
+        btn_ripristina.setEnabled(False)
         stato.setText("Sto cercando le copie di sicurezza…")
 
         def done(rc: int, out: str, err: str) -> None:
             btn_mostra.setEnabled(True)
+            on_selection()
             if rc in (126, 127):
                 stato.setText("Password annullata: nessuna modifica "
                               "fatta. Riprova quando vuoi.")
@@ -585,7 +663,11 @@ def run_gui(demo: bool = False) -> int:
                 return
             popola(snaps)
 
-        avvia_helper(["list"], done)
+        if not avvia_helper(["list"], done):
+            btn_mostra.setEnabled(True)
+            on_selection()
+            stato.setText("Non riesco a mostrare le copie di "
+                          "sicurezza.")
 
     def ripristina() -> None:
         snap = selezionata()
@@ -610,15 +692,26 @@ def run_gui(demo: bool = False) -> int:
             return
         btn_ripristina.setEnabled(False)
         btn_mostra.setEnabled(False)
+        btn_chiudi.setEnabled(False)
+        btn_desktop.setEnabled(False)
+        btn_desktop_recupera.setEnabled(False)
+        ripristino_in_corso["attivo"] = True
         dettagli.setVisible(True)
         dettagli.setPlainText("")
         stato.setText(
             "Ripristino in corso: non spegnere il computer e non "
             "chiudere questa finestra…")
 
-        def done(rc: int, out: str, err: str) -> None:
+        def sblocca() -> None:
+            ripristino_in_corso["attivo"] = False
             btn_mostra.setEnabled(True)
             btn_ripristina.setEnabled(True)
+            btn_chiudi.setEnabled(True)
+            btn_desktop.setEnabled(True)
+            aggiorna_btn_recupera()
+
+        def done(rc: int, out: str, err: str) -> None:
+            sblocca()
             dettagli.setPlainText((out + err).strip())
             if rc == 0:
                 stato.setText("Ripristino preparato. Riavvia il "
@@ -629,28 +722,44 @@ def run_gui(demo: bool = False) -> int:
                 box2.setText(
                     "Il ripristino è pronto. Riavvia il computer: "
                     "partirà com'era nella copia scelta.\n\n"
-                    "I tuoi file personali sono rimasti dove erano. "
-                    "Se il risultato non ti convince, riapri questa "
-                    "finestra: troverai anche la copia di com'era il "
-                    "computer prima di questo ripristino.")
+                    "I tuoi file personali sono rimasti dove erano "
+                    "e il sistema di prima resta conservato: se il "
+                    "risultato non ti convince, dopo il riavvio "
+                    "riapri questa finestra per tornare indietro.")
                 btn_ora = box2.addButton(
                     "Riavvia ora", QMessageBox.ButtonRole.AcceptRole)
                 box2.addButton("Riavvia più tardi",
                                QMessageBox.ButtonRole.RejectRole)
                 box2.exec()
                 if box2.clickedButton() is btn_ora:
-                    # Riavvio da sessione utente (logind): niente root.
-                    QProcess.startDetached("systemctl", ["reboot"])
+                    # Riavvio da sessione utente (logind): niente
+                    # root. Se non parte, dillo: niente finto
+                    # riavvio in corso, e niente ricarica elenco
+                    # (potrebbe chiedere la password) durante lo
+                    # spegnimento.
+                    if QProcess.startDetached(SYSTEMCTL, ["reboot"]):
+                        stato.setText("Riavvio in corso…")
+                        return
+                    QMessageBox.warning(
+                        win, "Riavvio non partito",
+                        "Non sono riuscito a riavviare il computer "
+                        "da qui. Riavvialo tu dal menu: il "
+                        "ripristino è già pronto e partirà al "
+                        "prossimo avvio.")
                 carica()
             else:
-                stato.setText("Ripristino non riuscito: il computer "
-                              "non è stato lasciato a metà.")
+                stato.setText("Ripristino non riuscito: leggi i "
+                              "dettagli qui sotto prima di riavviare.")
                 mostra_errore(restore_error_code(rc))
 
         # Output dell'helper in diretta nel riquadro dettagli (è già
         # in italiano); lo stato sopra spiega in parole semplici.
-        avvia_helper(["restore", str(snap["number"])], done,
-                     on_chunk=lambda testo: dettagli.insertPlainText(testo))
+        if not avvia_helper(
+                ["restore", str(snap["number"])], done,
+                on_chunk=lambda testo: dettagli.insertPlainText(testo)):
+            sblocca()
+            stato.setText("Ripristino non avviato: nessuna modifica "
+                          "è stata fatta.")
 
     # --- handler desktop: tutto da utente normale, mai pkexec/root
     def aggiorna_btn_recupera() -> None:
@@ -806,15 +915,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="verifica installazione senza GUI")
     args = parser.parse_args(argv)
     if args.check:
+        helper_ok = os.path.isfile(HELPER)
+        pkexec_ok = os.access(PKEXEC, os.X_OK)
         print(f"tushios-recovery {VERSION}")
         print(f"helper: {HELPER} "
-              f"({'presente' if os.path.isfile(HELPER) else 'MANCANTE'})")
-        print(f"pkexec: {shutil.which('pkexec') or 'MANCANTE'}")
+              f"({'presente' if helper_ok else 'MANCANTE'})")
+        print(f"pkexec: {PKEXEC} "
+              f"({'presente' if pkexec_ok else 'MANCANTE'})")
         print(f"desktop skel: {kde_reset.SKEL_CONFIG} "
               f"({'presente' if kde_reset.SKEL_CONFIG.is_dir() else 'MANCANTE'})")
         print(f"copie desktop salvate: "
               f"{len(kde_reset.list_desktop_backups(Path.home()))}")
-        return 0
+        # Senza helper/pkexec il ripristino guidato non può partire:
+        # il controllo deve dirlo anche nel codice di uscita.
+        return 0 if helper_ok and pkexec_ok else 1
     if os.geteuid() == 0 and not args.demo:
         # Mai GUI come root: la password la chiede pkexec all'helper.
         print("Non avviare Ripristina TushiOS come amministratore: "

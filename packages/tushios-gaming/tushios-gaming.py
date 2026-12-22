@@ -1059,27 +1059,29 @@ def run_gui() -> int:
             layout = QtWidgets.QVBoxLayout(self)
             layout.setContentsMargins(18, 18, 18, 18)
             layout.setSpacing(14)
-            layout.addWidget(ui.header(
-                APP_NAME,
+            # Hero revamp: Modalità Giochi e stato GPU in testa,
+            # superficie calma, gradiente solo su toggle/primario.
+            hero_frame, gpu_layout = ui.hero(
+                "Modalità Giochi",
                 "Giochi su TushiOS, solo se li vuoi tu: niente è "
                 "preinstallato. Ogni installazione mostra prima "
                 "dimensione e fonte, e chiede conferma.",
-                icon_name="tushios-gaming"))
-            gpu_card, gpu_layout = ui.card("Il tuo computer")
+                icon_name="tushios-gaming")
+            layout.addWidget(hero_frame)
             self.gpu_label = QtWidgets.QLabel("Rilevo la scheda grafica…")
             self.gpu_label.setObjectName("tushiosMuted")
             self.gpu_label.setWordWrap(True)
             gpu_layout.addWidget(self.gpu_label)
             # Stato persistente: la spunta È la modalità Gaming
             # on/off, resta come l'hai lasciata anche riaprendo.
-            self.mode_check = QtWidgets.QCheckBox(
+            self.mode_check = ui.toggle(
                 "Modalità Gaming attiva (profilo prestazioni, "
                 "«Non disturbare», GameMode per-gioco; resta attiva "
                 "finché non la spegni, non chiude mai programmi)")
             self.mode_check.setChecked(load_gaming_config()["enabled"])
             self.mode_check.toggled.connect(self.toggle_mode)
             gpu_layout.addWidget(self.mode_check)
-            self.overlay_check = QtWidgets.QCheckBox(
+            self.overlay_check = ui.toggle(
                 "Mostra gli FPS sopra il gioco (MangoHud, se "
                 "installato; spento di serie)")
             self.overlay_check.setChecked(
@@ -1097,7 +1099,6 @@ def run_gui() -> int:
             self.guide_label.setObjectName("tushiosMuted")
             self.guide_label.setWordWrap(True)
             gpu_layout.addWidget(self.guide_label)
-            layout.addWidget(gpu_card)
             cards_box = QtWidgets.QWidget()
             cards_layout = QtWidgets.QVBoxLayout(cards_box)
             cards_layout.setContentsMargins(0, 0, 0, 0)

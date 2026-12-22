@@ -114,6 +114,13 @@ class ListLogic(unittest.TestCase):
                        if rec.is_recommended(s, snaps)]
         self.assertEqual(consigliate, [42])
 
+    def test_restorable_scarta_numeri_non_validi(self):
+        snaps = [snap(True, "pre", "x"), snap(1000000, "pre", "x"),
+                 snap("42", "pre", "x"), snap(-3, "pre", "x"),
+                 snap(42, "pre", "x")]
+        self.assertEqual([s["number"] for s in rec.restorable(snaps)],
+                         [42])
+
     def test_parse_helper_list(self):
         snaps, err = rec.parse_helper_list(json.dumps(
             {"snapshots": rec.DEMO_SNAPSHOTS}))
@@ -134,29 +141,62 @@ class ConfirmAndErrors(unittest.TestCase):
                       "riavviare", "Salva il lavoro"):
             self.assertIn(pezzo, text)
 
+    def test_conferma_avvisa_copia_dopo_fallimento(self):
+        text = rec.confirm_text(
+            snap(44, "post", "TushiOS: dopo aggiornamento fallito x"),
+            NOW)
+        self.assertIn("Attenzione", text)
+        self.assertIn("non riuscito", text)
+        ok = rec.confirm_text(
+            snap(42, "pre", "TushiOS: prima aggiornamento x"), NOW)
+        self.assertNotIn("Attenzione", ok)
+
     def test_errori_umani(self):
         for code in ("no-config", "no-snapper", "snapper-failed",
-                     "auth-cancelled", "restore-failed", "sconosciuto"):
+                     "auth-cancelled", "restore-failed", "not-btrfs",
+                     "home-not-separate", "sconosciuto"):
             titolo, testo = rec.error_text(code)
             self.assertTrue(titolo and testo)
             self.assertNotIn("rc=", testo)
+
+    def test_restore_failed_non_rassicura_a_vuoto(self):
+        # Il caso peggiore dell'updater dice NON riavviare nei
+        # dettagli: la GUI non deve promettere "non a metà".
+        _, testo = rec.error_text("restore-failed")
+        self.assertNotIn("non è stato lasciato a metà", testo)
+        self.assertIn("NON riavviare", testo)
 
     def test_restore_error_code(self):
         self.assertEqual(rec.restore_error_code(126), "auth-cancelled")
         self.assertEqual(rec.restore_error_code(127), "auth-cancelled")
         self.assertEqual(rec.restore_error_code(3), "restore-locked")
         self.assertEqual(rec.restore_error_code(4), "restore-unsupported")
+        self.assertEqual(rec.restore_error_code(5), "home-not-separate")
         self.assertEqual(rec.restore_error_code(1), "restore-failed")
+
+    def test_process_rc_crash_non_e_successo(self):
+        self.assertEqual(rec.process_rc(0, crashed=False), 0)
+        self.assertEqual(rec.process_rc(0, crashed=True), 1)
+        self.assertEqual(rec.process_rc(126, crashed=False), 126)
+        self.assertEqual(rec.process_rc(3, crashed=True), 3)
 
 
 class HelperMock(unittest.TestCase):
     """Helper vero, snapper/tushios-update finti (script in tmp)."""
+
+    # Layout TushiOS: @ su /, @home su /home, entrambi Btrfs.
+    MOUNTS_OK = (
+        "/dev/vda2 / btrfs rw,relatime,subvolid=256,subvol=/@ 0 0\n"
+        "/dev/vda2 /home btrfs rw,relatime,subvolid=257,subvol=/@home 0 0\n"
+        "/dev/vda2 /.snapshots btrfs rw,subvol=/@snapshots 0 0\n")
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         self.config = self.dir / "root"
         self.config.write_text('SUBVOLUME="/"\n')
+        self.mounts = self.dir / "mounts"
+        self.mounts.write_text(self.MOUNTS_OK)
         self.calls = self.dir / "calls.log"
 
     def tearDown(self):
@@ -170,8 +210,10 @@ class HelperMock(unittest.TestCase):
 
     def run_helper(self, args, snapper=None, update=None, extra_env=None):
         env = dict(os.environ, TUSHIOS_RECOVERY_TEST="1",
-                   TUSHIOS_RECOVERY_SNAPPER_CONFIG=str(self.config))
+                   TUSHIOS_RECOVERY_SNAPPER_CONFIG=str(self.config),
+                   TUSHIOS_RECOVERY_MOUNTS=str(self.mounts))
         env.pop("PKEXEC_UID", None)
+        env.pop("SUDO_UID", None)
         if snapper:
             env["TUSHIOS_RECOVERY_SNAPPER"] = snapper
         if update:
@@ -260,6 +302,87 @@ EOF
         self.assertFalse(self.calls.exists())
         self.assertNotEqual(proc.returncode, 0)  # binario vero assente qui
 
+    def test_restore_cifre_unicode_o_enormi_rc2_senza_crash(self):
+        update = self.fake("tushios-update",
+                           f'echo chiamato >> {self.calls}\n')
+        for bad in ("²", "٤٢", "４２", "9" * 5000, "42\n", " 42", "+42"):
+            proc = self.run_helper(["restore", bad], update=update)
+            self.assertEqual(proc.returncode, 2, repr(bad))
+            self.assertNotIn("Traceback", proc.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_override_ignorati_sotto_sudo(self):
+        # sudo -E / env_keep: SUDO_UID presente -> override ignorati,
+        # come già fa l'updater con TUSHIOS_UPDATE_*.
+        if Path("/usr/bin/tushios-update").exists():
+            self.skipTest("tushios-update vero presente: non lo invoco")
+        update = self.fake("tushios-update",
+                           f'echo chiamato >> {self.calls}\n')
+        proc = self.run_helper(["restore", "42"], update=update,
+                               extra_env={"SUDO_UID": "1000"})
+        self.assertFalse(self.calls.exists())
+        self.assertNotEqual(proc.returncode, 0)
+
+    def test_restore_home_dentro_radice_rifiutato(self):
+        # /home dentro @ (niente @home): sostituire @ toccherebbe i
+        # file personali, contro la promessa della GUI. rc 5, mai
+        # delegare all'updater.
+        self.mounts.write_text(
+            "/dev/vda2 / btrfs rw,subvol=/@ 0 0\n")
+        update = self.fake("tushios-update",
+                           f'echo chiamato >> {self.calls}\n')
+        proc = self.run_helper(["restore", "42"], update=update)
+        self.assertEqual(proc.returncode, 5)
+        self.assertIn("/home", proc.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_restore_home_bind_stesso_subvolume_rifiutato(self):
+        self.mounts.write_text(
+            "/dev/vda2 / btrfs rw,subvol=/@ 0 0\n"
+            "/dev/vda2 /home btrfs rw,subvol=/@ 0 0\n")
+        update = self.fake("tushios-update",
+                           f'echo chiamato >> {self.calls}\n')
+        proc = self.run_helper(["restore", "42"], update=update)
+        self.assertEqual(proc.returncode, 5)
+        self.assertFalse(self.calls.exists())
+
+    def test_restore_home_partizione_separata_ok(self):
+        self.mounts.write_text(
+            "/dev/vda2 / btrfs rw,subvol=/@ 0 0\n"
+            "/dev/vda3 /home ext4 rw,relatime 0 0\n")
+        update = self.fake("tushios-update", "exit 0\n")
+        proc = self.run_helper(["restore", "42"], update=update)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_list_radice_ext4_not_btrfs(self):
+        # Config snapper residua ma radice ext4: errore onesto rc 4,
+        # snapper nemmeno chiamato.
+        self.mounts.write_text("/dev/vda2 / ext4 rw,relatime 0 0\n")
+        snapper = self.fake("snapper",
+                            f'echo chiamato >> {self.calls}\n')
+        proc = self.run_helper(["list"], snapper=snapper)
+        self.assertEqual(proc.returncode, 4)
+        self.assertEqual(json.loads(proc.stdout)["error"], "not-btrfs")
+        self.assertFalse(self.calls.exists())
+
+    def test_list_json_rotto_ripiega_su_csv(self):
+        snapper = self.fake("snapper", """
+case "$*" in *--jsonout*) echo null; exit 0;; esac
+cat <<'EOF'
+number,type,pre-number,date,description,cleanup
+42,pre,0,2026-12-20 18:30:00,prima aggiornamento,number
+EOF
+""")
+        proc = self.run_helper(["list"], snapper=snapper)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        snaps = json.loads(proc.stdout)["snapshots"]
+        self.assertEqual([s["number"] for s in snaps], [42])
+
+    def test_restore_updater_ucciso_da_segnale_rc1(self):
+        update = self.fake("tushios-update", "kill -9 $$\n")
+        proc = self.run_helper(["restore", "42"], update=update)
+        self.assertEqual(proc.returncode, 1)
+
     def test_uso_errato(self):
         self.assertEqual(self.run_helper([]).returncode, 2)
         self.assertEqual(self.run_helper(["distruggi"]).returncode, 2)
@@ -287,8 +410,52 @@ class Packaging(unittest.TestCase):
     def test_gui_mai_root_nel_codice(self):
         text = (ROOT / "tushios-recovery.py").read_text()
         self.assertIn("os.geteuid() == 0", text)
-        self.assertIn('"pkexec", [HELPER', text)
+        # pkexec/systemctl assoluti: mai ricerca nel PATH utente.
+        self.assertIn('PKEXEC = "/usr/bin/pkexec"', text)
+        self.assertIn("proc.start(PKEXEC, [HELPER", text)
+        self.assertIn("startDetached(SYSTEMCTL", text)
         self.assertNotIn("shell=True", text)
+        # Durante il ripristino la finestra non si chiude (X ignorata
+        # + Chiudi disabilitato): chiuderla ucciderebbe l'updater.
+        self.assertIn("installEventFilter", text)
+        self.assertIn("btn_chiudi.setEnabled(False)", text)
+
+    def test_helper_binari_assoluti_e_guardia_sudo(self):
+        text = HELPER.read_text()
+        self.assertIn('SNAPPER_BIN = "/usr/bin/snapper"', text)
+        self.assertIn('UPDATE_BIN = "/usr/bin/tushios-update"', text)
+        self.assertIn('"SUDO_UID" in os.environ', text)
+        self.assertNotIn("shell=True", text)
+
+
+class MainEntry(unittest.TestCase):
+    def test_root_rifiutato_rc6(self):
+        import contextlib
+        import io
+        from unittest import mock
+        with mock.patch.object(rec.os, "geteuid", return_value=0), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(rec.main([]), 6)
+
+    def test_check_rc_riflette_componenti(self):
+        import contextlib
+        import io
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            helper = Path(tmp) / "helper"
+            helper.write_text("#!/bin/sh\n")
+            pkexec = Path(tmp) / "pkexec"
+            pkexec.write_text("#!/bin/sh\n")
+            pkexec.chmod(0o755)
+            with mock.patch.object(rec, "HELPER", str(helper)), \
+                    mock.patch.object(rec, "PKEXEC", str(pkexec)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rec.main(["--check"]), 0)
+            with mock.patch.object(rec, "HELPER", str(helper)), \
+                    mock.patch.object(rec, "PKEXEC",
+                                      str(Path(tmp) / "assente")), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rec.main(["--check"]), 1)
 
 
 if __name__ == "__main__":

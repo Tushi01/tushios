@@ -1019,3 +1019,158 @@ virtio-vga): Plymouth PASS ~45 s, schermo nero dopo Plymouth
 (`test-evidence/boot-uefi-13/`). ASUS X541U NOT TESTED.
 Report: `test-evidence/build/rebuild-13/RELEASE-REPORT-ISO13.md`
 (PASS 3 / WARN 1 / NOT TESTED 39).
+
+## Hardware reale ISO13: Acer PASS, ASUS X541U FAIL (2026-12-21)
+
+Evidenza Tushi 2026-12-21 17:06: live ISO13 su **Acer** (modello
+ignoto) funziona tutto bene, desktop **PASS**. Il problema desktop
+resta specifico dell'**ASUS X541U** ibrido Intel+NVIDIA Maxwell
+(920MX/nouveau): desktop **FAIL**, non dichiarato funzionante.
+La ISO successiva non deve regredire Acer. Debug statico
+2026-12-21: `tushios-greeter-compositor` includeva in
+`KWIN_DRM_DEVICES` tutte le schede con connettore `connected`
+senza classificare il driver (nouveau poteva entrare/essere
+prima, Intel eDP `unknown` esclusa); fix a basso rischio
+(driver da `device/driver`: Intel eDP/LVDS = greeter solo Intel,
+non-NVIDIA prima di NVIDIA, solo NVIDIA connessa mantenuta,
+nessuna connessa + i915 = solo Intel; ordine analogo in
+`tushios-kwin-renderer` sessione) con test fixture
+`scripts/tests/test-greeter-compositor.sh` 9/9 e
+`test-tushios-kwin-renderer.sh` 48/48. Il fix NON e' nella ISO
+candidata `2026.12.21-155144-9e786a5-dirty` (airootfs gia'
+impacchettato quando il debug e' arrivato): serve rebuild e
+nuova prova su ASUS; Acer da riprovare sulla nuova ISO.
+
+## ISO13 Calamares E2E — run install-13-20/21/22 (2026-12-21)
+
+ISO `tushios-2026.12.20-230205-0679632-x86_64.iso` SHA256
+`3661f9b276ac4e86854a522cb95787b9039519c2756aae3ed57da994e33de644`.
+QEMU 8.2.2/OVMF UEFI, solo TCG, vga std, disco virtio 20 GiB
+vuoto, Btrfs disco intero, utente tester, autologin OFF.
+Desktop live default: nero/instabile in TCG (kwin crash-loop
+llvmpipe, watchdog restart, sessione morta) = FAIL ambiente TCG,
+coerente ISO9-13; Plymouth/GRUB PASS. Calamares GUI stock
+eseguita da voce Console di soccorso + Xorg manuale + input
+Xlib/XTest, config livello2 con exec identica stock (deviazione
+dichiarata, niente replica shell).
+Run20: exec 49% unpackfs, host reboot ~2h, disco scartato.
+Run21: prima fase exec completata, Posizione Europe/Rome e
+Tastiera Italian PASS, host reboot in exec finale 7%.
+Run22 (RAM 3072, iothread): prima fase 83% a +97 min,
+Posizione/Tastiera PASS, exec finale locale/users/services OK,
+poi **FAIL prodotto**: `shellprocess@postinstall` exit 1,
+`mkinitcpio -P`: `ERROR: /proc must be mounted!`. Causa:
+`mount.conf` stock senza `extraMounts` (log: "No extra mounts
+defined"), target senza bind proc/sys/dev nel chroot.
+Bootloader/packages/umount saltati: ESP vuota, niente
+initramfs/GRUB, disco non avviabile. Primo boot/login/desktop
+da disco NOT TESTED. Evidenze `test-evidence/install-13-20/`,
+`install-13-21/`, `install-13-22/` (screenshot, session-tail,
+target-state). T-INS-01 FAIL, T-INS-04 FAIL, T-INS-07 WARN
+(locale/keymap in target corretti, installazione fallita dopo).
+Fix richiesto prima di nuova ISO: extraMounts proc/sys/dev/run
+(+ efivars) in mount.conf o mount proc in postinstall, poi
+riverifica E2E completa; controllare anche fstab subvolumi.
+
+## Diagnostica ASUS X541U via SSH/Tailscale (2026-12-21 17:28 CET)
+
+ISO13 live, voce **Console di soccorso** (multi-user, niente desktop
+per design). Avviando `sddm` a mano da remoto: autologin Plasma
+Wayland **OK**, kwin+plasmashell attivi, 0 unit failed, RAM
+1.1/7.6 GiB, zram 3.8 G, WiFi+audio OK, eDP Intel connesso.
+Esiti onesti: **sessione desktop ASUS avviata via sddm manuale PASS**;
+**boot normale (voce principale -> desktop) ancora da riverificare**
+su ASUS; Acer ISO13 PASS invariato. Il desktop ASUS NON e' dichiarato
+funzionante al boot normale finche' Tushi non riprova la nuova ISO.
+
+Bug trovati e fix nella rebuild post-6afafb8:
+1. Keyring pacman live assente/non scrivibile, install impossibile:
+   manca `/etc/pacman.d/gnupg` e nessuna unit lo inizializzava
+   (releng ha pacman-init, TushiOS no). Fix: `pacman-init.service`
+   (init+populate archlinux, solo se pubring assente, dopo graphical).
+2. Boot userspace 3min33: `tushios-reflector-live` 3min5s +
+   `tushios-flathub` 1min55s in critical chain. Fix:
+   `After=multi-user.target graphical.target` (background dopo
+   desktop, timeout invariati).
+3. Inondazione console PCIe AER (ath9k/nouveau). Fix: `pci=noaer`
+   voci principali live GRUB/syslinux + installato
+   (`etc/default/grub`); voci dettagliata/soccorso senza, per
+   diagnosi. Rischio: maschera solo la reportistica AER.
+4. `nouveau` MMIO FAULT PRIVRING ripetuti: documentato, nessun fix
+   diretto; il greeter solo-Intel di 6afafb8 evita nouveau nel
+   greeter/sessione, la voce "Senza NVIDIA" resta il fallback.
+5. Screenshot Spectacle via SSH fallito in silenzio: **NOT TESTED**,
+   non bloccante, da riverificare in sessione interattiva.
+Test regressione: `scripts/tests/test-asus-x541u-fixes.sh` 13/13,
+greeter 9/9, kwin-renderer 48/48.
+
+## Riverifica E2E ISO e86aca7 (2026-12-21, install-14-01/02/03)
+
+ISO `tushios-2026.12.21-163231-e86aca7-dirty-x86_64.iso` SHA256
+`2486101357ef990a86a079163ac317c6808a0650ddbc219adb5a425e79cba61f`,
+3246342144 byte, 1188 pacchetti, calamares 3.4.3-1,
+tushios-calamares-config 0.1.0-19. Contiene 6afafb8 (greeter
+driver-aware), 9e786a5 (extraMounts), fix ASUS e86aca7; verifica
+squashfs PASS (extraMounts, wrapper greeter, pacman-init,
+reflector/flathub dopo graphical, pci=noaer).
+Binario A stock: desktop live FAIL in TCG (watchdog -> TTY soccorso),
+come ISO9-13; non e' evidenza su hardware (Acer ISO13 PASS, ASUS
+boot normale NOT TESTED finche' Tushi non riprova).
+Binario B dichiarato (rescue+Xorg vt2, livello2 exec stock, SSH
+guest, cache=unsafe): run01 e run02 NON CONCLUSIVE (host reboot in
+exec, dischi scartati). Run03 completa fino a esito reale:
+GRUB menu/fallback PASS, gate mount.conf extraMounts PASS,
+Welcome/Partitions/Users/Posizione Europe-Rome it_IT/Tastiera
+Italian PASS, prima fase exec PASS, exec finale locale..services e
+**shellprocess postinstall mkinitcpio PASS** (initramfs 223 MB:
+fix extraMounts del FAIL run22 verificato), grubcfg PASS,
+**bootloader FAIL**: `grub-mkconfig` exit 1 per grub-btrfs
+"No snapshots found" alla prima installazione
+(`41_snapshots-btrfs` print_error), `grub.cfg` mai scritto,
+packages/umount saltati. Boot da disco FAIL (GRUB shell),
+login/desktop installato/autotest/snapshot NOT TESTED.
+T-INS-01 resta FAIL (causa nuova, non piu' /proc). Da fixare prima
+di nuova ISO: grub-btrfs senza snapshot non deve far fallire
+grub-mkconfig (snapshot iniziale in postinstall o exit 0), e fstab
+target senza `subvol=/@` e senza righe @home/@snapshots/@var_log
+(subvolumi creati e montati correttamente in installazione).
+Evidenze `test-evidence/install-14-01/`, `install-14-02/`,
+`install-14-03/` (session.log completo in run03).
+
+## Riverifica E2E ISO 4b43b79 + fix 6e88285 (2026-12-22, install-15)
+
+ISO testata `tushios-2026.12.21-231755-4b43b79-x86_64.iso` SHA256
+`e153121dc4633da503f9c768a146b58d0f9487f4c201612158cddf40df4f3399`
+(merge revamp-de 8f4ab1e, fix grub-btrfs/fstab b3199ed, suite unit
+323 PASS). Verifica squashfs PASS (extraMounts, greeter solo-Intel,
+keyring/reflector/flathub dopo graphical, pci=noaer, revamp
+desktoptheme/icone/cursori).
+Binario A stock: desktop live FAIL in TCG (nero 5/10 min), come
+ISO9-14. Binario B dichiarato: GRUB/extraMounts/Welcome/Partitions/
+Users PASS in install-15-01 e install-15-02, ma exec Calamares NON
+CONCLUSIVA in entrambe (restart host/runtime a ~60 e ~55 min, dischi
+cache=unsafe scartati): T-INS-01 completo NOT TESTED, nessun PASS
+dichiarato per l'exec.
+Replica livello 3 dichiarata (install-15-03-replica, dettaglio in
+`test-evidence/install-15-03-replica/NOTES.md`): postinstall vero
+RC0 con fstab rotta 14-03 riparata (subvol=/@ + righe
+@home/@snapshots/@var_log), wrapper grub-btrfs installato, boot
+disco Plymouth+SDDM revamp no-autologin PASS, login tester PASS,
+desktop Plasma FAIL in TCG (ritorna a SDDM).
+**Bug nuovo**: `41_tushios_fallback` set -u moriva nel source di
+grub-mkconfig_lib (`grub_probe` unbound), grub-mkconfig falliva senza
+scrivere grub.cfg. Fix 6e88285 + regressione test-session-fallback
+66 PASS. Dopo fix nel guest: grub-mkconfig RC0 senza snapshot
+(wrapper: "No snapshots found" exit 0), snapshot snapper creato e
+voce snapshot in grub-btrfs.cfg, reboot da grub.cfg generato PASS.
+Autotest installed: 51 PASS, 4 FAIL (BOOT-04 drkonqi TCG, APP-10
+greeter X11 in VM senza Intel, INST-15, INST-17), 7 WARN, 3 SKIP.
+ISO finale ricostruita col fix:
+`tushios-2026.12.22-061654-6e88285-x86_64.iso` SHA256
+`b97f5ecbce7f1051a1ee68096fa9ad6be27c167f6ed6bd426032cde2d1a26501`,
+3246342144 byte, squashfs verificato (fix presente, extraMounts,
+revamp). Boot/installazione di QUESTA ISO: NOT TESTED (contenuto
+identico alla 4b43b79 salvo il fix 41_tushios_fallback validato nel
+guest installato).
+Hardware: Acer ISO13 PASS non ritestato, ASUS sddm manuale PASS,
+boot normale ASUS NOT TESTED. BIOS/LUKS/dual-boot NOT TESTED.

@@ -128,7 +128,9 @@ l'alias `aggiorna` da `/etc/skel`.
 Passi di `--apply`:
 
 1. Se non è root, si rilancia con `pkexec` (policy `org.tushios.update`,
-   `auth_admin_keep` in sessione attiva, mai `yes`).
+   `auth_admin` in sessione attiva, mai `auth_admin_keep` — con la cache
+   qualsiasi processo della sessione potrebbe lanciare apply/rollback
+   senza password per alcuni minuti — e mai `yes`).
 2. Prende un **lock unico** (`flock` su `/run/lock/tushios-update.lock`,
    pre-creato 0666 da tmpfiles): lo stesso file per check da utente e
    apply da root, così controllo e aggiornamento non si sovrappongono
@@ -147,22 +149,28 @@ Passi di `--apply`:
      pacman in corso) si ferma con codice 3 e messaggio chiaro, invece
      di creare uno snapshot inutile e far fallire pacman;
    - spazio libero su `/` sotto ~1 GiB: **annulla** (morire a metà
-     transazione è lo scenario peggiore); tra 1 e 3 GiB avvisa;
+     transazione è lo scenario peggiore); tra 1 e 3 GiB avvisa. Anche
+     `/boot` sotto ~100 MiB annulla: se è una partizione separata (ESP)
+     e si riempie durante kernel/mkinitcpio, la macchina non parte;
    - **snapshot disponibile?** Btrfs + snapper configurato e
      rispondente (`snapper list` da root): se è configurato ma rotto,
-     annulla prima di partire; se non è disponibile (ext4/snapper
-     assente) avvisa in parole semplici e prosegue.
+     annulla prima di partire; su Btrfs senza snapper annulla lo stesso
+     (layout TushiOS: è un guasto, non una scelta); solo su non-Btrfs
+     (ext4) avvisa in parole semplici e prosegue.
 4. **Snapshot pre** con snapper, se la radice è Btrfs e snapper è
    configurato. Se snapper è configurato ma la creazione fallisce,
    l'aggiornamento viene **annullato** e l'errore di snapper viene
    mostrato: senza rete di sicurezza non si parte. Se invece non c'è
-   Btrfs/snapper, avvisa e prosegue (chi ha scelto ext4 non deve restare
-   bloccato). Se è installato `snap-pac` (hook pacman, presente nella
-   ISO), gli snapshot li crea lui e lo script non li duplica — ma prima
-   lo script verifica Btrfs + config e che `snapper list` risponda:
-   prima l'hook veniva rilevato per primo e lo script dichiarava
-   "snapshot gestiti dall'hook" anche su ext4 o senza config, dove
-   l'hook non crea nulla (falsa sicurezza).
+   Btrfs, avvisa e prosegue (chi ha scelto ext4 non deve restare
+   bloccato); su Btrfs senza snapper annulla. Se è installato
+   `snap-pac` (hook pacman, presente nella ISO), lo script crea
+   comunque il proprio snapshot **pre** prima di partire e lascia
+   all'hook il post: la sola presenza dell'hook non prova che creerà
+   lo snapshot (può essere disattivato in `/etc/snap-pac.conf` o
+   fallire in silenzio dentro pacman, e lo si scoprirebbe solo a
+   verifica post, a sistema aggiornato e senza punto di ripristino).
+   Uno snapshot in più, con pulizia `number`, costa meno di un
+   rollback impossibile.
 5. **`pacman -Syu` completo** — mai `-Sy` da solo, mai aggiornamenti
    parziali. Senza `--noconfirm` di default: le domande restano a video nel
    terminale. (`--yes` lo aggiunge, solo per esperti.)
@@ -186,9 +194,13 @@ Passi di `--apply`:
      `plasma-workspace`, `kwin`, `sddm` presenti e Plasma allineato
      alla stessa versione (disallineamento = firma di aggiornamento
      parziale); più `pacman -Dk` per la coerenza del database;
+   - **avviabilità**: `vmlinuz`+`initramfs` non vuoti in `/boot` per
+     ogni kernel installato (`linux`, `linux-lts`, `linux-zen`,
+     `linux-hardened`) e `grub.cfg` presente se GRUB è installato
+     (mkinitcpio fallito o `/boot` pieno/non montato vanno detti ora,
+     con «Ripristina», non scoperti al riavvio);
    - **snapshot presente davvero**: directory dello snapshot pre sul
-     disco, oppure (con `snap-pac`) uno snapshot nuovo rispetto a
-     prima dell'aggiornamento.
+     disco.
    La verifica non ripara nulla da sola (una riparazione indovinata su
    una rolling può fare più danno): se trova problemi, esito in
    italiano con l'elenco, **azione «Ripristina»** e codice **8**.
@@ -204,7 +216,10 @@ Passi di `--apply`:
 8. **Snapshot post** collegato al pre (`--pre-number`), anche in caso di
    fallimento o interruzione (Ctrl-C/SIGTERM/SIGHUP, trap dedicato) di
    pacman, con esito nella descrizione
-   (`riuscito|fallito|interrotto|con-problemi`). Se `grub-btrfsd` non
+   (`riuscito|fallito|interrotto|con-problemi`). Durante `pacman`
+   SIGHUP è ignorato (ereditato dal figlio): chiudere la finestra non
+   uccide la transazione a metà; l'aggiornamento finisce e l'esito
+   arriva via notifica/report. Ctrl-C resta attivo. Se `grub-btrfsd` non
    è attivo avvisa che le voci snapshot nel menu GRUB potrebbero non
    essere aggiornate.
 9. Rileva se **kernel (`linux`/`linux-lts`), `systemd` o KDE/Plasma**
@@ -303,9 +318,18 @@ del servizio (restano nel journal).
    sostituisce davvero il subvolume `@` con una copia scrivibile dello
    snapshot, conservando il vecchio sistema come
    `@.pre-rollback-<data>` (rollback reversibile finché non lo cancelli
-   dal top-level Btrfs). Funziona anche avviati in sola lettura da uno
-   snapshot GRUB (strada 1). Conferma digitata `RIPRISTINA`, saltabile
-   con `--yes` (script/test); `--dry-run` mostra il piano.
+   dal top-level Btrfs). La copia dello snapshot viene creata prima in
+   un nome temporaneo e solo poi avvengono le due rinomine (segnali
+   ignorati): `@` manca solo tra due rename istantanei, mai per tutta
+   la copia. Rifiuta se pacman è in corso o se lo snapshot non contiene
+   un sistema riconoscibile (`etc/os-release`); avvisa se `/boot` è una
+   partizione separata (kernel/initramfs lì non vengono ripristinati).
+   A rollback preparato scrive un marcatore in `/run`: finché non
+   riavvii, `--apply` e un secondo `--rollback` rifiutano (aggiornare
+   il vecchio `@` ancora montato si perderebbe al riavvio). Funziona
+   anche avviati in sola lettura da uno snapshot GRUB (strada 1).
+   Conferma digitata `RIPRISTINA`, saltabile con `--yes`
+   (script/test); `--dry-run` mostra il piano.
    **Non** usare `snapper rollback` da solo: imposta solo il subvolume
    di default, ma su TushiOS `fstab` e la riga GRUB fissano
    `subvol=@`, quindi al riavvio partirebbe di nuovo il sistema rotto
@@ -328,8 +352,8 @@ toccata. Copiare comunque i file importanti prima di un rollback.
 - `pacman-contrib` è una dipendenza obbligatoria (fornisce
   `checkupdates`); se manca comunque, il controllo ripiega su
   `pacman -Qu` con avviso.
-- Se si installa anche `snap-pac`, lo script lo rileva e lascia a lui gli
-  snapshot pre/post per non duplicarli, dopo aver validato snapper.
+- Se si installa anche `snap-pac`, lo script crea comunque il proprio
+  snapshot pre e lascia all'hook il post (vedi passo 4).
 - Variabili di test (non per l'uso normale; `pkexec`/`sudo` non le
   passano all'ambiente di root): `TUSHIOS_UPDATE_LOG`,
   `TUSHIOS_UPDATE_LOCK`, `TUSHIOS_UPDATE_SNAPPER_CONFIG`,
@@ -339,7 +363,8 @@ toccata. Copiare comunque i file importanti prima di un rollback.
   `TUSHIOS_UPDATE_LOG_MAX_BYTES`, `TUSHIOS_UPDATE_PACNEW_DIR`,
   `TUSHIOS_UPDATE_MODULES_DIR`, `TUSHIOS_UPDATE_RECOVERY_BIN`,
   `TUSHIOS_UPDATE_NOTIFY_DIRECT`, `TUSHIOS_UPDATE_INTERACTIVE`,
-  `TUSHIOS_UPDATE_NOTIFY_ACTION` cambiano percorsi/comportamento per i
+  `TUSHIOS_UPDATE_NOTIFY_ACTION`, `TUSHIOS_UPDATE_BOOT_DIR`,
+  `TUSHIOS_UPDATE_ROLLBACK_MARKER` cambiano percorsi/comportamento per i
   mock di test (`tests/test_smart_update.py` in questo pacchetto,
   eseguibile su host: `python3 -m unittest discover -s
   packages/tushios-updater/tests -v`).

@@ -68,6 +68,10 @@ prepare_vars() {
 }
 
 # build_common_args <run-dir> <ram-mb> <smp> <ssh-port> <share-autotest:0|1> <repo-root>
+# Env opzionali (default = comportamento storico): VGA=virtio|std,
+# TB_SIZE=256, QEMU_NICE=10. VGA=std e TB_SIZE=512 usati nella run
+# ISO13 2026-12-21: desktop virtio nero in TCG (llvmpipe, ISO9-13),
+# std aveva dato desktop visibile nella bisezione ISO7.
 # Riempie l'array globale QEMU_ARGS con la configurazione guest verificata
 # nelle run boot-uefi-01/02: q35, RAM file-backed, TCG multi-thread
 # tb-size=256, cpu max, vga virtio, monitor unix, NAT con romfile= vuoto,
@@ -81,7 +85,7 @@ build_common_args() {
         log "accel=KVM (/dev/kvm scrivibile)"
     else
         # QEMU 8.2: thread=multi e' proprieta' di -accel, NON di -machine.
-        accel_args=(-accel tcg,thread=multi,tb-size=256); cpu="max"
+        accel_args=(-accel "tcg,thread=multi,tb-size=${TB_SIZE:-256}"); cpu="max"
         log "accel=TCG (niente /dev/kvm su questo host)"
     fi
     netdev="user,id=net0"
@@ -94,7 +98,7 @@ build_common_args() {
         -machine "q35,memory-backend=mem"
         -object "memory-backend-file,id=mem,size=${ram_mb}M,mem-path=$run_dir/guest-ram.bin,share=on"
         "${accel_args[@]}" -cpu "$cpu" -smp "$smp" -m "$ram_mb"
-        -display none -vga virtio
+        -display none -vga "${VGA:-virtio}"
         -monitor "unix:$run_dir/monitor.sock,server,nowait"
         -netdev "$netdev" -device virtio-net-pci,netdev=net0,romfile=
         -device qemu-xhci -device usb-tablet
@@ -123,10 +127,10 @@ launch_qemu() {
     fi
     rm -f "$run_dir/monitor.sock"
     mkdir -p "$run_dir/shots"
-    printf 'nice -n 10 qemu-system-x86_64 %s\n' "${QEMU_ARGS[*]}" > "$run_dir/command-$label.txt"
+    printf 'nice -n %s qemu-system-x86_64 %s\n' "${QEMU_NICE:-10}" "${QEMU_ARGS[*]}" > "$run_dir/command-$label.txt"
     date '+%Y-%m-%d %H:%M:%S %Z' > "$run_dir/started-$label.txt"
     log "comando: $(cat "$run_dir/command-$label.txt")"
-    nohup nice -n 10 qemu-system-x86_64 "${QEMU_ARGS[@]}" > "$run_dir/qemu-$label.log" 2>&1 &
+    nohup nice -n "${QEMU_NICE:-10}" qemu-system-x86_64 "${QEMU_ARGS[@]}" > "$run_dir/qemu-$label.log" 2>&1 &
     echo $! > "$run_dir/qemu.pid"
     log "QEMU avviato pid=$! fase=$label run-dir=$run_dir"
     local i

@@ -12,6 +12,7 @@ Esecuzione:
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
@@ -32,6 +33,7 @@ plasma-workspace {plasma}
 kwin {plasma}
 kwin-x11 {plasma}
 sddm 0.21.0-1
+grub 2.12-1
 firefox 133.0-1
 """
 
@@ -41,6 +43,7 @@ MOCKS = {
     "pacman": """\
 #!/usr/bin/env bash
 echo "pacman $*" >> "$MOCK_DIR/pacman.log"
+if [[ -e /proc/self/fd/9 ]]; then echo "FD9-APERTO" >> "$MOCK_DIR/pacman.log"; else echo "FD9-CHIUSO" >> "$MOCK_DIR/pacman.log"; fi
 case "$1" in
   -Q)
     ver="$(awk -v p="$2" '$1==p {print $2}' "$MOCK_DIR/versions.txt")"
@@ -53,6 +56,7 @@ case "$1" in
     fi
     echo "No database errors have been found." ;;
   -Syu|-Syu*)
+    [[ -e "$MOCK_DIR/hup_during_pacman" ]] && kill -HUP "$PPID"
     [[ -e "$MOCK_DIR/pacman_fail" ]] && { echo "error: transaction failed"; exit 1; }
     for f in versions failed services; do
       [[ -e "$MOCK_DIR/${f}_after.txt" ]] && cp "$MOCK_DIR/${f}_after.txt" "$MOCK_DIR/${f}.txt"
@@ -115,11 +119,44 @@ esac
 """,
     "findmnt": """\
 #!/usr/bin/env bash
-cat "$MOCK_DIR/fstype.txt" 2>/dev/null || echo btrfs
+case "$*" in
+  *SOURCE*) echo "/dev/mock0[/@]" ;;
+  *OPTIONS*) echo "rw,relatime,subvol=/@" ;;
+  *TARGET*) echo "/" ;;
+  *) cat "$MOCK_DIR/fstype.txt" 2>/dev/null || echo btrfs ;;
+esac
+""",
+    "btrfs": """\
+#!/usr/bin/env bash
+echo "btrfs $*" >> "$MOCK_DIR/btrfs.log"
+case "$1 $2" in
+  "subvolume show") exit 0 ;;
+  "subvolume snapshot") mkdir -p "$4"; exit 0 ;;
+  "subvolume delete") rm -rf "$3"; exit 0 ;;
+  *) exit 0 ;;
+esac
+""",
+    "mount": """\
+#!/usr/bin/env bash
+echo "mount $*" >> "$MOCK_DIR/mount.log"
+mnt="${@: -1}"
+mkdir -p "$mnt/@"
+for d in "$TUSHIOS_UPDATE_SNAPSHOTS_DIR"/*/; do
+  b="$(basename "$d")"
+  [[ "$b" =~ ^[0-9]+$ ]] && mkdir -p "$mnt/@snapshots/$b/snapshot"
+done
+exit 0
+""",
+    "umount": """\
+#!/usr/bin/env bash
+echo "umount $*" >> "$MOCK_DIR/mount.log"
+ls -A "$1" >> "$MOCK_DIR/rollback_ls.log" 2>/dev/null || true
+exit 0
 """,
     "df": """\
 #!/usr/bin/env bash
 free="$(cat "$MOCK_DIR/free_kb.txt" 2>/dev/null || echo 52428800)"
+case "$2" in *boot*) [[ -e "$MOCK_DIR/boot_free_kb.txt" ]] && free="$(cat "$MOCK_DIR/boot_free_kb.txt")" ;; esac
 echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 echo "/dev/mock 104857600 1 $free 1% /"
 """,
@@ -178,8 +215,12 @@ class SmartUpdateTest(unittest.TestCase):
         self.bin = self.dir / "bin"
         self.snaps = self.dir / "snapshots"
         for d in (self.mock, self.bin, self.snaps, self.dir / "modules" / "testkernel",
-                  self.dir / "pacnew", self.dir / "home"):
+                  self.dir / "pacnew", self.dir / "home", self.dir / "boot" / "grub"):
             d.mkdir(parents=True, exist_ok=True)
+        for k in ("linux", "linux-lts"):
+            (self.dir / "boot" / f"vmlinuz-{k}").write_text("kernel")
+            (self.dir / "boot" / f"initramfs-{k}.img").write_text("initramfs")
+        (self.dir / "boot" / "grub" / "grub.cfg").write_text("menuentry TushiOS")
         for name, body in MOCKS.items():
             f = self.bin / name
             f.write_text(body)
@@ -231,6 +272,8 @@ class SmartUpdateTest(unittest.TestCase):
             "TUSHIOS_UPDATE_GRUB_WAIT": "0",
             "TUSHIOS_UPDATE_PACNEW_DIR": str(self.dir / "pacnew"),
             "TUSHIOS_UPDATE_MODULES_DIR": str(self.dir / "modules"),
+            "TUSHIOS_UPDATE_BOOT_DIR": str(self.dir / "boot"),
+            "TUSHIOS_UPDATE_ROLLBACK_MARKER": str(self.dir / "rollback-pending"),
             "TUSHIOS_UPDATE_NOTIFY_DIRECT": "1",
             "TUSHIOS_UPDATE_INTERACTIVE": "0",
         }
@@ -412,26 +455,29 @@ class SmartUpdateTest(unittest.TestCase):
         self.assertIn("snapshot): non disponibile", out)
         self.assertIn("Nessuna copia di sicurezza disponibile", out)
 
-    def test_apply_snappac_snapshot_verificato_post(self):
+    def test_apply_snappac_pre_creato_dallo_script(self):
+        # L'hook da solo non prova che lo snapshot pre esista (puo' essere
+        # disattivato in snap-pac.conf): lo script crea il suo PRIMA.
         hook = self.dir / "hook"
         hook.touch()
         (self.snaps / "5" / "snapshot").mkdir(parents=True)
-        self.touch("snappac_creates")
         rc, out = self.run_script(
             "--apply", "--yes",
             extra_env={"TUSHIOS_UPDATE_SNAP_PAC_HOOK": str(hook)})
         self.assertEqual(rc, 0, out)
-        self.assertIn("Copia di sicurezza creata durante l'aggiornamento presente (snapshot 6)", out)
+        self.assertIn("creo comunque io lo snapshot pre", out)
+        self.assertIn("Copia di sicurezza creata (snapshot numero 6)", out)
+        self.assertIn("Copia di sicurezza di prima dell'aggiornamento presente (snapshot 6)", out)
 
-    def test_apply_snappac_senza_snapshot_nuovo_e_problema(self):
+    def test_apply_snappac_pre_fallito_blocca_prima_di_pacman(self):
         hook = self.dir / "hook"
         hook.touch()
-        (self.snaps / "5" / "snapshot").mkdir(parents=True)
+        self.touch("snapper_create_fail")
         rc, out = self.run_script(
             "--apply", "--yes",
             extra_env={"TUSHIOS_UPDATE_SNAP_PAC_HOOK": str(hook)})
-        self.assertEqual(rc, 8, out)
-        self.assertIn("Nessuna nuova copia di sicurezza", out)
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("-Syu", self.log("pacman.log"))
 
     def test_apply_gia_aggiornato_niente_snapshot(self):
         self.write("updates.txt", "")
@@ -517,12 +563,110 @@ class SmartUpdateTest(unittest.TestCase):
         self.assertEqual(rc, 5, out)
         self.assertEqual(target.read_text(), "intatto\n")
         self.assertTrue((state / "last-report.json").exists())
+        # rename, non append: il symlink viene sostituito, non seguito
+        self.assertFalse((state / "history.jsonl").is_symlink())
+        self.assertEqual(len((state / "history.jsonl").read_text().splitlines()), 1)
 
+
+    # --------------------------------------- audit: cancelli e rollback
+    def test_apply_btrfs_senza_snapper_blocca(self):
+        # Layout TushiOS (Btrfs) ma snapper non configurato = guasto, non
+        # scelta: senza rete di sicurezza non si aggiorna. (ext4 prosegue:
+        # test_apply_senza_snapshot_avvisa_ma_prosegue.)
+        (self.dir / "snapper-root").unlink()
+        rc, out = self.run_script("--apply", "--yes")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("non configurata su disco Btrfs", out)
+        self.assertNotIn("-Syu", self.log("pacman.log"))
+
+    def test_apply_spazio_boot_insufficiente_blocca(self):
+        self.write("boot_free_kb.txt", "51200\n")  # 50 MiB in /boot
+        rc, out = self.run_script("--apply", "--yes")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Spazio libero in", out)
+        self.assertIn("insufficiente", out)
+        self.assertNotIn("-Syu", self.log("pacman.log"))
+
+    def test_apply_initramfs_mancante_e_problema_post(self):
+        (self.dir / "boot" / "initramfs-linux.img").unlink()
+        rc, out = self.run_script("--apply", "--yes")
+        self.assertEqual(rc, 8, out)
+        self.assertIn("senza vmlinuz/initramfs validi", out)
+
+    def test_lock_conteso_rc3_e_report(self):
+        # Prima acquire_lock faceva exit 3: niente report, niente --pause.
+        lock = open(self.dir / "update.lock", "w")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            rc, out = self.run_script("--check")
+            self.assertEqual(rc, 3, out)
+            self.assertEqual(self._report()["outcome"], "annullato-lock")
+            rc, out = self.run_script("--apply", "--yes")
+            self.assertEqual(rc, 3, out)
+            self.assertEqual(self._report()["outcome"], "annullato-lock")
+            self.assertNotIn("-Syu", self.log("pacman.log"))
+        finally:
+            lock.close()
+
+    def test_hup_durante_pacman_non_uccide_transazione(self):
+        # Chiusura finestra a meta' pacman: HUP ignorato durante la
+        # transazione, aggiornamento completato, fd lock non ereditato.
+        self.touch("hup_during_pacman")
+        rc, out = self.run_script("--apply", "--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Aggiornamento completato", out)
+        # la transazione vera (-Syu, hook/demoni figli) non eredita il flock
+        lines = self.log("pacman.log").splitlines()
+        syu = next(i for i, l in enumerate(lines) if "-Syu" in l)
+        self.assertEqual(lines[syu + 1], "FD9-CHIUSO")
+
+    def _prepara_snapshot(self, num=5):
+        snap = self.snaps / str(num) / "snapshot" / "etc"
+        snap.mkdir(parents=True)
+        (snap / "os-release").write_text("NAME=TushiOS\n")
+
+    def test_rollback_mock_swap_e_marcatore(self):
+        self._prepara_snapshot()
+        rc, out = self.run_script("--rollback", "5", "--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("RIAVVIA ORA", out)
+        entries = self.log("rollback_ls.log").splitlines()
+        self.assertIn("@", entries)
+        self.assertTrue(any(e.startswith("@.pre-rollback-") for e in entries), entries)
+        self.assertFalse(any(e.startswith("@.rollback-new-") for e in entries), entries)
+        # copia creata in nome temporaneo PRIMA delle rinomine
+        self.assertIn("@.rollback-new-", self.log("btrfs.log"))
+        # marcatore: apply rifiuta finche' non si riavvia
+        self.assertTrue((self.dir / "rollback-pending").exists())
+        rc, out = self.run_script("--apply", "--yes")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("aspetta il riavvio", out)
+        self.assertNotIn("-Syu", self.log("pacman.log"))
+
+    def test_rollback_rifiuta_con_pacman_in_corso(self):
+        self._prepara_snapshot()
+        rc, out = self.run_script(
+            "--rollback", "5", "--yes",
+            extra_env={"TUSHIOS_UPDATE_PACMAN_LOCK": str(self.mock / "versions.txt")})
+        self.assertEqual(rc, 3, out)
+        self.assertEqual(self.log("mount.log"), "")
+
+    def test_rollback_snapshot_senza_sistema_rifiuta(self):
+        (self.snaps / "5" / "snapshot").mkdir(parents=True)  # niente os-release
+        rc, out = self.run_script("--rollback", "5", "--yes")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("non contiene un sistema riconoscibile", out)
+        self.assertEqual(self.log("mount.log"), "")
+
+    def test_policy_polkit_senza_cache_auth(self):
+        policy = (ROOT / "files" / "org.tushios.update.policy").read_text()
+        self.assertNotIn("<allow_active>auth_admin_keep</allow_active>", policy)
+        self.assertIn("<allow_active>auth_admin</allow_active>", policy)
 
     # ------------------------------------------------ compatibilita' CLI
     def test_cli_compatibile(self):
         rc, out = self.run_script("--version")
-        self.assertEqual((rc, out.strip()), (0, "tushios-update 0.3.0"))
+        self.assertEqual((rc, out.strip()), (0, "tushios-update 0.3.1"))
         rc, out = self.run_script("--help")
         self.assertEqual(rc, 0)
         for mode in ("--check", "--apply", "--rollback"):

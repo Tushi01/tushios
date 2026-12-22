@@ -40,11 +40,19 @@ add_card() {
   fi
   mkdir -p "$CASE/drm/$1-DP-1" # connettore: va ignorato
 }
+# connettore finto: $1=cardN-XXX $2=status
+add_conn() {
+  mkdir -p "$CASE/drm/$1"; printf '%s\n' "$2" >"$CASE/drm/$1/status"
+}
 run_apply() {
   env -i PATH=/usr/bin:/bin HOME="$CASE/home" XDG_RUNTIME_DIR="$CASE/run" \
     TUSHIOs_KWIN_SYSFS_DRM="$CASE/drm" TUSHIOs_KWIN_CONFIG="$CASE/config" \
     TUSHIOs_KWIN_USER_CONFIG="$CASE/home/.config/tushios/kwin-software-renderer.conf" \
     TUSHIOs_KWIN_SYSTEMCTL="$CASE/systemctl" \
+    TUSHIOs_KWIN_KWINRC="$CASE/home/.config/kwinrc" \
+    TUSHIOs_KWIN_BLUR_MARKER="$CASE/home/.config/tushios/blur-disabled-by-renderer" \
+    TUSHIOs_KWIN_FALLBACK_RUN="$CASE/no-fallback.env" \
+    TUSHIOs_KWIN_FALLBACK_VAR="$CASE/no-fallback-var.env" \
     bash "$SCRIPT" apply >"$CASE/out.log" 2>&1
 }
 detect() {
@@ -142,6 +150,59 @@ check "reload=1 primo run: chiamato" has "$CASE/systemctl.log" "--user daemon-re
 run_apply
 check "reload=1 secondo run idempotente: una sola chiamata" \
   test "$(grep -c daemon-reload "$CASE/systemctl.log")" = 1
+
+# 11. ordine ibrido sessione: non-NVIDIA prima, NVIDIA mai prima
+# con Intel presente (regressione ASUS X541U 2026-12-21).
+# a) nouveau connected, Intel eDP unknown (conn=0): Intel prima.
+setup_case asus none
+add_card card0 nouveau 0x10de; add_conn card0-DP-1 connected
+add_card card1 i915 0x8086;    add_conn card1-eDP-1 unknown
+run_apply
+check "ASUS sessione: Intel prima di nouveau" \
+  has "$ENVFILE" "KWIN_DRM_DEVICES=/dev/dri/card1:/dev/dri/card0"
+# b) entrambe connesse: Intel prima comunque.
+setup_case bothconn none
+add_card card0 nouveau 0x10de; add_conn card0-HDMI-A-1 connected
+add_card card1 i915 0x8086;    add_conn card1-eDP-1 connected
+run_apply
+check "entrambe connesse: Intel prima" \
+  has "$ENVFILE" "KWIN_DRM_DEVICES=/dev/dri/card1:/dev/dri/card0"
+# c) AMD + NVIDIA: AMD prima.
+setup_case amdnv none
+add_card card0 nouveau 0x10de; add_conn card0-DP-1 connected
+add_card card1 amdgpu 0x1002;  add_conn card1-DP-2 connected
+run_apply
+check "amdgpu prima di nouveau" \
+  has "$ENVFILE" "KWIN_DRM_DEVICES=/dev/dri/card1:/dev/dri/card0"
+# d) solo NVIDIA (Acer-like): nessun vincolo, niente regressione.
+setup_case solonv none
+add_card card0 nouveau 0x10de; add_conn card0-eDP-1 connected
+run_apply
+check "solo nouveau: nessuna envfile" absent "$ENVFILE"
+
+# 12. gate blur revamp: zero blur su software, ripristino su GPU vera,
+# mai scavalcare un false gia' scelto dall'utente.
+setup_case blursw none; add_card card0 bochs-drm 0x1234
+mkdir -p "$CASE/home/.config"
+printf '[Plugins]\nblurEnabled=true\nfadeEnabled=true\n' >"$CASE/home/.config/kwinrc"
+run_apply
+check "blur software: spento in kwinrc" has "$CASE/home/.config/kwinrc" "blurEnabled=false"
+check "blur software: altre chiavi preservate" has "$CASE/home/.config/kwinrc" "fadeEnabled=true"
+check "blur software: marker presente" test -e "$CASE/home/.config/tushios/blur-disabled-by-renderer"
+# stesso HOME, ora GPU vera: ripristina true e rimuove marker
+rm -rf "$CASE/drm"; mkdir -p "$CASE/drm"; add_card card0 amdgpu 0x1002
+run_apply
+check "blur GPU vera: ripristinato true" has "$CASE/home/.config/kwinrc" "blurEnabled=true"
+check "blur GPU vera: marker rimosso" absent "$CASE/home/.config/tushios/blur-disabled-by-renderer"
+# utente aveva gia' false: software non crea marker, GPU non riaccende
+setup_case bluruser none; add_card card0 bochs-drm 0x1234
+mkdir -p "$CASE/home/.config"
+printf '[Plugins]\nblurEnabled=false\n' >"$CASE/home/.config/kwinrc"
+run_apply
+check "blur utente false: nessun marker" absent "$CASE/home/.config/tushios/blur-disabled-by-renderer"
+rm -rf "$CASE/drm"; mkdir -p "$CASE/drm"; add_card card0 amdgpu 0x1002
+run_apply
+check "blur utente false: resta false su GPU" has "$CASE/home/.config/kwinrc" "blurEnabled=false"
 
 printf '\n%d PASS, %d FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

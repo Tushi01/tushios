@@ -90,8 +90,8 @@ check "bootlog: solo live (cmdline)" has "$A/etc/systemd/system/tushios-bootlog.
 check "kdeconnect: autostart mascherato opt-in" has \
   "$A/etc/skel/.config/autostart/org.kde.kdeconnect.daemon.desktop" "Hidden=true"
 check "tema: automatico chiaro/scuro" has "$A/etc/skel/.config/kdeglobals" "AutomaticLookAndFeel=true"
-check "tema: dark BreezeDark" has "$A/etc/skel/.config/kdeglobals" \
-  "DefaultDarkLookAndFeel=org.kde.breezedark.desktop"
+check "tema: dark TushiOS (revamp)" has "$A/etc/skel/.config/kdeglobals" \
+  "DefaultDarkLookAndFeel=org.tushios.dark.desktop"
 check "notifiche: plasmanotifyrc dichiarato" has "$A/etc/skel/.config/plasmanotifyrc" "PopupTimeout=8000"
 check "TRIM unico: niente ssdOptions discard" hasnt \
   "$REPO/packages/tushios-calamares-config/files/etc/calamares/modules/mount.conf" "ssdOptions"

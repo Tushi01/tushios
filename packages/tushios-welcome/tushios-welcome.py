@@ -198,6 +198,15 @@ TEXT_DARK = _C.get("textDark", "#111827")
 TEXT_LIGHT = _C.get("textLight", "#F8FAFC")
 TEXT_MUTED = _C.get("textMutedOnLight", "#52607A")
 BORDER = _C.get("borderLight", "#DCE4F5")
+# Superfici revamp vetro calmo (token surface, fallback = valori palette).
+_SURF = ui.SURFACE if ui is not None else {
+    "light": {"bg": "#EEF2FB", "s1": "#FFFFFF", "s2": "#F4F7FF",
+              "s3": "#E7EDFA", "line": "#D3DCF2", "text": "#111827",
+              "muted": "#52607A"},
+    "dark": {"bg": "#0D1226", "s1": "#131A34", "s2": "#192242",
+             "s3": "#212C52", "line": "#344270", "text": "#F8FAFC",
+             "muted": "#A8B3C7"}}
+SL, SD = _SURF["light"], _SURF["dark"]
 ICON_PATHS = (
     "/usr/share/icons/hicolor/scalable/apps/tushios.svg",
     "/usr/share/icons/hicolor/256x256/apps/tushios.png",
@@ -1143,161 +1152,144 @@ def scaled_stylesheet(css: str, scale: float) -> str:
 
 STYLESHEET = f"""
     QWidget {{ color: {TEXT_DARK}; font-size: 14px; }}
-    /* Header: gradiente scurito (teal -> blu scuro -> viola scuro) così
-       titolo e sottotitolo chiari superano 4.5:1 su tutta la larghezza:
-       5.1:1 sul teal, 6.4:1 sul blu, 6.8:1 sul viola (prima: 1.7:1
-       sul ciano iniziale). Badge/logo su velo navy scuro, non bianco:
-       il velo chiaro schiariva il fondo e abbassava il contrasto. */
-    QFrame#header {{
+    /* Revamp vetro calmo: header superficie neutra con barra accento
+       gradiente firma; gradiente pieno solo su azione primaria. */
+    QFrame#header {{ background: {SL['s1']}; border: none;
+        border-bottom: 1px solid {SL['line']}; }}
+    QFrame#accento {{ border: none; border-radius: 3px;
+        background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+            stop:0 {CYAN}, stop:0.45 {BLUE}, stop:1 {VIOLET}); }}
+    QLabel#titolo {{ color: {TEXT_DARK}; font-size: 28px;
+        font-weight: 700; }}
+    QLabel#sottotitolo {{ color: {TEXT_MUTED}; font-size: 15px; }}
+    QLabel#badge {{ color: {BLUE_DARK}; font-size: 11px;
+        font-weight: 700; background: #DBEAFE;
+        border: 1px solid {BLUE}; border-radius: 999px;
+        padding: 4px 10px; }}
+    QLabel#logoFallback {{ color: #FFFFFF; font-size: 38px;
+        font-weight: 800; border: none; border-radius: 18px;
         background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-            stop:0 {TEAL}, stop:0.45 {BLUE_DARK}, stop:1 {VIOLET_DARK});
-        border: none;
-    }}
-    QLabel#titolo {{ color: {TEXT_LIGHT}; font-size: 30px; font-weight: 700; }}
-    QLabel#sottotitolo {{ color: {TEXT_LIGHT}; font-size: 15px; }}
-    QLabel#badge {{
-        color: #FFFFFF; font-size: 11px; font-weight: 700;
-        background: rgba(11, 16, 38, 0.40);
-        border: 1px solid rgba(255, 255, 255, 0.55);
-        border-radius: 10px; padding: 4px 10px;
-    }}
-    QLabel#logoFallback {{
-        color: {TEXT_LIGHT}; font-size: 38px; font-weight: 800;
-        background: rgba(11, 16, 38, 0.35);
-        border: 1px solid rgba(255, 255, 255, 0.55);
-        border-radius: 18px;
-    }}
-    QWidget#body {{ background: {LIGHT}; }}
-    QLabel#sezione {{
-        color: {TEXT_MUTED}; font-size: 12px; font-weight: 700;
-        letter-spacing: 1px;
-    }}
-    QPushButton#card {{
-        background: #FFFFFF; border: 1px solid {BORDER};
-        border-radius: 16px; padding: 0; text-align: left;
-    }}
-    QPushButton#card:hover {{ background: #EFF4FF; border-color: {BLUE}; }}
-    QPushButton#card:pressed {{ background: #E2EAFB; }}
-    QPushButton#card:focus {{ border: 2px solid {VIOLET}; }}
+            stop:0 {CYAN}, stop:0.45 {BLUE}, stop:1 {VIOLET}); }}
+    QWidget#body {{ background: {SL['bg']}; }}
+    QFrame#sidebar {{ background: {SL['s2']}; border: none;
+        border-right: 1px solid {SL['line']}; }}
+    QPushButton#nav {{ background: transparent; color: {TEXT_DARK};
+        border: none; border-radius: 12px; padding: 9px 12px;
+        text-align: left; font-weight: 600; }}
+    QPushButton#nav:hover {{ background: {SL['s3']}; }}
+    QPushButton#navAttiva {{ background: {SL['s3']};
+        color: {TEXT_DARK}; border: none;
+        border-left: 3px solid {CYAN}; border-radius: 12px;
+        padding: 9px 12px; text-align: left; font-weight: 700; }}
+    QPushButton#nav:focus, QPushButton#navAttiva:focus {{
+        border: 2px solid {CYAN}; }}
+    QLabel#sezione {{ color: {TEXT_MUTED}; font-size: 12px;
+        font-weight: 700; letter-spacing: 1px; }}
+    QPushButton#card {{ background: {SL['s1']};
+        border: 1px solid {SL['line']}; border-radius: 18px;
+        padding: 0; text-align: left; }}
+    QPushButton#card:hover {{ background: {SL['s2']};
+        border-color: {BLUE}; }}
+    QPushButton#card:pressed {{ background: {SL['s3']}; }}
+    QPushButton#card:focus {{ border: 2px solid {CYAN}; }}
     QPushButton#primario {{
         background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
             stop:0 {BLUE}, stop:1 {VIOLET});
-        border: none; border-radius: 16px; padding: 0; text-align: left;
-    }}
+        border: none; border-radius: 18px; padding: 0;
+        text-align: left; }}
     QPushButton#primario:hover {{
         background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-            stop:0 {BLUE_DARK}, stop:1 {VIOLET_DARK});
-    }}
+            stop:0 {BLUE_DARK}, stop:1 {VIOLET_DARK}); }}
     QPushButton#primario:pressed {{
         background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-            stop:0 #1E40AF, stop:1 #5B21B6);
-    }}
-    QPushButton#primario:focus {{ border: 2px solid {NAVY}; }}
+            stop:0 #1E40AF, stop:1 #5B21B6); }}
+    QPushButton#primario:focus {{ border: 2px solid {CYAN}; }}
     QLabel#cardTitolo {{ font-size: 16px; font-weight: 700; }}
     QLabel#cardTesto {{ color: {TEXT_MUTED}; font-size: 13px; }}
-    QLabel#cardTitoloPrimario {{
-        color: #FFFFFF; font-size: 18px; font-weight: 700;
-    }}
-    /* Bianco pieno (non #E0EAFF): 5.2:1 sul blu e 5.7:1 sul viola del
-       gradiente scheda, sopra il minimo 4.5:1 per testo da 13px. */
+    QLabel#cardTitoloPrimario {{ color: #FFFFFF; font-size: 18px;
+        font-weight: 700; }}
     QLabel#cardTestoPrimario {{ color: #FFFFFF; font-size: 13px; }}
-    /* Chevron blu scuro, non SKY: #38BDF8 su bianco è 2.1:1, sotto
-       anche il minimo 3:1 per elementi grafici grandi. */
-    QLabel#chevron {{ color: {BLUE_DARK}; font-size: 24px; font-weight: 700; }}
-    QLabel#chevronPrimario {{ color: #FFFFFF; font-size: 24px; font-weight: 700; }}
-    QLabel#chipPrimario {{
-        color: #FFFFFF; font-size: 20px; font-weight: 800;
+    QLabel#chevron {{ color: {BLUE_DARK}; font-size: 24px;
+        font-weight: 700; }}
+    QLabel#chevronPrimario {{ color: #FFFFFF; font-size: 24px;
+        font-weight: 700; }}
+    QLabel#chipPrimario {{ color: #FFFFFF; font-size: 20px;
+        font-weight: 800;
         font-family: "Inter", "Noto Sans", "DejaVu Sans";
-        background: rgba(11, 16, 38, 0.30); border-radius: 12px;
-    }}
-    QFrame#footer {{
-        background: #FFFFFF; border: none;
-        border-top: 1px solid {BORDER};
-    }}
+        background: rgba(11, 16, 38, 0.30); border-radius: 12px; }}
+    QFrame#footer {{ background: {SL['s1']}; border: none;
+        border-top: 1px solid {SL['line']}; }}
     QLabel#info {{ color: {TEXT_MUTED}; font-size: 12px; }}
     QCheckBox {{ color: {TEXT_DARK}; font-size: 13px; spacing: 8px; }}
-    /* Senza questa regola lo stile sopprime l'indicatore di focus
-       nativo e la casella è invisibile da tastiera. */
-    QCheckBox:focus {{
-        border: 2px solid {VIOLET}; border-radius: 6px; padding: 2px;
-    }}
-    QFrame#hint {{
-        background: #E0EAFF; border: 1px solid {BORDER};
-        border-radius: 12px;
-    }}
-    QLabel#hintTesto {{ color: {NAVY}; font-size: 13px; }}
-    QFrame#avviso {{
-        background: #FEF3C7; border: 1px solid #F59E0B;
-        border-radius: 12px;
-    }}
-    /* #92400E su #FEF3C7: ~7:1, sopra il minimo 4.5:1. */
+    QCheckBox:focus {{ border: 2px solid {CYAN}; border-radius: 6px;
+        padding: 2px; }}
+    QFrame#hint {{ background: {SL['s3']};
+        border: 1px solid {SL['line']}; border-radius: 18px; }}
+    QLabel#hintTesto {{ color: {TEXT_DARK}; font-size: 13px; }}
+    QFrame#avviso {{ background: #FEF3C7; border: 1px solid #F59E0B;
+        border-radius: 18px; }}
     QLabel#avvisoTesto {{ color: #92400E; font-size: 13px; }}
     QPushButton#chiudi, QDialog QPushButton, QMessageBox QPushButton {{
-        background: #FFFFFF; border: 1px solid {BORDER};
-        border-radius: 10px; padding: 8px 20px; font-weight: 600;
-    }}
+        background: {SL['s1']}; border: 1px solid {SL['line']};
+        border-radius: 12px; padding: 8px 20px; font-weight: 600; }}
     QPushButton#chiudi:hover, QDialog QPushButton:hover,
-    QMessageBox QPushButton:hover {{
-        background: #EFF4FF; border-color: {BLUE};
-    }}
+    QMessageBox QPushButton:hover {{ background: {SL['s2']};
+        border-color: {BLUE}; }}
     QPushButton#chiudi:focus, QDialog QPushButton:focus,
-    QPushButton#avvisoBtn:focus {{
-        border: 2px solid {VIOLET};
-    }}
-    QPushButton#avvisoBtn {{
-        background: #FFFFFF; border: 1px solid #F59E0B;
-        border-radius: 10px; padding: 6px 14px; font-weight: 600;
-        color: #92400E;
-    }}
+    QPushButton#avvisoBtn:focus {{ border: 2px solid {CYAN}; }}
+    QPushButton#avvisoBtn {{ background: {SL['s1']};
+        border: 1px solid #F59E0B; border-radius: 12px;
+        padding: 6px 14px; font-weight: 600; color: #92400E; }}
     QPushButton#avvisoBtn:hover {{ background: #FFFBEB; }}
-    QDialog, QMessageBox {{ background: {LIGHT}; }}
+    QDialog, QMessageBox {{ background: {SL['bg']}; }}
     QLabel#dialogTitolo {{ font-size: 22px; font-weight: 700; }}
     QLabel#dialogTesto {{ font-size: 14px; }}
     QScrollArea {{ border: none; background: transparent; }}
-    QScrollArea:focus {{ border: 2px solid {VIOLET}; border-radius: 8px; }}
-    /* Il contenuto scorrevole non deve disegnare il proprio sfondo
-       (di default grigiastro): si vede quello della finestra/dialog. */
+    QScrollArea:focus {{ border: 2px solid {CYAN};
+        border-radius: 8px; }}
     QScrollArea > QWidget > QWidget {{ background: transparent; }}
     QWidget#scrollContenuto {{ background: transparent; }}
-    QScrollBar:vertical {{
-        background: transparent; width: 12px; margin: 2px;
-    }}
-    QScrollBar::handle:vertical {{
-        background: #A8BEEB; border-radius: 5px; min-height: 32px;
-    }}
+    QScrollBar:vertical {{ background: transparent; width: 12px;
+        margin: 2px; }}
+    QScrollBar::handle:vertical {{ background: #A8BEEB;
+        border-radius: 5px; min-height: 32px; }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-        height: 0; background: none;
-    }}
+        height: 0; background: none; }}
 """
 
-
-# Variante scura (ISO13 I3): stessi selettori, token navy/surfaceDark.
-# Senza, con TushiOS Scuro la welcome restava un'isola chiara.
+# Variante scura revamp: stesse superfici surface dark dei token.
 DARK_OVERRIDES = f"""
-    QWidget {{ color: {TEXT_LIGHT}; }}
-    QWidget#body, QDialog, QMessageBox {{ background: {NAVY}; }}
-    QLabel#sezione, QLabel#cardTesto, QLabel#info {{
-        color: {_C.get("textMutedOnDark", "#A8B3C7")}; }}
-    QPushButton#card {{ background: {_C.get("surfaceDark", "#131E42")};
-        border-color: {_C.get("borderDark", "#2B3A6E")}; }}
-    QPushButton#card:hover {{ background: {NAVY}; border-color: {CYAN}; }}
-    QPushButton#card:pressed {{ background: {_C.get("ink", "#0F172A")}; }}
+    QWidget {{ color: {SD['text']}; }}
+    QWidget#body, QDialog, QMessageBox {{ background: {SD['bg']}; }}
+    QFrame#header {{ background: {SD['s1']};
+        border-bottom-color: {SD['line']}; }}
+    QLabel#titolo {{ color: {SD['text']}; }}
+    QLabel#sottotitolo, QLabel#sezione, QLabel#cardTesto,
+    QLabel#info {{ color: {SD['muted']}; }}
+    QFrame#sidebar {{ background: {SD['s1']};
+        border-right-color: {SD['line']}; }}
+    QPushButton#nav, QPushButton#navAttiva {{ color: {SD['text']}; }}
+    QPushButton#nav:hover, QPushButton#navAttiva {{
+        background: {SD['s3']}; }}
+    QPushButton#card {{ background: {SD['s1']};
+        border-color: {SD['line']}; }}
+    QPushButton#card:hover {{ background: {SD['s2']};
+        border-color: {CYAN}; }}
+    QPushButton#card:pressed {{ background: {SD['s3']}; }}
     QLabel#chevron {{ color: {CYAN}; }}
-    QFrame#footer {{ background: {_C.get("surfaceDark", "#131E42")};
-        border-top-color: {_C.get("borderDark", "#2B3A6E")}; }}
-    QCheckBox {{ color: {TEXT_LIGHT}; }}
-    QFrame#hint {{ background: {_C.get("surfaceDark", "#131E42")};
-        border-color: {_C.get("borderDark", "#2B3A6E")}; }}
-    QLabel#hintTesto {{ color: {TEXT_LIGHT}; }}
+    QFrame#footer {{ background: {SD['s1']};
+        border-top-color: {SD['line']}; }}
+    QCheckBox {{ color: {SD['text']}; }}
+    QFrame#hint {{ background: {SD['s2']};
+        border-color: {SD['line']}; }}
+    QLabel#hintTesto {{ color: {SD['text']}; }}
     QPushButton#chiudi, QDialog QPushButton, QMessageBox QPushButton {{
-        background: {_C.get("surfaceDark", "#131E42")};
-        border-color: {_C.get("borderDark", "#2B3A6E")};
-        color: {TEXT_LIGHT}; }}
+        background: {SD['s1']}; border-color: {SD['line']};
+        color: {SD['text']}; }}
     QPushButton#chiudi:hover, QDialog QPushButton:hover,
-    QMessageBox QPushButton:hover {{ background: {NAVY};
+    QMessageBox QPushButton:hover {{ background: {SD['s2']};
         border-color: {CYAN}; }}
 """
-
 
 def run_gui(autostart: bool = False, assistant: bool = False,
             control: bool = False) -> int:
@@ -1386,11 +1378,13 @@ def run_gui(autostart: bool = False, assistant: bool = False,
 
     win = QWidget()
     win.setWindowTitle(CONTROL_NAME if control else APP_NAME)
-    win.resize(round(900 * scale), round(690 * scale))
+    win.resize(round((1080 if control else 900) * scale),
+               round(690 * scale))
     win.setMinimumSize(round(720 * scale), round(560 * scale))
     # Tetto alla dimensione: massimizzata su un 1080p la finestra
     # resterebbe mezza vuota (le schede non hanno altro da mostrare).
-    win.setMaximumSize(round(1024 * scale), round(790 * scale))
+    win.setMaximumSize(round((1220 if control else 1024) * scale),
+                       round(790 * scale))
     dark = ui.is_dark(app) if ui is not None else False
     win.setStyleSheet(scaled_stylesheet(
         STYLESHEET + (DARK_OVERRIDES if dark else ""), scale))
@@ -2301,7 +2295,45 @@ def run_gui(autostart: bool = False, assistant: bool = False,
         dialog.exec()
 
     # --- layout -------------------------------------------------------
-    root = QVBoxLayout(win)
+    # Revamp Centro di controllo: sidebar di navigazione a sinistra
+    # (sezioni con stato), contenuto a destra. Benvenuto/live: layout
+    # a colonna invariato, niente sidebar.
+    if control:
+        outer = QHBoxLayout(win)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setMinimumWidth(round(208 * scale))
+        sidebar_layout = QVBoxLayout(sidebar)
+        sidebar_layout.setContentsMargins(12, 16, 12, 16)
+        sidebar_layout.setSpacing(4)
+        nav_titolo = QLabel("CENTRO DI CONTROLLO")
+        nav_titolo.setObjectName("sezione")
+        sidebar_layout.addWidget(nav_titolo)
+        nav_buttons = {}
+        for sez in control_sections(hub_status(), tools):
+            btn = QPushButton(f"{sez['glifo']}  {sez['titolo']}")
+            btn.setObjectName("nav")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setAccessibleName(sez["titolo"])
+            btn.setAccessibleDescription(sez["stato"])
+            btn.clicked.connect(
+                lambda _=False, s=sez, b=btn: (
+                    [x.setObjectName("nav") for x in nav_buttons.values()],
+                    b.setObjectName("navAttiva"),
+                    [x.style().unpolish(x) or x.style().polish(x)
+                     for x in nav_buttons.values()],
+                    act_section(s)))
+            sidebar_layout.addWidget(btn)
+            nav_buttons[sez["id"]] = btn
+        sidebar_layout.addStretch(1)
+        outer.addWidget(sidebar)
+        content = QWidget()
+        outer.addWidget(content, 1)
+        root = QVBoxLayout(content)
+    else:
+        root = QVBoxLayout(win)
     root.setContentsMargins(0, 0, 0, 0)
     root.setSpacing(0)
 
@@ -2312,6 +2344,10 @@ def run_gui(autostart: bool = False, assistant: bool = False,
     header_layout = QHBoxLayout(header)
     header_layout.setContentsMargins(36, 28, 36, 28)
     header_layout.setSpacing(20)
+    accento = QFrame()
+    accento.setObjectName("accento")
+    accento.setFixedWidth(6)
+    header_layout.addWidget(accento)
 
     logo = QLabel()
     logo.setFixedSize(72, 72)
@@ -2403,13 +2439,22 @@ def run_gui(autostart: bool = False, assistant: bool = False,
         striscia.setObjectName("hint")
         striscia_layout = QHBoxLayout(striscia)
         striscia_layout.setContentsMargins(18, 12, 18, 12)
-        striscia_testo = QLabel(
-            stato_hub["aggiornamenti"]
-            + f"   ·   Spazio libero "
-              f"{format_bytes(stato_hub['spazio_libero'])}")
-        striscia_testo.setObjectName("hintTesto")
-        striscia_testo.setWordWrap(True)
-        striscia_layout.addWidget(striscia_testo)
+        if ui is not None:
+            # Stato prima delle azioni: pillole semantiche.
+            striscia_layout.addWidget(ui.status_pill(
+                stato_hub["aggiornamenti"], "info"))
+            striscia_layout.addWidget(ui.status_pill(
+                f"Spazio libero "
+                f"{format_bytes(stato_hub['spazio_libero'])}", "ok"))
+            striscia_layout.addStretch(1)
+        else:
+            striscia_testo = QLabel(
+                stato_hub["aggiornamenti"]
+                + f"   ·   Spazio libero "
+                  f"{format_bytes(stato_hub['spazio_libero'])}")
+            striscia_testo.setObjectName("hintTesto")
+            striscia_testo.setWordWrap(True)
+            striscia_layout.addWidget(striscia_testo)
         body_layout.addWidget(striscia)
 
     def card(glifo: str, titolo_c: str, testo_c: str, azione,

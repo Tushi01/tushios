@@ -26,7 +26,7 @@ if [[ -n "${PKEXEC_UID:-}" || -n "${SUDO_UID:-}" ]]; then
     unset _tushios_var
 fi
 
-VERSION="0.3.0"
+VERSION="0.3.1"
 LOG_FILE="${TUSHIOS_UPDATE_LOG:-/var/log/tushios-update.log}"
 # Lock UNICO per controllo (utente) e aggiornamento (root): prima il check
 # usava $XDG_RUNTIME_DIR e l'apply /run/lock, quindi potevano girare insieme.
@@ -58,6 +58,12 @@ LOG_MAX_BYTES="${TUSHIOS_UPDATE_LOG_MAX_BYTES:-1048576}"
 # Dove cercare i file .pacnew creati dall'aggiornamento (test con mock).
 PACNEW_DIR="${TUSHIOS_UPDATE_PACNEW_DIR:-/etc}"
 MODULES_DIR="${TUSHIOS_UPDATE_MODULES_DIR:-/usr/lib/modules}"
+BOOT_DIR="${TUSHIOS_UPDATE_BOOT_DIR:-/boot}"
+# Marcatore "rollback preparato, riavvio pendente" in /run (tmpfs: sparisce
+# al riavvio). Finche' esiste, apply/rollback rifiutano: aggiornare il
+# vecchio @ ancora montato e poi riavviare nello snapshot ripristinato
+# perderebbe l'aggiornamento e confonderebbe lo stato del sistema.
+ROLLBACK_MARKER="${TUSHIOS_UPDATE_ROLLBACK_MARKER:-/run/tushios-rollback-pending}"
 # Azione «Ripristina»: binario della GUI di recovery, se installata.
 # Override solo per i test con mock (ignorato sotto pkexec/sudo).
 RECOVERY_BIN_OVERRIDE="${TUSHIOS_UPDATE_RECOVERY_BIN:-}"
@@ -176,6 +182,18 @@ EOF
 }
 
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# Percorso da elevare con pkexec: quello installato (la policy polkit e'
+# annotata su /usr/bin/tushios-update), non una copia qualsiasi lanciata
+# dall'utente a cui l'admin sta per dare la password. Ripiego su $0 solo
+# fuori da un'installazione vera (sviluppo/test).
+elevated_self() {
+    if [[ -x /usr/bin/tushios-update ]]; then
+        printf '%s\n' /usr/bin/tushios-update
+    else
+        readlink -f "$0" 2>/dev/null || echo "$0"
+    fi
+}
 
 log_line() {
     # $1 = livello, $2.. = messaggio. Scrive a video e, se possibile, nel log.
@@ -357,7 +375,7 @@ acquire_lock() {
     if ! flock -n 9; then
         error "Un altro controllo o aggiornamento TushiOS è già in corso."
         error "Aspetta che finisca, poi riprova. (lock: $LOCK_FILE)"
-        exit 3
+        return 3
     fi
     return 0
 }
@@ -412,15 +430,20 @@ create_pre_snapshot() {
         return 1
     fi
     if ! snapper_configured; then
-        warn "Snapper non è configurato (manca la config '$SNAPPER_CONFIG'): nessuno snapshot."
+        # Radice Btrfs = layout TushiOS, dove lo snapshot e' la rete di
+        # sicurezza prevista: se snapper manca/non e' configurato e' un
+        # guasto da riparare, non una scelta come ext4. Senza rete non
+        # si parte (su ext4 invece si avvisa e si prosegue: li' lo
+        # snapshot e' impossibile per design e bloccare = mai aggiornare).
+        error "Snapper non è configurato (manca la config '$SNAPPER_CONFIG') su disco Btrfs."
         if [[ -e "$SNAP_PAC_HOOK" ]]; then
-            warn "L'hook snap-pac è installato ma senza config snapper non crea snapshot."
+            error "L'hook snap-pac è installato ma senza config snapper non crea snapshot."
         fi
-        warn "Consiglio: configura snapper per poter tornare indietro in caso di problemi."
-        return 1
+        error "Aggiornamento annullato: configura snapper per poter tornare indietro."
+        return 2
     fi
     if [[ -e "$SNAP_PAC_HOOK" ]]; then
-        # snap-pac creerà pre/post dentro la transazione pacman. Prima però
+        # snap-pac creerebbe pre/post dentro la transazione pacman. Prima però
         # validiamo che snapper funzioni DAVVERO: se la config è rotta,
         # l'hook potrebbe fallire in silenzio e pacman aggiornare comunque
         # senza snapshot. Config attesa ma rotta = non si parte.
@@ -429,12 +452,17 @@ create_pre_snapshot() {
             error "Aggiornamento annullato: senza snapshot funzionanti non si aggiorna."
             return 2
         fi
+        # NON deleghiamo il pre all'hook: la sua sola presenza non prova
+        # che creera' lo snapshot (snap-pac puo' essere disattivato in
+        # /etc/snap-pac.conf o fallire in silenzio dentro pacman, e lo
+        # scopriremmo solo a verifica post, a sistema gia' aggiornato e
+        # senza punto di ripristino). Creiamo il nostro pre qui sotto,
+        # prima di toccare il sistema; all'hook resta il post. Uno
+        # snapshot in piu' (pulizia "number") costa meno di un rollback
+        # impossibile.
         SNAP_PAC=1
-        SNAPSHOT_TAKEN=1
-        info "Copia di sicurezza del sistema (snapshot): la crea in automatico"
-        info "l'hook snap-pac durante l'aggiornamento. Se qualcosa va storto"
-        info "potrai tornare allo stato di adesso dal menu di avvio (GRUB)."
-        return 0
+        info "Hook snap-pac presente: creo comunque io lo snapshot pre-"
+        info "aggiornamento, cosi' la copia di sicurezza esiste prima di partire."
     fi
     info "Creo la copia di sicurezza del sistema (snapshot) prima di iniziare..."
     info "Se qualcosa va storto potrai tornare allo stato di adesso dal menu di avvio (GRUB)."
@@ -523,7 +551,7 @@ check_grub_btrfsd() {
 }
 
 # Pacchetti il cui aggiornamento richiede (o consiglia) il riavvio.
-REBOOT_PACKAGES=(linux linux-lts systemd plasma-desktop plasma-workspace kwin kwin-x11 sddm)
+REBOOT_PACKAGES=(linux linux-lts linux-zen linux-hardened systemd plasma-desktop plasma-workspace kwin kwin-x11 sddm)
 declare -A VERSIONS_BEFORE=()
 
 capture_versions() {
@@ -602,7 +630,7 @@ critical_updates() {
 }
 
 free_space_kb() {
-    df -Pk / 2>/dev/null | awk 'NR==2 {print $4}' || true
+    df -Pk "${1:-/}" 2>/dev/null | awk 'NR==2 {print $4}' || true
 }
 
 # Stato della copia di sicurezza PRIMA di partire: imposta
@@ -619,8 +647,8 @@ snapshot_availability() {
         return 0
     fi
     if ! snapper_configured; then
-        SNAPSHOT_AVAIL=0
-        SNAPSHOT_AVAIL_TEXT="non disponibile (snapper non è configurato)"
+        SNAPSHOT_AVAIL=2
+        SNAPSHOT_AVAIL_TEXT="non configurata su disco Btrfs (snapper assente o senza config '$SNAPPER_CONFIG')"
         return 0
     fi
     if [[ "$EUID" -eq 0 ]] && ! snapper -c "$SNAPPER_CONFIG" list >/dev/null 2>&1; then
@@ -629,11 +657,7 @@ snapshot_availability() {
         return 0
     fi
     SNAPSHOT_AVAIL=1
-    if [[ -e "$SNAP_PAC_HOOK" ]]; then
-        SNAPSHOT_AVAIL_TEXT="pronta (creata in automatico durante l'aggiornamento)"
-    else
-        SNAPSHOT_AVAIL_TEXT="pronta (creata in automatico prima dell'aggiornamento)"
-    fi
+    SNAPSHOT_AVAIL_TEXT="pronta (creata in automatico prima dell'aggiornamento)"
     return 0
 }
 
@@ -705,6 +729,27 @@ report_preflight() {
         fi
     else
         warn "Spazio libero sul disco: non verificabile."
+    fi
+    # /boot puo' essere una partizione separata (ESP): se si riempie
+    # durante kernel/mkinitcpio, l'initramfs nuovo non si scrive e la
+    # macchina puo' non partire, anche con / mezzo vuoto. Stesso df:
+    # se /boot sta su / il controllo e' ridondante ma innocuo.
+    if [[ -d "$BOOT_DIR" ]]; then
+        local boot_kb=""
+        boot_kb="$(free_space_kb "$BOOT_DIR")"
+        if [[ "$boot_kb" =~ ^[0-9]+$ && "$boot_kb" -lt 102400 ]]; then
+            if [[ "$mode" == "apply" ]]; then
+                error "Spazio libero in $BOOT_DIR insufficiente ($((boot_kb / 1024)) MiB):"
+                error "aggiornamento annullato: kernel/initramfs nuovi potrebbero"
+                error "non starci e il computer non partirebbe. Libera spazio in $BOOT_DIR."
+                gate_rc=1
+            else
+                warn "Spazio libero in $BOOT_DIR insufficiente ($((boot_kb / 1024)) MiB):"
+                warn "prima di aggiornare libera spazio, o kernel/initramfs non ci staranno."
+            fi
+        elif [[ "$boot_kb" =~ ^[0-9]+$ && "$boot_kb" -lt 262144 ]]; then
+            warn "Spazio libero in $BOOT_DIR basso ($((boot_kb / 1024)) MiB)."
+        fi
     fi
     snapshot_availability
     case "$SNAPSHOT_AVAIL" in
@@ -904,7 +949,24 @@ verify_post_update() {
     else
         info "Coerenza dei pacchetti installati: a posto."
     fi
-    # 5. Copia di sicurezza davvero presente (non solo promessa).
+    # 5. Avviabilita': kernel e initramfs di ogni kernel installato
+    #    presenti e non vuoti in /boot (mkinitcpio fallito, /boot pieno
+    #    o non montato durante l'aggiornamento lasciano una macchina che
+    #    non parte: va detto ORA, con Ripristina, non al riavvio).
+    local kpkg boot_problems=0
+    for kpkg in linux linux-lts linux-zen linux-hardened; do
+        pacman -Q "$kpkg" >/dev/null 2>&1 || continue
+        if [[ ! -s "$BOOT_DIR/vmlinuz-$kpkg" || ! -s "$BOOT_DIR/initramfs-$kpkg.img" ]]; then
+            POST_PROBLEMS+=("Kernel $kpkg senza vmlinuz/initramfs validi in $BOOT_DIR: il computer potrebbe non partire")
+            boot_problems=1
+        fi
+    done
+    if pacman -Q grub >/dev/null 2>&1 && [[ ! -s "$BOOT_DIR/grub/grub.cfg" ]]; then
+        POST_PROBLEMS+=("Configurazione GRUB assente o vuota ($BOOT_DIR/grub/grub.cfg): il menu di avvio potrebbe non partire")
+        boot_problems=1
+    fi
+    [[ "$boot_problems" -eq 0 ]] && info "Kernel, initramfs e menu di avvio: presenti."
+    # 6. Copia di sicurezza davvero presente (non solo promessa).
     if [[ -n "$PRE_SNAPSHOT" ]]; then
         if [[ -d "$SNAPSHOTS_DIR/$PRE_SNAPSHOT/snapshot" ]]; then
             info "Copia di sicurezza di prima dell'aggiornamento presente (snapshot $PRE_SNAPSHOT)."
@@ -1071,7 +1133,7 @@ offer_recovery() {
 # un controllo né un aggiornamento. Mai scritture attraverso symlink:
 # da root nella home dell'utente, un componente symlinkato = rinuncia.
 json_escape() {
-    printf '%s' "$1" | tr '\n\r\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+    printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '\000-\010\013\014\016-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
 report_dir() {
@@ -1093,10 +1155,12 @@ report_outcome() {
         --check:0)  echo "aggiornato" ;;
         --check:5)  echo "aggiornamenti-disponibili" ;;
         --check:7)  echo "controllo-non-riuscito" ;;
+        --check:3)  echo "annullato-lock" ;;
         --apply:0)  echo "riuscito" ;;
         --apply:8)  echo "installato-con-problemi" ;;
         --apply:7)  echo "annullato-rete" ;;
         --apply:3)  echo "annullato-lock" ;;
+        --apply:126|--apply:127) echo "annullato-password" ;;
         --apply:130|--apply:129|--apply:143) echo "interrotto" ;;
         --apply:*)  echo "fallito" ;;
         *)          echo "sconosciuto" ;;
@@ -1166,27 +1230,18 @@ write_report() {
     else
         rm -f "$tmp"
     fi
-    # Cronologia: append solo se il file non è un symlink; tetto 100
-    # righe riscritto atomicamente (la cronologia non cresce per sempre).
+    # Cronologia: riscrittura atomica via temporaneo+rename, MAI append.
+    # Da root nella home dell'utente, un append seguirebbe un symlink
+    # piantato (o scambiato in corsa, TOCTOU) verso un file di sistema;
+    # il rename sostituisce il symlink stesso. Tetto 100 righe.
     local history="$dir/history.jsonl"
-    if [[ ! -L "$history" ]]; then
-        printf '%s\n' "$json" >>"$history" 2>/dev/null || true
-        if [[ -f "$history" ]]; then
-            chmod 644 "$history" 2>/dev/null || true
-            [[ -n "$owner" ]] && { chown "$owner" "$history" 2>/dev/null || true; }
-            local lines=0
-            lines="$(wc -l <"$history" 2>/dev/null || echo 0)"
-            if [[ "$lines" =~ ^[0-9]+$ && "$lines" -gt 100 ]]; then
-                tmp="$(mktemp "$dir/.history.XXXXXX" 2>/dev/null)" || return 0
-                if tail -n 100 "$history" >"$tmp" 2>/dev/null; then
-                    chmod 644 "$tmp" 2>/dev/null || true
-                    [[ -n "$owner" ]] && { chown "$owner" "$tmp" 2>/dev/null || true; }
-                    mv -f "$tmp" "$history" 2>/dev/null || rm -f "$tmp"
-                else
-                    rm -f "$tmp"
-                fi
-            fi
-        fi
+    tmp="$(mktemp "$dir/.history.XXXXXX" 2>/dev/null)" || return 0
+    if { [[ -f "$history" && ! -L "$history" ]] && tail -n 99 "$history" 2>/dev/null; printf '%s\n' "$json"; } >"$tmp" 2>/dev/null; then
+        chmod 644 "$tmp" 2>/dev/null || true
+        [[ -n "$owner" ]] && { chown "$owner" "$tmp" 2>/dev/null || true; }
+        mv -f "$tmp" "$history" 2>/dev/null || rm -f "$tmp"
+    else
+        rm -f "$tmp"
     fi
     return 0
 }
@@ -1229,7 +1284,8 @@ do_report() {
         installato-con-problemi) info "Esito: aggiornamento installato ma la verifica finale ha trovato problemi: valuta «Ripristina TushiOS»." ;;
         interrotto) info "Esito: aggiornamento interrotto: riprova «Aggiorna TushiOS» o usa «Ripristina»." ;;
         annullato-rete) info "Esito: aggiornamento annullato, repository irraggiungibili; sistema non toccato." ;;
-        annullato-lock) info "Esito: aggiornamento annullato, un altro gestore pacchetti era in corso." ;;
+        annullato-lock) info "Esito: annullato, un altro controllo/aggiornamento era in corso." ;;
+        annullato-password) info "Esito: aggiornamento annullato, password non inserita o non accettata; sistema non toccato." ;;
         fallito) info "Esito: aggiornamento non riuscito: riprova o usa «Ripristina TushiOS»." ;;
         *) info "Esito: sconosciuto ($outcome)." ;;
     esac
@@ -1288,7 +1344,9 @@ do_check() {
         return 4
     fi
 
-    acquire_lock lenient
+    local lock_rc=0
+    acquire_lock lenient || lock_rc=$?
+    [[ "$lock_rc" -eq 0 ]] || return "$lock_rc"
     info "Controllo gli aggiornamenti disponibili (senza applicarli)..."
 
     # check_failed/flatpak_failed: un controllo fallito NON è "aggiornato".
@@ -1386,7 +1444,8 @@ print_apply_plan() {
     info "[dry-run]    come utente che ha lanciato l'aggiornamento (app per-utente)."
     info "[dry-run] 5. Verifica post-aggiornamento: systemctl --failed (solo"
     info "[dry-run]    servizi nuovi in errore), servizi chiave (accesso, rete,"
-    info "[dry-run]    sessione), coerenza Plasma e pacchetti, snapshot presente."
+    info "[dry-run]    sessione), coerenza Plasma e pacchetti, kernel/initramfs/"
+    info "[dry-run]    GRUB presenti, snapshot presente."
     info "[dry-run] 6. Snapshot Btrfs post-aggiornamento (esito nella descrizione)."
     info "[dry-run] 7. Esito in italiano: riavvio consigliato se kernel, systemd"
     info "[dry-run]    o KDE sono stati aggiornati; se la verifica trova problemi,"
@@ -1449,7 +1508,7 @@ do_apply() {
             info "mostra l'avanzamento: non chiuderla e non spegnere il computer"
             info "finché non leggi l'esito finale."
             local self
-            self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+            self="$(elevated_self)"
             local -a args=(--apply)
             [[ "$ASSUME_YES" -eq 1 ]] && args+=(--yes)
             [[ "$FORCE" -eq 1 ]] && args+=(--force)
@@ -1474,7 +1533,13 @@ do_apply() {
         return 6
     fi
 
-    if ! acquire_lock strict; then
+    local lock_rc=0
+    acquire_lock strict || lock_rc=$?
+    [[ "$lock_rc" -eq 0 ]] || return "$lock_rc"
+    if [[ -e "$ROLLBACK_MARKER" ]]; then
+        error "Un rollback e' gia' preparato e aspetta il riavvio: riavvia il"
+        error "computer prima di aggiornare, altrimenti aggiorneresti il sistema"
+        error "vecchio che al riavvio verra' sostituito dallo snapshot ripristinato."
         return 1
     fi
     APPLY_EPOCH="$(date +%s)"
@@ -1594,7 +1659,16 @@ do_apply() {
     # Niente pipe/tee: pacman deve parlare direttamente col terminale,
     # così le domande (conflitti, sostituzioni) restano leggibili e rispondibili.
     # Il dettaglio dei pacchetti lo registra già /var/log/pacman.log.
-    if ! pacman "${pacman_args[@]}"; then
+    # HUP (finestra chiusa) ignorato SOLO durante pacman: ereditato dal
+    # figlio, impedisce che chiudere il terminale uccida pacman a meta'
+    # transazione (sistema parziale). L'aggiornamento finisce in
+    # background e l'esito arriva via notifica/report. Ctrl-C resta.
+    # 9>&-: i figli (hook, demoni) non devono ereditare il flock.
+    trap '' HUP
+    local pacman_rc=0
+    pacman "${pacman_args[@]}" 9>&- || pacman_rc=$?
+    trap 'on_interrupt HUP' HUP
+    if [[ "$pacman_rc" -ne 0 ]]; then
         trap - INT TERM HUP
         error "L'aggiornamento del sistema (pacman) NON è riuscito."
         create_post_snapshot "fallito"
@@ -1622,7 +1696,7 @@ do_apply() {
     FLATPAK_FAILED=0
     if have flatpak; then
         info "Aggiorno le app Flatpak di sistema: flatpak update -y"
-        if ! flatpak update -y; then
+        if ! flatpak update -y 9>&-; then
             FLATPAK_FAILED=1
             warn "Aggiornamento Flatpak (sistema) non riuscito."
         fi
@@ -1632,7 +1706,7 @@ do_apply() {
         inv_name="$(invoking_user | awk '{print $2}')"
         if [[ -n "$inv_name" ]]; then
             info "Aggiorno anche le app Flatpak dell'utente $inv_name..."
-            if ! run_as_invoking_user flatpak update --user -y; then
+            if ! run_as_invoking_user flatpak update --user -y 9>&-; then
                 FLATPAK_FAILED=1
                 warn "Aggiornamento Flatpak dell'utente $inv_name non riuscito."
             fi
@@ -1774,6 +1848,14 @@ EOF
     return 0
 }
 
+ROLLBACK_MNT=""
+cleanup_rollback_mount() {
+    [[ -n "$ROLLBACK_MNT" ]] || return 0
+    umount "$ROLLBACK_MNT" 2>/dev/null || true
+    rmdir "$ROLLBACK_MNT" 2>/dev/null || true
+    ROLLBACK_MNT=""
+}
+
 # Rollback VERO per il layout TushiOS (@ @home @snapshots @var_log).
 #
 # Perché non "snapper rollback": quello crea una copia scrivibile dello
@@ -1797,8 +1879,9 @@ do_rollback() {
         info "[dry-run] 1. Verifiche: radice Btrfs, config snapper '$SNAPPER_CONFIG',"
         info "[dry-run]    snapshot $SNAPSHOTS_DIR/$num/snapshot esistente."
         info "[dry-run] 2. Snapshot di sicurezza del sistema attuale (se scrivibile)."
-        info "[dry-run] 3. Mount top-level Btrfs (subvolid=5), rinomina @ in"
-        info "[dry-run]    @.pre-rollback-<data> e copia scrivibile dello snapshot $num in @."
+        info "[dry-run] 3. Mount top-level Btrfs (subvolid=5), copia scrivibile dello"
+        info "[dry-run]    snapshot $num in un nome temporaneo, poi rinomina @ in"
+        info "[dry-run]    @.pre-rollback-<data> e la copia in @ (segnali ignorati)."
         info "[dry-run] 4. Riavvio manuale: parte il sistema ripristinato (subvol=@)."
         info "[dry-run] Fine simulazione."
         return 0
@@ -1812,7 +1895,7 @@ do_rollback() {
         if have pkexec; then
             info "Servono i privilegi di amministratore: chiedo la password..."
             local self
-            self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+            self="$(elevated_self)"
             local -a args=(--rollback "$num")
             [[ "$ASSUME_YES" -eq 1 ]] && args+=(--yes)
             [[ "$PAUSE" -eq 1 ]] && args+=(--pause)
@@ -1846,6 +1929,11 @@ do_rollback() {
         error "Snapshot $num non trovato ($snap_path assente). Elenco: sudo snapper -c $SNAPPER_CONFIG list"
         return 1
     fi
+    if [[ ! -f "$snap_path/etc/os-release" ]]; then
+        error "Lo snapshot $num non contiene un sistema riconoscibile (manca etc/os-release):"
+        error "rollback annullato, sistema intatto."
+        return 1
+    fi
     if ! btrfs subvolume show "$snap_path" >/dev/null 2>&1; then
         error "$snap_path non è un subvolume Btrfs: rollback annullato, sistema intatto."
         return 1
@@ -1864,11 +1952,27 @@ do_rollback() {
         return 1
     fi
 
-    if ! acquire_lock strict; then
+    local lock_rc=0
+    acquire_lock strict || lock_rc=$?
+    [[ "$lock_rc" -eq 0 ]] || return "$lock_rc"
+    if [[ -e "$ROLLBACK_MARKER" ]]; then
+        error "Un rollback e' gia' preparato e aspetta il riavvio: riavvia prima"
+        error "di prepararne un altro."
         return 1
+    fi
+    if [[ -e "$PACMAN_DB_LOCK" ]]; then
+        error "Un gestore di pacchetti e' in esecuzione (lock: $PACMAN_DB_LOCK):"
+        error "rollback annullato. Aspetta che finisca, poi riprova."
+        return 3
     fi
     info "=== Rollback TushiOS allo snapshot $num ==="
     info "Sistema attuale: $root_dev (subvol=${cur_subvol:-?}); /home non verrà toccata."
+    if [[ "$(findmnt -no TARGET --target "$BOOT_DIR" 2>/dev/null || true)" == "$BOOT_DIR" ]]; then
+        warn "$BOOT_DIR e' una partizione separata: il rollback ripristina il"
+        warn "sistema in @ ma NON kernel/initramfs in $BOOT_DIR. Se lo snapshot e'"
+        warn "di prima di un aggiornamento del kernel, moduli e kernel potrebbero"
+        warn "non corrispondere: in quel caso ripristina anche $BOOT_DIR a mano."
+    fi
 
     if [[ "$ASSUME_YES" -ne 1 ]]; then
         if [[ ! -t 0 ]]; then
@@ -1908,8 +2012,10 @@ do_rollback() {
         return 1
     }
     # Pulizia garantita del mount temporaneo su ogni uscita da qui in poi.
-    # shellcheck disable=SC2064  # $mnt va espanso ora, non all'uscita
-    trap "umount '$mnt' 2>/dev/null || true; rmdir '$mnt' 2>/dev/null || true" EXIT
+    # Funzione+variabile globale, mai trap-stringa con $mnt interpolato:
+    # un TMPDIR con apici diventerebbe codice eseguito da root.
+    ROLLBACK_MNT="$mnt"
+    trap cleanup_rollback_mount EXIT
     if ! mount -o subvolid=5 "$root_dev" "$mnt"; then
         error "Mount del top-level Btrfs ($root_dev) fallito: rollback annullato."
         return 1
@@ -1921,30 +2027,52 @@ do_rollback() {
     fi
     local backup="@.pre-rollback-$(date '+%Y%m%d-%H%M%S')"
     [[ -e "$mnt/$backup" ]] && backup="$backup-$$"
-    info "Conservo il sistema attuale come $backup ..."
-    if ! mv "$mnt/@" "$mnt/$backup"; then
-        error "Rinomina di @ fallita: rollback annullato, sistema intatto."
+    # PRIMA la copia dello snapshot in un nome temporaneo, POI le due
+    # rinomine: cosi' @ manca solo tra due rename istantanei, non per
+    # tutta la copia (interruzione/crash in quella finestra = macchina
+    # senza @, non avviabile). Segnali ignorati durante le rinomine.
+    local new_root="@.rollback-new-$$"
+    info "Copio lo snapshot $num in $new_root ..."
+    if ! btrfs subvolume snapshot "$mnt/@snapshots/$num/snapshot" "$mnt/$new_root"; then
+        error "Copia dello snapshot fallita: rollback annullato, sistema intatto."
+        btrfs subvolume delete "$mnt/$new_root" >/dev/null 2>&1 || true
         return 1
     fi
-    info "Copio lo snapshot $num nel nuovo @ ..."
-    if ! btrfs subvolume snapshot "$mnt/@snapshots/$num/snapshot" "$mnt/@"; then
-        error "Copia dello snapshot fallita: rimetto a posto il sistema attuale."
+    trap '' INT TERM HUP
+    info "Conservo il sistema attuale come $backup e attivo lo snapshot..."
+    if ! mv "$mnt/@" "$mnt/$backup"; then
+        trap - INT TERM HUP
+        error "Rinomina di @ fallita: rollback annullato, sistema intatto."
+        btrfs subvolume delete "$mnt/$new_root" >/dev/null 2>&1 || true
+        return 1
+    fi
+    if ! mv "$mnt/$new_root" "$mnt/@"; then
+        error "Attivazione dello snapshot fallita: rimetto a posto il sistema attuale."
         if mv "$mnt/$backup" "$mnt/@"; then
             error "Sistema attuale ripristinato in @. Nessun cambiamento al riavvio."
         else
             error "ATTENZIONE: rinomina di ritorno fallita. Il sistema attuale è in"
-            error "$backup sul top-level di $root_dev: NON riavviare, chiedi aiuto."
+            error "$backup e lo snapshot in $new_root sul top-level di $root_dev:"
+            error "NON riavviare, chiedi aiuto."
         fi
+        trap - INT TERM HUP
         return 1
     fi
+    trap - INT TERM HUP
     sync
     if ! umount "$mnt"; then
         warn "Unmount di $mnt non riuscito: verrà ripulito alla chiusura; il rollback è comunque fatto."
     fi
     trap - EXIT
+    ROLLBACK_MNT=""
     rmdir "$mnt" 2>/dev/null || true
+    # Da qui al riavvio il sistema montato e' ancora quello vecchio:
+    # il marcatore impedisce apply/rollback finche' /run non si svuota.
+    printf '%s\n' "$num" >"$ROLLBACK_MARKER" 2>/dev/null || \
+        warn "Marcatore di rollback non scritto: riavvia subito e non aggiornare prima."
 
-    info "=== Rollback preparato: riavvia per partire dallo snapshot $num ==="
+    info "=== Rollback preparato: RIAVVIA ORA per partire dallo snapshot $num ==="
+    info "Non aggiornare e non preparare altri rollback prima del riavvio."
     info "Il sistema precedente resta in $backup (top-level Btrfs): se il"
     info "ripristino non ti convince puoi tornare indietro allo stesso modo."
     info "Quando hai verificato che tutto funziona, libera spazio montando"
@@ -2037,7 +2165,7 @@ main() {
     # dell'utente invocante; il processo utente che lo ha lanciato non
     # deve scrivere un secondo report con lo stesso esito.
     if [[ "$MODE" == "--check" || "$MODE" == "--apply" ]]; then
-        if [[ "$MODE" != "--apply" || "$EUID" -eq 0 || "$rc" -eq 6 ]]; then
+        if [[ "$MODE" != "--apply" || "$EUID" -eq 0 || "$rc" -eq 6 || "$rc" -eq 126 || "$rc" -eq 127 ]]; then
             write_report "$MODE" "$rc" || true
         fi
     fi

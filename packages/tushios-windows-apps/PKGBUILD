@@ -4,7 +4,7 @@
 # `makepkg -f --nodeps`.
 pkgname=tushios-windows-apps
 pkgver=0.3.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Programmi Windows su TushiOS: doppio clic su .exe/.msi, icona nel menu e sul desktop"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -27,7 +27,7 @@ source=(
   'recipes.json'
   'README.md'
 )
-sha256sums=('695495e934e772f69ab9c696f96a6a3131a5ce070265803a3bd3b8b276c34218'
+sha256sums=('bba8638c26b97b881cce96643370513f353ba3578ae73b4a0d798ef88cd2893f'
             'cb2fa76e604b4fd468b705e18c9122d9efe136c6be804abf5b17e909fefb9e4b'
             '6964e42fd702b73c3c5c38e5f09a167447844d5d4b895e73035b174c7d75bd2e'
             '9c5ba4b2888a87c7c7468932def4d04455284ebd8ef4d9b3b1c8fccbbced022f'

@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# TushiOS: ripara fstab Btrfs e rende grub-mkconfig immune a
+# grub-btrfs senza snapshot (E2E install-14-03, 2026-12-21).
+#
+# Due bug visti sul target reale:
+# 1. fstab senza subvol=/@ e senza righe @home/@snapshots/@var_log
+#    (subvolumi creati/montati correttamente da Calamares): al boot
+#    la root sarebbe il top-level Btrfs, non @.
+# 2. grub-btrfs 41_snapshots-btrfs esce 1 con "No snapshots found"
+#    alla prima installazione: grub-mkconfig fallisce, grub.cfg mai
+#    scritto, bootloader Calamares FAIL, disco in GRUB shell.
+#
+# Uso:
+#   tushios-fix-btrfs-boot             fstab + wrapper grub-btrfs
+#   tushios-fix-btrfs-boot --wrap-only solo wrapper (hook libalpm
+#                                      su install/upgrade grub-btrfs)
+# Idempotente. Chiamato da postinstall Calamares (chroot target,
+# prima di grubcfg/bootloader) e dall'hook libalpm
+# tushios-grub-btrfs.hook a ogni upgrade di grub-btrfs (pacman
+# sovrascrive 41_snapshots-btrfs, il wrapper va riapplicato).
+# Override per i test: TUSHIOS_FSTAB, TUSHIOS_GRUB_D.
+set -u
+log() { echo "[tushios-fix-btrfs-boot] $*"; }
+
+FSTAB="${TUSHIOS_FSTAB:-/etc/fstab}"
+GRUB_D="${TUSHIOS_GRUB_D:-/etc/grub.d}"
+WRAP_ONLY=0
+[ "${1:-}" = "--wrap-only" ] && WRAP_ONLY=1
+
+# --- 1. fstab: righe subvolume dai mount reali ------------------------------
+# Fonte di verita': i mount correnti (in installazione sono quelli
+# creati dal modulo mount di Calamares; su sistema avviato quelli di
+# fstab). Per ogni mountpoint atteso, se e' Btrfs con subvol=/@...:
+# - riga fstab presente con stesso device: assicura subvol= nelle opzioni;
+# - riga assente: la aggiunge (UUID, o /dev/mapper/* se LUKS);
+# - riga presente con device diverso (partizione dedicata, es. /home
+#   separata in manuale): non toccare nulla.
+fix_fstab() {
+  [ -e "$FSTAB" ] || { log "WARN: $FSTAB assente, salto fstab"; return 0; }
+  local mp src opts fstype subvol dev uuid line cur_dev cur_opts new_opts
+  for mp in / /home /.snapshots /var/log; do
+    src=$(findmnt -no SOURCE "$mp" 2>/dev/null) || continue
+    fstype=$(findmnt -no FSTYPE "$mp" 2>/dev/null) || continue
+    opts=$(findmnt -no OPTIONS "$mp" 2>/dev/null) || continue
+    [ "$fstype" = "btrfs" ] || continue
+    # findmnt SOURCE puo' essere /dev/vda2[/@home]: via il suffisso.
+    src=${src%%\[*}
+    subvol=$(printf '%s' "$opts" | tr ',' '\n' | sed -n 's/^subvol=//p' | head -n1)
+    [ -n "$subvol" ] || continue
+    case "$src" in
+      /dev/mapper/*) dev="$src" ;;
+      *)
+        uuid=$(blkid -s UUID -o value "$src" 2>/dev/null) || uuid=""
+        [ -n "$uuid" ] && dev="UUID=$uuid" || dev="$src"
+        ;;
+    esac
+    line=$(awk -v mp="$mp" '$1 !~ /^#/ && $2 == mp {print; exit}' "$FSTAB")
+    if [ -z "$line" ]; then
+      printf '%s %s btrfs subvol=%s,defaults,compress=zstd:1,noatime 0 0\n' \
+        "$dev" "$mp" "$subvol" >> "$FSTAB"
+      log "fstab: aggiunta riga $mp subvol=$subvol"
+      continue
+    fi
+    cur_dev=$(printf '%s' "$line" | awk '{print $1}')
+    cur_opts=$(printf '%s' "$line" | awk '{print $4}')
+    if [ "$cur_dev" != "$dev" ]; then
+      log "fstab: $mp su device diverso ($cur_dev), non tocco"
+      continue
+    fi
+    case ",$cur_opts," in
+      *",subvol=$subvol,"*) ;;  # gia' corretta
+      *",subvol="*)
+        log "WARN: fstab $mp ha subvol diverso da $subvol, non tocco" ;;
+      *)
+        new_opts="subvol=$subvol,$cur_opts"
+        awk -v mp="$mp" -v o="$new_opts" \
+          '$1 !~ /^#/ && $2 == mp && !done {$4 = o; done = 1} {print}' \
+          "$FSTAB" > "$FSTAB.tushios-tmp" \
+          && mv "$FSTAB.tushios-tmp" "$FSTAB" \
+          && log "fstab: $mp opzioni -> $new_opts" \
+          || log "WARN: riscrittura fstab per $mp fallita"
+        ;;
+    esac
+  done
+}
+
+# --- 2. Wrapper 41_snapshots-btrfs ------------------------------------------
+# L'originale upstream si sposta in 41_snapshots-btrfs.tushios-real
+# NON eseguibile (grub-mkconfig esegue ogni file eseguibile di
+# grub.d: a 755 girerebbe due volte e rifallirebbe). Il wrapper lo
+# invoca con sh, ne inoltra stderr e, solo per il caso "No snapshots
+# found", esce 0 senza voci snapshot; ogni altro errore propaga.
+wrap_grub_btrfs() {
+  local target="$GRUB_D/41_snapshots-btrfs"
+  local real="$GRUB_D/41_snapshots-btrfs.tushios-real"
+  [ -e "$target" ] || { log "41_snapshots-btrfs assente, niente wrapper"; return 0; }
+  if grep -qs 'tushios-grub-btrfs-wrapper' "$target"; then
+    log "wrapper grub-btrfs gia' presente"
+    return 0
+  fi
+  mv -f "$target" "$real" && chmod 0644 "$real" || {
+    log "WARN: spostamento 41_snapshots-btrfs fallito"; return 0; }
+  cat > "$target" <<'EOF'
+#!/bin/sh
+# tushios-grub-btrfs-wrapper: grub-btrfs senza snapshot non deve far
+# fallire grub-mkconfig (upstream esce 1 con "No snapshots found",
+# E2E install-14-03). Vedi /usr/local/bin/tushios-fix-btrfs-boot.
+real="$(dirname "$0")/41_snapshots-btrfs.tushios-real"
+out="$(mktemp)" err="$(mktemp)"
+trap 'rm -f "$out" "$err"' EXIT
+sh "$real" >"$out" 2>"$err"
+rc=$?
+cat "$err" >&2
+if [ "$rc" -eq 0 ]; then
+  cat "$out"
+  exit 0
+fi
+if grep -q "No snapshots found" "$err"; then
+  echo "tushios: nessuno snapshot, voci snapshot GRUB saltate" >&2
+  exit 0
+fi
+cat "$out"
+exit "$rc"
+EOF
+  chmod 0755 "$target"
+  log "wrapper grub-btrfs installato (originale: $real)"
+}
+
+[ "$WRAP_ONLY" -eq 1 ] || fix_fstab
+wrap_grub_btrfs
+exit 0

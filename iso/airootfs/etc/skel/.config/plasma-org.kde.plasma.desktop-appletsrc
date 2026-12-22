@@ -1,4 +1,11 @@
-# TushiOS - layout desktop Plasma 6.8 in stile Windows 11
+# TushiOS revamp vetro calmo - layout desktop Plasma 6.8 familiare
+# Pannello vetro flottante (desktoptheme tushios/tushios-dark, blur
+# budget kwinrc, fallback opaco su renderer software), Start+app
+# centrati, tray/notifiche+orologio a destra, widget orologio calmo
+# sul desktop. Multi-monitor: pannello completo solo sul principale
+# (Plasma non duplica il pannello sugli altri schermi di serie;
+# l'utente puo' aggiungerne uno: le finestre restano sul principale
+# allo stacco, comportamento KWin di serie).
 # Pannello in basso: Start + task manager centrati (due panelspacer
 # espandibili), system tray / orologio a destra. Niente applet
 # showdesktop: in ISO3 rendeva un blocco scuro pieno a destra
@@ -93,7 +100,7 @@ PreloadWeight=68
 
 [Containments][2][Applets][4][Configuration][General]
 alphaSort=true
-favorites=applications:firefox.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.discover.desktop,applications:org.kde.konsole.desktop,applications:libreoffice-startcenter.desktop,applications:systemsettings.desktop
+favorites=applications:firefox.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.discover.desktop,applications:org.kde.konsole.desktop,applications:libreoffice-startcenter.desktop,applications:systemsettings.desktop,applications:tushios-control.desktop,applications:tushios-windows.desktop,applications:tushios-gaming.desktop,applications:tushios-recovery.desktop
 favoritesPortedToKAstats=false
 icon=tushios
 showActionButtonCaptions=true
@@ -116,7 +123,7 @@ fill=false
 groupingStrategy=1
 iconSpacing=2
 indicateAudioStreams=true
-launchers=applications:firefox.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.discover.desktop,applications:org.kde.konsole.desktop
+launchers=applications:tushios-control.desktop,applications:firefox.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.discover.desktop,applications:org.kde.konsole.desktop
 maxStripes=1
 middleClickAction=2
 showOnlyCurrentActivity=false
@@ -141,7 +148,7 @@ PreloadWeight=0
 
 [Containments][2][Applets][7][General]
 extraItems=org.kde.plasma.networkmanagement,org.kde.plasma.volume,org.kde.plasma.bluetooth,org.kde.plasma.battery,org.kde.plasma.brightness,org.kde.plasma.clipboard,org.kde.plasma.devicenotifier,org.kde.plasma.notifications
-knownItems=org.kde.plasma.networkmanagement,org.kde.plasma.volume,org.kde.plasma.bluetooth,org.kde.plasma.battery,org.kde.plasma.brightness,org.kde.plasma.clipboard,org.kde.plasma.devicenotifier,org.kde.plasma.notifications
+knownItems=org.kde.plasma.networkmanagement,org.kde.plasma.volume,org.kde.plasma.bluetooth,org.kde.plasma.battery,org.kde.plasma.brightness,org.kde.plasma.clipboard,org.kde.plasma.devicenotifier,org.kde.plasma.notifications,org.kde.plasma.weather,org.kde.plasma.mediacontroller
 
 [Containments][2][Applets][7][Applets][10]
 immutability=1
@@ -189,3 +196,23 @@ showSeconds=false
 showWeekNumbers=false
 use24hFormat=2
 
+
+# Widget desktop calmo (revamp): orologio/data sul containment desktop.
+# Niente meteo di serie: senza localita' mostrerebbe una richiesta di
+# configurazione e consumerebbe rete/RAM a riposo (gate 4 GB); il meteo
+# resta disponibile nelle impostazioni rapide (knownItems tray sopra).
+[Containments][1][General]
+AppletOrder=20
+
+[Containments][1][Applets][20]
+immutability=1
+plugin=org.kde.plasma.digitalclock
+
+[Containments][1][Applets][20][Configuration]
+PreloadWeight=0
+
+[Containments][1][Applets][20][Configuration][Appearance]
+dateFormat=longDate
+showDate=true
+showSeconds=false
+use24hFormat=2

@@ -38,6 +38,11 @@ set -u
 
 BOOT_DIR=${TUSHIOS_BOOT_DIR:-/boot}
 pkgdatadir=${pkgdatadir:-/usr/share/grub}
+# grub-mkconfig_lib legge $grub_probe/$grub_file/$grub_mkrelpath senza
+# default: con set -u il source (builtin speciale) uccide la shell e
+# grub-mkconfig fallisce senza scrivere grub.cfg (verificato E2E
+# install-15-03). Predefinirli vuoti: la lib li riempie coi default.
+: "${grub_probe:=}" "${grub_file:=}" "${grub_mkrelpath:=}"
 GRUB_LIB=${TUSHIOS_GRUB_LIB:-$pkgdatadir/grub-mkconfig_lib}
 [ -r "$GRUB_LIB" ] || { echo "41_tushios_fallback: $GRUB_LIB assente, salto" >&2; exit 0; }
 # shellcheck disable=SC1090

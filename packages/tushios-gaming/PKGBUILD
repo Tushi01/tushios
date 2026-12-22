@@ -6,7 +6,7 @@
 # `makepkg -f --nodeps`.
 pkgname=tushios-gaming
 pkgver=0.2.0
-pkgrel=2
+pkgrel=4
 pkgdesc="TushiOS Gaming: scheda grafica, Steam/Heroic/Lutris/MangoHud/gamescope opt-in (anche bundle unico) e modalità Gaming persistente senza terminale"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -35,9 +35,9 @@ source=(
   "org.tushios.gaming.policy::file://$startdir/files/org.tushios.gaming.policy"
   'README.md'
 )
-sha256sums=('f531261a951113c3b2e4fcb9972948d24dff4da113a52870da23a8b57ff1d815'
+sha256sums=('5746411a2e975658eba47d4828c6ee0b26cbbd65560dabcfe29f5eebc1e2fbb0'
             'b7a4f010215232c684e0ba9b4d02d524663203df997d0a25d9f89a24260b19f9'
-            'f865f0036478548b089872e88c7061d7832270c8084894ea01bd902b24dd41c4'
+            '86491dc2f2669895b27888045d0ccecdf8a694d69eab003ef94fcdcfae1d0859'
             'af68a9f8ca3472ba513db2228dc6aa4f8c548d71c11564f52abf82ca8c29eb85'
             'aefffdb979bb0720100742dfb795eef57ee2fba36b1ddad6a990518794ca600a')
 

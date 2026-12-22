@@ -4,7 +4,7 @@
 # `makepkg -f --nodeps`.
 pkgname=tushios-welcome
 pkgver=0.4.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Benvenuto e Centro di controllo di TushiOS: stato, sezioni e prime azioni senza terminale"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -45,7 +45,7 @@ source=(
   'org.tushios.drivers.policy'
   'README.md'
 )
-sha256sums=('a9ea1d1e631e0541d478524c74d1fc12962073910138e21afe09e4bd8f436c32'
+sha256sums=('02659056d28556727c84ae5e8592461ed6c82f3d645544787c7881c95abce2c0'
             'edcbee075f907400a62ca7b0d257aae1a7e3ed0068cd184f7ac35b723310cc6c'
             '56c9c8640c3b477096c331c1b09f1ee6757d15999098ed335925d87977f68d39'
             '3309b1acc4cc0a0719ecbc07c52b64db5440c4ebc2477fb0694167325ba24557'

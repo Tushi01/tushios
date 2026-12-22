@@ -1,0 +1,14 @@
+# TushiOS: a ogni install/upgrade di grub-btrfs pacman sovrascrive
+# /etc/grub.d/41_snapshots-btrfs col file upstream, che esce 1 con
+# "No snapshots found" se non ci sono snapshot e fa fallire
+# grub-mkconfig (E2E install-14-03). Riapplica il wrapper.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = grub-btrfs
+
+[Action]
+Description = TushiOS: wrapper grub-btrfs (niente snapshot != errore)...
+When = PostTransaction
+Exec = /usr/local/bin/tushios-fix-btrfs-boot --wrap-only

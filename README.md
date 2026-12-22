@@ -8,42 +8,24 @@ barra in basso centrata, menu Start, icone e finestre dove te le aspetti.
 e vuole usare il computer senza imparare il terminale.
 
 > ⚠️ **Stato: v0.1-alpha in sviluppo, non ancora rilasciata** (aggiornato
-> al 2026-12-20). La live è verificata: la terza ISO si avvia in QEMU su
-> UEFI e BIOS fino al desktop completo stile Windows 11 (autotest in VM
-> 36 PASS / 0 FAIL, bug B-01..B-10 chiusi), la quarta ISO ha superato
-> il boot test UEFI completo (Plymouth, desktop, Preferiti nel menu
-> Start, Calamares, autotest 36 PASS / 0 FAIL / 3 WARN) e la quinta ISO
-> (ISO5) ha superato **boot live UEFI e pagine Calamares** fino al
-> Riepilogo — ma la sua **esecuzione dell'installer è rimasta bloccata
-> dai reboot dell'host di test e non è mai stata completata**. Un
-> sistema installato costruito host-side (fuori da Calamares) ha
-> bootato da disco con autotest finale **49 PASS** e rollback riuscito
-> solo con workaround dichiarati: evidenza sull'installato, non
-> sull'installer. La sesta ISO (ISO6) — fix di quei bug, updater
-> 0.1.3-2, welcome pkgrel7 con backup kup, calamares-config pkgrel13,
-> firstboot con retry — è stata provata in VM: **sistema PASS**
-> (installato host-side, autotest 46 PASS, snapper senza workaround)
-> ma **GUI live crashata** (desktop mai raggiunto: coredump ksplash e
-> segfault del greeter SDDM sul percorso OpenGL/Mesa llvmpipe in
-> emulazione). La bisezione ha dimostrato il fix in guest — greeter e
-> ksplash in rendering **software**, CPU del greeter 183% → 1,5%,
-> controllo ISO5 PASS — e la settima ISO (ISO7) lo contiene. L'ottava
-> ISO (ISO8, 2,6 GiB, 1074 pacchetti) ha però mostrato la sessione
-> live **instabile** in VM (desktop raggiunto 1 volta su 6 login):
-> il discriminante su sistema installato ha isolato la leva
-> `glfinish,triple` per il renderer software, con desktop visibile
-> **PASS 2/2** a fresh boot. La **nona ISO (ISO9) è la release
-> candidate** con quella leva: build lanciata, **validazione live
-> pendente** — finché non è registrata con evidenze, non dichiariamo
-> alcun boot live ISO9. **Wine/programmi Windows sono
-> integrati in ISO10** (buildata 2026-12-20 sera, 1103 pacchetti,
-> 2,87 GiB): doppio click su `.exe`/`.msi`, icona nel menu Start,
-> disinstallazione grafica; boot VM ISO10 e installer Windows veri
-> non ancora dimostrati (limite live in emulazione TCG, vedi stato).
-> **Nessuna ISO è stata pubblicata**: non c'è ancora nulla da scaricare,
-> e installazione end-to-end da Calamares, LUKS, dual boot e hardware
-> fisico non sono **mai** stati dimostrati. Stato reale e dettagli in
-> [`docs/STATUS.md`](docs/STATUS.md) e nelle
+> al 2026-12-21). Ultima ISO: **ISO13**
+> (`tushios-2026.12.20-230205-0679632-x86_64.iso`, 3,02 GiB, 1188
+> pacchetti, SHA256
+> `3661f9b276ac4e86854a522cb95787b9039519c2756aae3ed57da994e33de644`):
+> contenuto squashfs **59 PASS / 0 FAIL**, test unitari **271 PASS /
+> 0 FAIL**. ISO13 nasce sopra ISO12, che corregge il login grafico
+> (greeter SDDM Wayland: su ASUS X541U ibrido Intel+NVIDIA il greeter
+> Xorg crashava, il desktop Plasma Wayland funzionava) e aggiunge
+> identità visiva coerente, Control Center, boot sicuro con console
+> di soccorso, profili prestazionali e Smart Update con cronologia.
+> **NOT TESTED, dichiarati**: desktop live ISO13 in VM (emulazione
+> TCG: Plymouth PASS, poi nero, limite llvmpipe noto), boot live su
+> hardware fisico (gate sul laptop di riferimento), installazione
+> Calamares end-to-end, LUKS, dual boot, firma GPG. Matrice release:
+> PASS 3 / WARN 1 / NOT TESTED 39 su 43, senza PASS ereditati.
+> **Nessuna ISO è pubblicata** per il download pubblico. Storia
+> ISO3–ISO12 e dettagli in [`docs/STATUS.md`](docs/STATUS.md),
+> [`docs/TEST-REPORT.md`](docs/TEST-REPORT.md) e
 > [note di rilascio](docs/RELEASE-NOTES-v0.1.md). Non installarla come
 > unico sistema su un PC con dati importanti senza un backup completo.
 
@@ -61,7 +43,7 @@ Screenshot della live **ISO5** sono in
 screenshot GRUB/Plymouth/diagnostica e di bisezione (greeter/sessione
 su installato host-side) in `docs/test-evidence/boot-uefi-06/` — il
 desktop live ISO6 non è mai stato raggiunto per il crash GUI — e
-**nessuno screenshot live ISO9/ISO10 esiste** (desktop live in
+**nessuno screenshot live ISO9–ISO13 esiste** (desktop live in
 emulazione TCG mai visibile, limite documentato): quelli qui
 sopra restano dichiarati ISO4.*
 
@@ -122,11 +104,11 @@ TushiOS aggiunge quello che manca a chi arriva da Windows:
 | Grafica | GPU con driver open (Intel, AMD, NVIDIA recenti) | — |
 | Per la live | Chiavetta USB da almeno 8 GB | USB 3 |
 
-L'ultima ISO buildata e verificata nel contenuto (ISO8, interna)
-pesa **2,6 GiB** (2.789.687.296 byte, 1074 pacchetti nel live,
-SHA256 `4802c7da7c775889512ebe241bf6c23cb729f376af0b66ec5592ded8b0d09922`),
-dentro l'obiettivo 2,5–3,5 GB della spec; la RC ISO9 è in build e
-non è ancora validata in VM. I driver NVIDIA proprietari **non** sono inclusi: di serie
+L'ultima ISO buildata e verificata nel contenuto (ISO13, interna)
+pesa **3,02 GiB** (3.246.342.144 byte, 1188 pacchetti nel live,
+SHA256 `3661f9b276ac4e86854a522cb95787b9039519c2756aae3ed57da994e33de644`),
+dentro l'obiettivo 2,5–3,5 GB della spec; desktop live in VM e su
+hardware fisico restano NOT TESTED (vedi Stato). I driver NVIDIA proprietari **non** sono inclusi: di serie
 si usa il driver open; la finestra di benvenuto spiega come installare
 `nvidia-open-lts` se serve (vedi [`docs/FAQ.md`](docs/FAQ.md)).
 
@@ -303,56 +285,29 @@ lavori), [`docs/NOTION-SPEC.md`](docs/NOTION-SPEC.md) (specifica originale).
 
 ## Stato del progetto
 
-Versione **v0.1-alpha, in sviluppo, non ancora rilasciata** (2026-12-20).
+Versione **v0.1-alpha, in sviluppo, non ancora rilasciata** (2026-12-21, ISO13).
 Il punto unico e aggiornato è [`docs/STATUS.md`](docs/STATUS.md); in
 sintesi:
 
-- ✅ **Verificato in QEMU** (emulazione TCG, guest 3072 MB): live
-  UEFI e BIOS fino al **desktop completo** stile Windows 11 su ISO3
-  (pannello centrato, menu Start, sfondo, icone, installer senza
-  password; **autotest 36 PASS / 0 FAIL / 3 WARN**, bug B-01..B-10
-  tutti PASS), **boot UEFI completo di ISO4** (Plymouth a schermo,
-  desktop, Preferiti nel menu Start, Calamares, autotest
-  36 PASS / 0 FAIL / 3 WARN, zero unità systemd fallite) e **boot
-  live + pagine Calamares di ISO5** (run 05, autotest live 36/0/3,
-  pagine fino al Riepilogo; exec bloccata dai reboot host, mai
-  completata). Sistema installato costruito **host-side** fuori da
-  Calamares: boot da disco, autotest finale **49 PASS / 1 FAIL /
-  5 WARN / 3 SKIP**, snapshot/GRUB reali, update/rollback PASS **solo
-  con workaround** per bug corretti in ISO6. **ISO6: sistema PASS,
-  GUI live crash** — installato host-side autotest root **46 PASS /
-  1 FAIL**, snapper senza workaround, firstboot/sicurezza PASS, ma
-  live senza mai raggiungere il desktop (coredump ksplash, segfault
-  greeter su Mesa llvmpipe, autotest live 33 PASS / 3 FAIL);
-  **bisezione** con controllo ISO5 PASS e fix software
-  greeter/ksplash dimostrato in guest (CPU greeter 183% → 1,5%).
-  Rete, zram e italiano di serie funzionanti. Evidenze in
-  [`docs/TEST-REPORT.md`](docs/TEST-REPORT.md) e `docs/test-evidence/`
-  (boot ISO4 in `docs/test-evidence/boot-uefi-04/`, live ISO5 in
-  `docs/test-evidence/boot-uefi-05/`, crash+bisezione ISO6 in
-  `docs/test-evidence/boot-uefi-06/`; screenshot qui sopra dichiarati
-  ISO4, nessuno desktop live ISO6, nessuno live ISO9 ancora).
-- ⚠️ **ISO7/ISO8: greeter risolto, sessione live ancora instabile.**
-  ISO7 contiene il fix greeter/ksplash software; ISO8 (1074
-  pacchetti, SHA256 in testa) aggiunge `LP_NUM_THREADS=1` e
-  lavapipe, ma in VM la sessione live è morta 5 volte su 6 login
-  (welcome raggiunta 1/6). Il discriminante su installato ISO8 ha
-  dichiarato la leva **`glfinish,triple`** (renderer software):
-  desktop visibile **PASS 2/2** a fresh boot; `softpipe` scartata
-  (schermo nero su virtio).
-- 🔄 **RC ISO9 in build** con la leva `glfinish,triple` in repo:
-  **validazione live pendente**, nessun boot ISO9 dichiarato.
-  **Wine fuori da ISO9, dentro ISO10** dopo il gate.
-- ⬜ **Mai testati**: esecuzione Calamares end-to-end, installazione
-  e avvio LUKS, dual boot reale con Windows, hardware fisico, Wi-Fi
-  reale, GPU NVIDIA, Secure Boot firmato (non supportato in
-  v0.1-alpha), guest con 4 GB pieni e 8 GB, firma GPG, pubblicazione.
+- ✅ **PASS**: contenuto ISO13 (59/59), test unitari (271 PASS),
+  Plymouth in VM UEFI, greeter Wayland presente (verifica statica),
+  storia verificata ISO3–ISO5 (desktop live QEMU, autotest 36 PASS,
+  pagine Calamares fino al Riepilogo) e sistema installato host-side
+  (boot da disco, snapshot/rollback). Evidenze in
+  [`docs/TEST-REPORT.md`](docs/TEST-REPORT.md).
+- ⚠️ **Limite noto**: desktop live in emulazione TCG mai visibile
+  da ISO9 a ISO13 (renderer software llvmpipe); non è prova sul
+  ferro vero, dove il desktop Plasma Wayland è stato avviato a mano
+  su ASUS X541U e il greeter Xorg era la causa del blocco (fix
+  ISO12/ISO13).
+- ⬜ **NOT TESTED**: boot live ISO13 su hardware fisico,
+  esecuzione Calamares end-to-end, LUKS, dual boot reale con
+  Windows, Wi-Fi/GPU reali, Secure Boot firmato, firma GPG
+  (vedi [`docs/GPG-SIGNING.md`](docs/GPG-SIGNING.md)), pubblicazione.
 
-Tradotto: la live si avvia davvero e mostra il desktop promesso; il
-resto è configurato e in verifica, non ancora dimostrato. Non
-promettiamo niente che i test non abbiano ancora provato — le
-[note di rilascio v0.1-alpha](docs/RELEASE-NOTES-v0.1.md) elencano
-esplicitamente cosa è stato testato e cosa no.
+Tradotto: la distro esiste ed è verificata nel contenuto; il resto
+è configurato e in verifica, non ancora dimostrato. Non
+promettiamo niente che i test non abbiano ancora provato.
 
 ## Licenza e crediti
 

@@ -57,6 +57,17 @@ if [ "${root_src#/dev/mapper/}" != "$root_src" ] \
   hooks="$hooks encrypt"
   log "root cifrata (LUKS): hook encrypt nell'initramfs"
 fi
+# Swap presente (partizione o file, fstab scritto dal modulo fstab):
+# grubcfg aggiunge resume=UUID=... per la partizione swap, ma senza
+# l'hook "resume" l'ibernazione (scelta "suspend" in partition.conf)
+# non riprende mai (audit 2026-12-21). Ordine: dopo encrypt (swap
+# cifrata sbloccata), PRIMA di filesystems (la root non va montata
+# prima del resume, rischio corruzione). Senza resume= in cmdline
+# (swapfile: grubcfg non aggiunge resume_offset) l'hook e' inerte.
+if grep -qsE '^[^#].*[[:space:]]swap[[:space:]]' /etc/fstab 2>/dev/null; then
+  hooks="$hooks resume"
+  log "swap in fstab: hook resume nell'initramfs (ibernazione)"
+fi
 hooks="$hooks filesystems fsck"
 mkdir -p /etc/mkinitcpio.conf.d
 cat > /etc/mkinitcpio.conf.d/tushios.conf <<EOF
@@ -132,17 +143,39 @@ passwd -l root >/dev/null 2>&1 || true
 
 # --- 3. Account live residuo ------------------------------------------------
 # NOTA: l'utente live occupa uid 1000 in /etc/passwd copiato da unpackfs,
-# quindi l'utente creato da Calamares avrà tipicamente uid 1001 (cosmetico)
-# e il nome "tushios" risulta già esistente nella pagina users.
-# unpackfs copia /etc/passwd della live: se esiste un altro utente reale,
-# "tushios" è l'account live e va rimosso. Se è l'unico, l'utente ha
-# scelto quel nome in Calamares: tenerlo.
+# quindi l'utente creato da Calamares avrà tipicamente uid 1001 (cosmetico).
+# Il nome "tushios" e' vietato in users.conf (forbidden_names): prima
+# dell'audit 2026-12-21 sceglierlo faceva fallire useradd in fase exec,
+# a disco gia' partizionato. Qui l'account live va sempre rimosso.
 if id tushios >/dev/null 2>&1; then
   others=$(awk -F: '$3>=1000 && $3<60000 && $1!="tushios" {c++} END {print c+0}' /etc/passwd)
   if [ "$others" -ge 1 ]; then
     log "rimuovo account live tushios"
     userdel -r tushios 2>/dev/null || userdel tushios 2>/dev/null || true
   fi
+  # Rete di sicurezza (audit 2026-12-21): l'account live ha password
+  # VUOTA ed e' in wheel/autologin. Il nome e' vietato in users.conf
+  # (forbidden_names), quindi qui deve sparire; se userdel fallisce
+  # non deve restare un login senza password con sudo: bloccalo e
+  # toglilo dai gruppi privilegiati.
+  if id tushios >/dev/null 2>&1; then
+    log "WARN: account live tushios non rimosso, lo blocco e lo deprivilegio"
+    passwd -l tushios >/dev/null 2>&1 || true
+    for grp in wheel autologin sudo; do
+      gpasswd -d tushios "$grp" >/dev/null 2>&1 || true
+    done
+    usermod -s /usr/bin/nologin tushios >/dev/null 2>&1 || true
+  fi
+fi
+# Nessun account con password vuota deve sopravvivere all'installazione
+# (l'utente creato da Calamares ha sempre una password forte: un campo
+# vuoto in shadow e' un residuo live). passwd -l mette "!" davanti.
+if [ -r /etc/shadow ]; then
+  awk -F: '$2=="" {print $1}' /etc/shadow | while read -r acct; do
+    [ -n "$acct" ] || continue
+    log "WARN: account $acct con password vuota, lo blocco"
+    passwd -l "$acct" >/dev/null 2>&1 || true
+  done
 fi
 
 # --- 4. Servizi base (rete di sicurezza oltre services-systemd) ------------
@@ -250,8 +283,18 @@ while IFS=: read -r user _ uid _ _ home _; do
   fi
   rm -f "$home/.config/autostart/installa-tushios.desktop" \
         "$home/Desktop/installa-tushios.desktop" 2>/dev/null || true
-  # Sovrascrive la copia solo-live arrivata da skel/useradd (vedi sopra).
-  write_installed_power "$home/.config"
+  # Sovrascrive la copia solo-live arrivata da skel/useradd (marker
+  # "SOLO LIVE" in testa ai file skel), ma NON la configurazione di
+  # una home riusata in partizionamento manuale: li' powerdevilrc e
+  # kscreenlockerrc sono dell'utente (audit 2026-12-21).
+  if { [ ! -e "$home/.config/powerdevilrc" ] \
+       || grep -qs 'SOLO LIVE' "$home/.config/powerdevilrc"; } \
+     && { [ ! -e "$home/.config/kscreenlockerrc" ] \
+       || grep -qs 'SOLO LIVE' "$home/.config/kscreenlockerrc"; }; then
+    write_installed_power "$home/.config"
+  else
+    log "home riusata $home: config energia/lock utente preservata"
+  fi
   chown -R "$user:" "$home" 2>/dev/null || true
 done < /etc/passwd
 log "taratura installato: PowerDevil AC/batteria + lock 10min (skel e home)"
@@ -408,7 +451,43 @@ EOF
   fi
   systemctl enable snapper-timeline.timer snapper-cleanup.timer \
     >/dev/null 2>&1 || true
+  # grub-btrfsd: non dipendere solo dal symlink wants copiato da
+  # airootfs (audit 2026-12-21); la unit resta condizionata a
+  # /.snapshots dal drop-in, quindi su ext4/xfs non parte comunque.
+  systemctl enable grub-btrfsd.service >/dev/null 2>&1 \
+    || log "WARN: enable grub-btrfsd fallito (menu snapshot GRUB statico)"
+  # Snapshot iniziale (install-14-03): senza snapshot grub-btrfs
+  # faceva fallire grub-mkconfig alla prima installazione. Qui la
+  # config esiste e /.snapshots e' montato (@snapshots): crea il
+  # punto di ripristino "appena installato" prima di grubcfg/
+  # bootloader, cosi' la voce snapshot c'e' gia' al primo boot.
+  # Best-effort: se fallisce, il wrapper qui sotto (8b) impedisce
+  # comunque che grub-mkconfig muoia per "No snapshots found".
+  if ls /.snapshots/*/info.xml >/dev/null 2>&1; then
+    log "snapper: snapshot gia' presente, niente snapshot iniziale"
+  elif snapper -c root create --cleanup-algorithm number \
+       --description "Sistema appena installato" >/dev/null 2>&1; then
+    log "snapper: snapshot iniziale creato"
+  else
+    log "WARN: snapshot iniziale snapper fallito (wrapper grub-btrfs attivo)"
+  fi
   log "snapper: limiti timeline bassi, cadenza giornaliera, grub-btrfs tarato"
+fi
+
+# --- 8b. fstab subvolumi + wrapper grub-btrfs (install-14-03) ---------------
+# Target reale run03: fstab senza subvol=/@ e senza righe
+# @home/@snapshots/@var_log, e grub-mkconfig exit 1 per grub-btrfs
+# "No snapshots found" (grub.cfg mai scritto, disco in GRUB shell).
+# Lo script (airootfs, resta nell'installato + hook libalpm su
+# upgrade grub-btrfs) ripara fstab dai mount reali e wrappa
+# 41_snapshots-btrfs. Gira qui, prima di grubcfg/bootloader.
+if [ "$rootfs" = "btrfs" ]; then
+  if [ -x /usr/local/bin/tushios-fix-btrfs-boot ]; then
+    /usr/local/bin/tushios-fix-btrfs-boot \
+      || log "WARN: tushios-fix-btrfs-boot fallito"
+  else
+    log "WARN: tushios-fix-btrfs-boot assente, fstab/grub-btrfs non riparati"
+  fi
 fi
 
 # --- 9. systemd-oomd: OOM killer proattivo per 4 GB --------------------------

@@ -11,7 +11,7 @@
 # via scripts/repo.sh (copia temporanea) per non sporcare il working tree.
 pkgname=tushios-branding
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc='Identità visiva TushiOS (0.1-alpha): design system, icone famiglia, temi KDE Light/Dark, GRUB, SDDM, Plymouth, wallpaper'
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -136,6 +136,34 @@ source=(
   "sync-grub-theme::file://$startdir/grub/sync-grub-theme"
   "tushios-grub-theme.hook::file://$startdir/hooks/tushios-grub-theme.hook"
   "start-index.html::file://$startdir/start/index.html"
+  "desktoptheme-light-panel-background.svg::file://$startdir/kde/desktoptheme/tushios/widgets/panel-background.svg"
+  "desktoptheme-light-background.svg::file://$startdir/kde/desktoptheme/tushios/widgets/background.svg"
+  "desktoptheme-light-tooltip.svg::file://$startdir/kde/desktoptheme/tushios/widgets/tooltip.svg"
+  "desktoptheme-light-button.svg::file://$startdir/kde/desktoptheme/tushios/widgets/button.svg"
+  "desktoptheme-light-viewitem.svg::file://$startdir/kde/desktoptheme/tushios/widgets/viewitem.svg"
+  "desktoptheme-light-tasks.svg::file://$startdir/kde/desktoptheme/tushios/widgets/tasks.svg"
+  "desktoptheme-dark-panel-background.svg::file://$startdir/kde/desktoptheme/tushios-dark/widgets/panel-background.svg"
+  "desktoptheme-dark-background.svg::file://$startdir/kde/desktoptheme/tushios-dark/widgets/background.svg"
+  "desktoptheme-dark-tooltip.svg::file://$startdir/kde/desktoptheme/tushios-dark/widgets/tooltip.svg"
+  "desktoptheme-dark-button.svg::file://$startdir/kde/desktoptheme/tushios-dark/widgets/button.svg"
+  "desktoptheme-dark-viewitem.svg::file://$startdir/kde/desktoptheme/tushios-dark/widgets/viewitem.svg"
+  "desktoptheme-dark-tasks.svg::file://$startdir/kde/desktoptheme/tushios-dark/widgets/tasks.svg"
+  "cursor-left_ptr::file://$startdir/assets/cursors/tushios-cursors/cursors/left_ptr"
+  "cursor-pointer::file://$startdir/assets/cursors/tushios-cursors/cursors/pointer"
+  "cursor-text::file://$startdir/assets/cursors/tushios-cursors/cursors/text"
+  "cursor-wait::file://$startdir/assets/cursors/tushios-cursors/cursors/wait"
+  "cursor-progress::file://$startdir/assets/cursors/tushios-cursors/cursors/progress"
+  "cursor-not-allowed::file://$startdir/assets/cursors/tushios-cursors/cursors/not-allowed"
+  "cursor-move::file://$startdir/assets/cursors/tushios-cursors/cursors/move"
+  "cursor-ew-resize::file://$startdir/assets/cursors/tushios-cursors/cursors/ew-resize"
+  "cursor-ns-resize::file://$startdir/assets/cursors/tushios-cursors/cursors/ns-resize"
+  "cursor-nwse-resize::file://$startdir/assets/cursors/tushios-cursors/cursors/nwse-resize"
+  "cursor-nesw-resize::file://$startdir/assets/cursors/tushios-cursors/cursors/nesw-resize"
+  "cursor-help::file://$startdir/assets/cursors/tushios-cursors/cursors/help"
+  "cursor-crosshair::file://$startdir/assets/cursors/tushios-cursors/cursors/crosshair"
+  "cursor-grab::file://$startdir/assets/cursors/tushios-cursors/cursors/grab"
+  "cursor-index.theme::file://$startdir/assets/cursors/tushios-cursors/index.theme"
+  "cursor-cursor.theme::file://$startdir/assets/cursors/tushios-cursors/cursor.theme"
   'README.md'
   'LICENSE'
 )
@@ -156,81 +184,81 @@ sha256sums=('e60e23e8608dc933efe7febbf148877282f0b25451237d5428ff3afef5007801'
             '4280382e7454105f4bd73c9271ed1736ceccd87b4780fe7e53a62729bbf83d5a'
             'b68957e2c9261522fc5314e23d818be9626a59ec1aaf76169e57db223bbf7953'
             '4b0861200622467a768e83118232bc2b00cb476d5b890faf1c25ea3bc58b9cf8'
-            'd0aafde7d8568cf5bbc0c93dda22993c440931ffd9cdad3c90e451926625eec9'
+            'b9a4e72510483b1e9793fa1cd243a165b0b70d6bea214145edd1142423777d5d'
             '1b3e18e5f2d05e8e95e39c6f757584abda9768e47d80677e3f1d63b1954ccad4'
             'dd916256b63ede613282303bccf27892af6a7236e8e0b02116ae87fb9e7d455f'
             'a0c3d38a411b4fd49541da10a427692d0c1ffa69e7acd01498954e5ed493e26f'
             '0328d7e567eeeba201fc7d097c7160240fbb886154d1591b01e711c33ab78470'
             '10504bfda8a3a9ade7330ec3aee20af83eb1071e4c1a0f460a99a8097caa1815'
             'cb26b11f70827ae596ccfe9ad56ab7394a0dc4617d4c99002117fce98a83b6ec'
-            '0d53fc46aac74dc9c4a73f86551577782ac22aa4fdb8261bea8c1af6766b65b7'
-            'a012f731c876f98793ace85bf34a05b2745e18c261e44d815fa73aeeecba3354'
-            '6176e257b9fba448b8463c32af99fdd193b96d0a9c3d4d5bb06830425beed07e'
-            '33e969a9c200ecfd8b614de2692d467447a85b1befd1b6923907df4a8acddadf'
-            'b453081ea4091e8da942615d8dcabe60536d78228d2651bba1c2d3c733324b37'
-            '264e8cdc161f8b9c146dcd1fffdd1a84005be4acb8608131e9dea475bc088d0e'
-            'a339ef59255b3833676cb8eaff2c4bf5dff1c6f9d1f0552b32fa4a98748853d7'
-            '9bf040c840270dab06d91594e67f92f25bc3c34928137beac55ef28a3e8d0cb7'
-            '1fd1dcb1c21c5bd2392ccb1bb43f35e1bafb5d71d94d84fe9aac876aa8781555'
-            '1bb010b39ad8536212fd922bf9baf0574185d07c422bad98543191b2838f6b93'
-            '82d79a555e501d9d3e9c35673b1e10cf1873ed22ebb28e78b083f1f4e9111b9a'
-            '03875f2d8c26ea372e9e81a23f3a355bb0dc8cff6a67f5d17f1efa32a92df767'
-            '6dfac13b94f07a9dbb7546de25d29dba0fad30a786680e9acee4cd5fa8ebcb83'
-            'd8f7870da541bbda743259179e88f1458ae8fd312748b5fda5b3aa07fb68251b'
-            '9ddfa13dcfd055a2806027cec3000efa31f35cb1bf7561a73676492a4558f487'
-            '0be8b0ad1aca6d58cc1df0ef4aac21dbae776c0d8158917013b4ae328c5dc717'
-            'c9e9fb3b26b713be8cae187d8ca08cfb6677d21a80c8702b85f7a97957ca2379'
-            '1c063e3c40ca8387936e279c38395f0781d48bd2697926e7777f10960a585eca'
-            '22d909f567a9574f739fa7703d5ce912ce85970f20e106917d4d2bae607fce7c'
-            'cd95c4058330604b152580a9d6b9c56dade811db17bd20be0deb0b834c57bc01'
-            'be32358d27a175efc8279bfe088ed1cef37ff49916e9fdb6dc8589955e625c01'
-            '8658f0556305ff5aa462a5bc182e64bde4d2e32b49e17032f2d496d539b1650b'
-            '8486a6018ba31ed309a7dd98179297765f90c8bcbba41b0c2ebb160d4fea4017'
-            'b8a440a0a88497055b228a63a3fb92a27db498570b3fd8a9acfe2e9ba51e827f'
-            'c8d0a8bd48cfd1bf4e76e2a0d751427c6db8e25087bf563c3be3f006f1bfa626'
-            '9ef3ca3a9f06efb1d0d6e71ad295a09b003a32b6cb25fff7865c3bf0b3e970ea'
-            '43176e38aea984c6e91cedba68bbda0ab00850a6b44e76f4fee1f68e52856663'
-            '8e756ad84187396f20abadedd61153f641c46d4623846edf78c625b0e13f2f02'
-            '231ac9a2e1dfd6b5e76a2cf5d63e503b6ec18f7652ad9602c1cdfad7275ca792'
-            'a78205a060720418d86df47f9cc02981fb82083f78f6a61d638fcc9c76d1dc14'
-            'a35971a4491e20899566f1b51d94af68bbc952db8b4f55aba98a67691046ae3c'
-            '7e61150755deec0784cd9c71ca4e6418b555430d7658c4452fd7d7ad369cd078'
-            '0e229330c487fec7d4def7d565980eccec76c85bb61e8a87ed16f53d234ccdee'
-            'a30d4f92d169303a0cd4f0450bc0aaf1ec38a2470d77327018f15d719219591b'
-            '065d2d6014e023f35064ee4a2312f2cd23af07531ad6b58363fd4ecf283db177'
-            '82d098b2598a121437ebc4d21efdc6978deb28fe42004a5706f7c1ac479efafe'
-            'f4f8e3a66bafaee6e4eb7ef2dad9eb929c4af4bba1200b7540c1e3f4c3d1a436'
-            '8ccde02952837d541d040f87aa396737e485fe6ecce1fc8e3d2feb05a96dce37'
-            '09697487aacd6f8a1dad6f52b1f455a85754a7b852149a88149534ba8e823a1e'
-            'e451125fd860327fbab6ce7947d679bade538dc0325440a53c866c7ba883a508'
-            '0519634e57d5a53a43ed8c0d37d6c86f53831d03e0ea7fe7f4f381a489b7615b'
-            'c0824ac8e2e9848b64922406e5f10b291372688f42c102b49acfa5d06b2e94b2'
-            '1cdef502be91a640c4e86906ba4840c2cd625a1b385ae510a4ea1d795628f82a'
-            'fe581e0a4d22b308a50882cddc1669b20b535ae78d7ab91b46f23202331e3902'
-            'c3d3305cb7e2c616b60e0ba7a0ecc71562d2fb17f031041b20053377600bac7c'
-            'fdf8f67620ae9b5f6700e15cdd5e75a399304ef9ff95d71c41bc4177264b0f1c'
-            '1dabcb3a1b061f8bdf446d355b65a504d2866aec20399c6be4ce09d09ebdb031'
-            '011b0c1bcc7390fe305dc41e5041bed737a6b18f4e14fb4ce6f7b3c24c05906a'
-            '6dba0ed98ce578344bf62294943856a79e4f58aaa5a78440ee4a67e967301e29'
-            'fed2ce266da4cec2c57eecfc201a6665569f4dbe4d71f76fe084ddfd67913a60'
-            '602742550a1afa52ab8ae9ea27b76eda1db8438a903007ea9ff0860d7644d1dc'
-            'c03d4fbe6abb1110a0f713de02cb2b482f000e11831ad4bb367b9656ec213f09'
-            '55250c2b08f7083671fa979163da3a7b5a5553945d57a6022a99b4bff77976b9'
-            '55da5d1ad113c3dd2be36133d6cb038abb4a98e9cdb3db0082c24b14830b091c'
-            'b40f282a26a62cbb73566fe2eb3d12a525b2b8c53062f44932e021fbe7face25'
-            'bd838bd64e2d4f371c2b9b72c52977864d848996332d2e26b108721299890494'
+            '4f58faea574a9a4f2fd75264447ece83b41317c9ff486d50a086a469a1fa49ad'
+            'df42791f2a338b7ea1264f61013f80cda790954d5d93879f8c436af30ebbbbb0'
+            '9ee1b52b6550de8d1f1c8cbdbcb6093868bb90e6e4cf3a8295854a66b99caaac'
+            'd8f1f007fea8f74aeb6cad5027d104ae9ae8636d1af94c9f158f0d4e44b21933'
+            'a2e54eb1768a25f6d7f3cfba6795fa72d71b598929e495d947c0b3eb0c706e96'
+            '30c03bf6a160a2d7206ac15e2751f2f6d1752bd6298810eb21cf2d03ca2ddefc'
+            '9464d5556b6b654bd5438cab8293a5447794a44db108c2f6625367188929c61e'
+            'd54b1ae4a344567d60daf2a18192481691ad52f1eda1ce951d1b3f57e52b498f'
+            '1b8f7965e7529cc9487ff7ca4484c8d4a4cfe5b135a7f683a306cdecf80ae865'
+            'd1a6d1ee3755421eaffe4721f18b9e3869e4faa38d7bc0167bbc140fdf8f2597'
+            'c16d59486d5dca1c37c1d97c5aaf995e2792e493ca724dc4bedf411e256b41d8'
+            '5f7c8fa88a5d631dc6e0ec1eaa22720fa1365df1061d87f942ec1973e670ddcc'
+            'edda6664a891f124b6df872f519e13a06ecf18fa001b0d6aa74a0d28d1dea271'
+            '708c2a4a8502e206c97f1f273aaf8beb6c1d5bbf381698c23022c89ea7529733'
+            '0b17d27d293ac169643fcc86624d0bedc1b7facad852fef3eda687846f3f7689'
+            'cfb41ffce502120afaa9310dda5b54092339ba3a39f2e56ce67236158f0ec64f'
+            '92025d566fb40608abd6908b4a134e39861e26b02149760bd8fbd2188fe20a45'
+            'd1df84a7cf0088c0e1289390f23e0998da5a8a7a5838bb86c5ca24f86feb6ba3'
+            '524d72ebf372ab5d3a8da96604d2526a890a99559465dcb3e11bf20107f09f14'
+            'fd9e7b81562ad9bc97248a21ed0271fe05408607c87d70163e8944287fb6b811'
+            '16984141d274c8237ed126bf25ad92a0eb73e579ea3d89c8b7e6e05cd55de6b8'
+            '3c4c846f1a00eced9c2fab79f1003d67ead6df2df3b29f7f09d858fab14b9b34'
+            'c375079df57928f432e15afca77713307c16cc96edbdb269605c5c70441853cb'
+            'cd5e32130046fda7cd7ccffecb0670f9dde8a53000484b6522714cb529830663'
+            'c1daac4bf43698af7242cf1aa85cb8d1c5739fafa9019d3febb0dc1affaa3be3'
+            '391f61b2dcf4cbb9ec44095df3037e09da3e92bf6bbb91929c6bdbde421c07b9'
+            'da7400bfb1f100d6d91a2f85654c620d930747b708b732b775c91f64adbb3ebe'
+            '64849a24a0171486c872a6c256f910261be56abdb15ad5547af4a605ca71cf72'
+            'f8fb5a5244d5d67525da0ec3bd4f781dafd29af6d0504496a54d4f6218eab2c1'
+            '68deb90bc6ba133104e8b098c6f2c3411799c9ae1aff0d04b6842b4b6170bb45'
+            'f22adebf6c37844682fbc48c1db4a5e4b109269a50d7bf7e1d97bbe381c8298c'
+            '6315d58bcc7a91ac86dd7af753da412eb36091e217996ef1d8e2c3df04c50698'
+            '1a10362e15059477bed8b227ddffcd8a8dc01590b6aa79482fa0c12eee01c35d'
+            '8e149b34a8cae97f350345d40f15c4255ebe36aa9ee63cc6b5772ea32bf512b6'
+            '73119a90c3755bfb1b3662183858a0d08aaadc92d24086875db4f0f4fb985ae6'
+            '604aebdf89601db88768c3db587ab6e0817deeb80102187d878c6fb46bf05f99'
+            '702fda05d08541f4e3804cc1e5c9e6fd7235ec44109a40d85ccc89a21b760d10'
+            '9516bb568fe365d08e5a25293be375ea420a6be3c0b9f1a505bcc06e1edf298f'
+            'dbf593684726e1eab41960a79aa8a289c4fe485cca9cf866de061b78740e61f9'
+            'a3a09b1cd99e5bf8d35225f84db52d96baf9c55b68a593283e31fb5c68addfa7'
+            '48281b5ce9b43cc6f0c9ccd220ae5b714f1ff38ca18c6bf7d6b7f5ff33675394'
+            '4fc82a339fdda1c631a5a2b1e49e9310e9fd24c0e339e3b105f87eafc13054cb'
+            '1d2a5bb99b7620d5836a1de867ce71f88db92f211deb30011ebe8263dc46016f'
+            '9a598e910a47725f0cb5eb877a0933666cf005ebd2c5801fb9d6f0613d618206'
+            'cf729adf94338126064ea4d7d7ba6ea24dfed04d4802841f57be6182710c1043'
+            'f5e03e8fde1ee50aaa2d506746ce2e51f680e7770e1107edf75e446dcc202bf5'
+            'd61e1f64b2118aceb362b207e0687dad52d3ad9537e1bc3aff0af26b3105d978'
+            '9918cbd94eb121e7b8f684b989ccf0f46e6531f5a183612ce6938ed6b433e2fe'
+            '076270ff3141778bde75682a382890ca3fc9b6d9e8855881d90583cdfd2d5fc8'
+            '526823c67162702b91e0f7d522883306d0c8cef43e9eb2ccb56d74c19c82953d'
+            'c43ba2d16145f0b6149d8358d8e2ccfe5a574861b828247b39a4379b8a49c723'
+            'fe7a3cc6d2cd356ebb4787e2356cac0ff3eff73eade990f3840be21ac9514e7b'
+            '1e812e5871f0110d26ae0f247d40b111a778ac02f0e9b6f87a705bae66988efc'
+            '71aabec4a8d5470e0dac376b8764799d559d15de12547b9876e20e2369b14c79'
+            '564f45c275a316a42bdc3e8fd218d41abd2a21b4e1afa025f6732dbf271d1b1a'
+            'a611e6ce36dea3f424ca6c8325baefe7af059ee7bfd9032e53b5d88a87488b97'
             '2dedef3f5f2abbc8b4fa5355653505b0b01ec3497c723ca48dc6977534ddc9c9'
             'c0f83ccbd232919f4116f59a01b21d393694e165c4a4cd9ef88c33f90b5f9806'
             'dc0c241be385d1457e3c8c7281de9945db8fc89afd4b285c7efdaed3619b0e49'
-            '2f03850c96e16b417537a2286ce8e8e4d3b60fbd9f29025e16dba82035275387'
-            'db2cb7aa9faddf03ad76355d62a23d0a92a09fa59e45ab4f6e43ce9e0124f3e8'
-            '1ee3c51d73392e1f5160776881b7ffac3f5870b2b47a63c425c41511a6105c23'
-            'fca6484e8372719886bb2a98cb7c383c9c4affdbf1f7c7ea01667f0e8e98d154'
+            'eddf419ba0f31e4ff6ebd0b39cb64dd2dce446e8c475c6d8e8e9c5954c6f2889'
+            'e5efe2242e2b872688affc2115506b275153125e7f13650818068a26b3dd50e4'
+            '2ef4c348968c0aa796bb4c2a3288a0d1766d62b5ea6642ab224333f79926d204'
+            '27507103069dcb3978c22169925a1ce56208aa79893997d5124a68daceaa4fc6'
             'd77f93056a4127c54e976f7af01ce77616f4baaa9d54b2fa7c3629c23612c0a7'
             '045ffff6897c6ff8368537b9e5692d67ea980e7716c8f5cba1e8eec84895a651'
             '6c378eda3179f763382ad354c8ed772ad196dab30a9a7667f5d170382c62ccb1'
-            '26c24c153058c70cbf8f93dd5ec6d0fe31b208b4c1dc0394705cbd5a953f85ff'
-            '1326135d645119eb8639afd218b42ad08fc2d8ee98a515aedd7babdbe0bea543'
+            'cef27360e71804906b32da4d753569818534b6a30bfa6e8b1f2f8f7212e5148f'
+            '7c4091f1e54438043de3fede3e4f802531fc88e379edc180c83ec1f739d5d56a'
             '3d57c5a5cb7f04159e28c9ffbdd9b5efcb6f2a7be51afa53797f6cf9fe653459'
             'b0a98e778982c57baf463c700f8be036daf59bfaf9492c6b546436ede5d0b7a1'
             '67e58a196e2525f37f958a0c0a831f1b48549b75b26f7e976d604b5d4332a67c'
@@ -245,6 +273,34 @@ sha256sums=('e60e23e8608dc933efe7febbf148877282f0b25451237d5428ff3afef5007801'
             '9ae4c6d40e9c94e9ca92d1129886f71a889d1281bcde773aa12a291b0ea1add8'
             'daa5bed83f0e957c3fc54f8adf23f89ee60a118bb0230928c9b5d50a538521de'
             'f6c7772f35c2fcb409798adf84ada8e2a680f44a720d3510e3331a481ebf3020'
+            'f7f14217a4c5313e2c6bae1045cef4208d42347e3c5a92408afa9130585688bd'
+            'fbeb7a39f070cf8a960b82196e811bb4348fe4b94f14a95871e12f8c8d26be90'
+            '52066f9ee580906757c13020861f0b43dcc71d765ba22d2aa11a349ebe5f6276'
+            'd53620772c3e8a555f769bd032b719edb70fc0bfeb2a6a6b584243efe2363a8f'
+            'b7c5d66f73c4212dc39460cf3c4af36503bd85a3bf1aa312412a7e5fa5f261f1'
+            'cb0d9105dde46b7152bd185c77e3f68a6c554ecfcce980233d4e3819386874e8'
+            'ec419bf2491e9244d703879911a25026193ea5e79a7da3387ad2d98e4e6d58fd'
+            'a7dacd658b63e299191e66c76682d89540dc7ff5001e40c799e6f9c6ec078221'
+            '539c79092396ed470465bb3cf8694e84222337eb75b5010ab9cf00e56a91105d'
+            '6f098f5d8e5829a23e610c878e027f69d49ef0e190b05e86a938822ea0a6d9e6'
+            '1e7dfe44151ef3536f9e7733ec2e40f95211a87e05d0e19ecf5ac433f86a9cc7'
+            '523aa5c66504d48acc20e1d5981b0239a352a222261e1c8bd5a962d330b2fb2c'
+            '8cc1336e6f0699743121b2b59f973dbe9b42e0a8335eebdb043e25c89a4ec1c4'
+            'de11137345de9c01f072a9b35a7e0fe44121bc77a15fd0126cd9a7ab47b015e4'
+            '63291653fd76f98ef4110c996b861d10b15332c0fcf1c64376c5164944caa623'
+            '6e486698529cb733ac5987af336e86c75e0c49aff2236ddb0ba2daa19f1bb7b4'
+            '8f510f91d1bd878e8a1da5a9e69c16e99155123ceaac4c28e9f19099a94a711a'
+            '1301de54da10ce594569d783014eb1fc381c15e7ed96e9ee397c104bac79dcc2'
+            'c24b57d8b76c9a2dd074f2f8cb21f8766e869433b34dc2614d003ce696b3dcdd'
+            '4d5c05407666465d2e92a45c7ed0d995a0684530ae1bb4a4a9851cb3204d7d5d'
+            'd1a727a8f12efbc75496702422cb7c6cf58c1fe25c4db076439cc530b675118d'
+            '54737c97cb7814d27e3a3b178a73641298d3b2d02b534b3fb9c50e6d1938ba41'
+            'af24fde4de9c1af7e6093b82139e35250e66064ab4d44ea021437f32babce3b4'
+            '8cc1336e6f0699743121b2b59f973dbe9b42e0a8335eebdb043e25c89a4ec1c4'
+            '79635913959413b562e77d3fa15ced732b903df288dabf7270542544acddc477'
+            'c24b57d8b76c9a2dd074f2f8cb21f8766e869433b34dc2614d003ce696b3dcdd'
+            'e22f711ac7bfdcfe908cf8a7c409d108f15d7cace244b3e78713a10fe53d40f9'
+            '339b3ad8f3b3c294377d45451c1c8ebbe40b61acb161070b3c32b58dbad43223'
             '378d5394e3a6bfb968fa86d3e9ef4da1c3cf78b21762f411cb5e1511ff11299e'
             '2c82d420bead8b7587d5e58fe390c1dcae3c6793fe184810d801837212ba066a')
 
@@ -334,12 +390,39 @@ package() {
   install -Dm644 "$srcdir/TushiOSDark.colors"  "$pkgdir/usr/share/color-schemes/TushiOSDark.colors"
   install -Dm644 "$srcdir/TushiOS.colorscheme" "$pkgdir/usr/share/konsole/TushiOS.colorscheme"
 
-  # Temi Plasma (colori palette, fallback Breeze per gli SVG) e temi
-  # globali Light/Dark con splash TushiOS (ksplash) incluso.
+  # Temi Plasma revamp vetro calmo: frame SVG pannello/Start/
+  # notifiche generati dai token surface (fallback Breeze per il
+  # resto) e temi globali Light/Dark con splash TushiOS incluso.
   install -Dm644 "$srcdir/desktoptheme-light.json" "$pkgdir/usr/share/plasma/desktoptheme/tushios/metadata.json"
   install -Dm644 "$srcdir/TushiOSLight.colors"     "$pkgdir/usr/share/plasma/desktoptheme/tushios/colors"
   install -Dm644 "$srcdir/desktoptheme-dark.json"  "$pkgdir/usr/share/plasma/desktoptheme/tushios-dark/metadata.json"
   install -Dm644 "$srcdir/TushiOSDark.colors"      "$pkgdir/usr/share/plasma/desktoptheme/tushios-dark/colors"
+  for variant in light dark; do
+    if [ "$variant" = light ]; then theme=tushios; else theme=tushios-dark; fi
+    for widget in panel-background background tooltip button viewitem tasks; do
+      install -Dm644 "$srcdir/desktoptheme-$variant-$widget.svg" \
+        "$pkgdir/usr/share/plasma/desktoptheme/$theme/widgets/$widget.svg"
+    done
+  done
+
+  # Cursori TushiOS (24/32/48, accento ciano, fallback breeze_cursors
+  # in index.theme): alias come symlink, niente doppioni binari.
+  install -Dm644 "$srcdir/cursor-index.theme" \
+    "$pkgdir/usr/share/icons/tushios-cursors/index.theme"
+  install -Dm644 "$srcdir/cursor-cursor.theme" \
+    "$pkgdir/usr/share/icons/tushios-cursors/cursor.theme"
+  for cursor in left_ptr pointer text wait progress not-allowed move \
+      ew-resize ns-resize nwse-resize nesw-resize help crosshair grab; do
+    install -Dm644 "$srcdir/cursor-$cursor" \
+      "$pkgdir/usr/share/icons/tushios-cursors/cursors/$cursor"
+  done
+  for alias in default:left_ptr hand2:pointer xterm:text watch:wait \
+      left_ptr_watch:progress no-drop:not-allowed fleur:move \
+      openhand:grab closedhand:grab question_arrow:help \
+      sb_h_double_arrow:ew-resize sb_v_double_arrow:ns-resize; do
+    ln -s "${alias#*:}" \
+      "$pkgdir/usr/share/icons/tushios-cursors/cursors/${alias%%:*}"
+  done
   for variant in light dark; do
     if [ "$variant" = light ]; then id=org.tushios.desktop; else id=org.tushios.dark.desktop; fi
     base="$pkgdir/usr/share/plasma/look-and-feel/$id"

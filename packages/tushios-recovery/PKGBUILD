@@ -5,7 +5,7 @@
 # Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
 pkgname=tushios-recovery
 pkgver=0.2.0
-pkgrel=2
+pkgrel=4
 pkgdesc="Ripristina TushiOS: copia di sicurezza del sistema e ripristino del desktop KDE senza terminale"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -29,12 +29,12 @@ source=(
   "org.tushios.recovery.policy::file://$startdir/files/org.tushios.recovery.policy"
   'README.md'
 )
-sha256sums=('6ce39757ca79510d68101f1e92bde0c1ac100902239f30359f2e439d128d6027'
+sha256sums=('cdb8d150814ef9394226e07ff66a2a00c1b4d3e44c454c7e40af7601cdcf8f3f'
             '7df0d6b0d350a50889d4241ab3234578732412c30907aba918c3861a17bce587'
             'c15b2c50ce50960cb82c1a85a70ef17933542ff0fd49a810d99ccdae0bc054fb'
-            '5c49666f0ff565f8af21ccac3622a42305037dd2512184008b60440c1704642e'
+            '94932275b7b8d2e8e338eeaebb99c03b5d61cd0d946429855b90310e72c0a52b'
             '4f739f0b064c7bbc8acd8b00bda044ebdcd66a5eb33d7f4ac8d865eb71142a70'
-            'eabb783f1e42719ecd39dd23d46877da6e244b372736c96aacab075d26aeedcf')
+            'd4c224ac06e56bfb0cefe5136efa7b612823921caab32eed3df87c2eba48cc4a')
 
 package() {
   # GUI: gira sempre come utente normale, mai root.

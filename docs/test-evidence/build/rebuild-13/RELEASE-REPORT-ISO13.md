@@ -31,7 +31,7 @@
 
 ## Test
 
-Riepilogo: PASS: 3, WARN: 1, NOT TESTED: 39 (totale 43 casi).
+Riepilogo: PASS: 3, WARN: 2, FAIL: 2, NOT TESTED: 36 (totale 43 casi). Aggiornato 2026-12-21 dopo run Calamares install-13-20/21/22.
 
 | ID | Esito | Evidenza/note |
 |---|---|---|
@@ -41,13 +41,13 @@ Riepilogo: PASS: 3, WARN: 1, NOT TESTED: 39 (totale 43 casi).
 | T-GAME-01 | NOT TESTED | Gaming GUI e2e mai provata in VM/hardware |
 | T-GREET-01 | NOT TESTED | Fix greeter Wayland in ISO12/13 (statico PASS), riprova X541U in attesa (ISO10: FAIL core dump Xorg) |
 | T-GREET-02 | NOT TESTED | Fallback `tushios.greeter=x11`/nomodeset solo test host-side |
-| T-INS-01 | NOT TESTED | Calamares end-to-end mai completata su nessuna ISO (buco principale) |
+| T-INS-01 | FAIL | Run22 2026-12-21: exec finale postinstall mkinitcpio "/proc must be mounted" (mount.conf senza extraMounts), bootloader saltato, disco non avviabile; evidenze test-evidence/install-13-22/ |
 | T-INS-02 | NOT TESTED | Installazione ext4 mai eseguita |
 | T-INS-03 | NOT TESTED | Installazione BIOS mai completata |
-| T-INS-04 | NOT TESTED | Post-installazione da Calamares mai verificata |
+| T-INS-04 | FAIL | Installazione fallita in postinstall: ESP vuota, niente initramfs/GRUB/snapper, account live e launcher residui nel target parziale |
 | T-INS-05 | NOT TESTED | Dual-boot Windows (anche simulato) mai eseguito |
 | T-INS-06 | NOT TESTED | Partizionamento manuale mai eseguito |
-| T-INS-07 | NOT TESTED | Locale post-installazione mai verificato da Calamares |
+| T-INS-07 | WARN | Posizione Europe/Rome + Tastiera Italian PASS, target locale it_IT.UTF-8 KEYMAP=it, ma installazione fallita dopo (postinstall) |
 | T-INS-08 | NOT TESTED | Installazione offline mai eseguita |
 | T-INS-09 | NOT TESTED | Errori utente Calamares mai provati |
 | T-LIVE-01 | WARN | ISO13 QEMU UEFI TCG: Plymouth a schermo ~45 s, poi nero (limite llvmpipe noto ISO9-11); desktop non raggiunto in TCG |
@@ -84,11 +84,11 @@ Riepilogo: PASS: 3, WARN: 1, NOT TESTED: 39 (totale 43 casi).
 | Ambiente | GPU/firmware | Esito | Note |
 |---|---|---|---|
 | ASUS X541U | Intel+NVIDIA 920MX | NOT TESTED | greeter Wayland statico PASS in ISO13, riprova hardware gate Tushi |
-| QEMU UEFI TCG | virtio-vga llvmpipe | WARN | Plymouth PASS ~45s, nero dopo Plymouth = limite noto TCG, desktop NOT TESTED |
+| QEMU UEFI TCG | vga std llvmpipe | FAIL | Desktop live nero/instabile; Calamares via rescue+Xorg fino a postinstall FAIL /proc (run22); boot da disco NOT TESTED |
 
 ## Problemi noti
 
-- Calamares end-to-end mai completata
+- Calamares E2E FAIL ISO13: postinstall mkinitcpio senza /proc nel chroot (mount.conf senza extraMounts), fix + riverifica richiesti
 - Desktop live in VM TCG non raggiunto (llvmpipe), serve KVM/hardware
 
 Verifica: `sha256sum -c SHA256SUMS` sugli artefatti di `scripts/release.sh`; criteri di uscita in `docs/TEST-PLAN.md` §8, gate in `docs/RELEASE-GATES.md`.

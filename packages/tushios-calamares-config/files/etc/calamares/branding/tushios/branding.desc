@@ -49,10 +49,10 @@ slideshow:
 # sidebarTextSelect/sidebarTextHighlight venivano IGNORATE e la
 # sidebar restava nera di default (run uefi-02). Sidebar navy palette,
 # testo secondario muted, passo corrente blu con testo bianco.
-# Gli stessi colori sono replicati in stylesheet.qss (#sidebarApp):
-# tenere i due in sync.
+# Sidebar revamp: surface dark bg/s2, passo corrente con bordo
+# ciano in stylesheet.qss (GENERATO da palette.json, #sidebarApp).
 style:
-  SidebarBackground: "#0B1533"
+  SidebarBackground: "#0D1226"
   SidebarText: "#A8B3C7"
   SidebarTextCurrent: "#FFFFFF"
-  SidebarBackgroundCurrent: "#2563EB"
+  SidebarBackgroundCurrent: "#192242"

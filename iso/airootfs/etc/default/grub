@@ -6,12 +6,16 @@ GRUB_TIMEOUT=5
 GRUB_TIMEOUT_STYLE=menu
 GRUB_DISTRIBUTOR="TushiOS"
 # Boot pulito come in live (B-04), ma SENZA fsck.mode=skip: sul disco
+# pci=noaer: diagnostica ASUS X541U 2026-12-21, inondazione console/
+# journal di errori PCIe AER corretti (ath9k/nouveau) in live e
+# installato. Disattiva solo la REPORTISTICA AER, nessuna funzione
+# persa; le voci live dettagliata/soccorso restano senza, per diagnosi.
 # installato il controllo filesystem deve poter girare.
 # splash: Plymouth tema tushios anche da installato (hook plymouth
 # dopo udev riscritto da postinstall.sh, Theme=tushios in
 # etc/plymouth/plymouthd.conf). Fallback: Esc = messaggi, oppure
 # plymouth.enable=0 disablehooks=plymouth dalla voce di recovery.
-GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=false vt.global_cursor_default=0"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=false vt.global_cursor_default=0 pci=noaer"
 GRUB_CMDLINE_LINUX=""
 GRUB_PRELOAD_MODULES="part_gpt part_msdos"
 GRUB_TERMINAL_INPUT=console

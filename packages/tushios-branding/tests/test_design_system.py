@@ -46,8 +46,12 @@ class DesignSystem(unittest.TestCase):
     def test_ui_stylesheet_light_dark(self):
         ui = load_ui()
         light, dark = ui.stylesheet(False), ui.stylesheet(True)
-        self.assertIn(ui.C["light"], light)
-        self.assertIn(ui.C["navy"], dark)
+        # Revamp vetro calmo: superfici surface, non piu' navy pieno.
+        self.assertIn(ui.SURFACE["light"]["bg"], light)
+        self.assertIn(ui.SURFACE["dark"]["bg"], dark)
+        self.assertIn("tushiosPill-ok", light)
+        self.assertIn("tushiosDropZone", dark)
+        self.assertIn("tushiosSidebar", light)
         self.assertIn("tushiosPrimary", light)
         self.assertIn("tushiosHeader", dark)
 

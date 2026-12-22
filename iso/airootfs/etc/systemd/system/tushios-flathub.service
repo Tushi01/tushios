@@ -1,6 +1,11 @@
 [Unit]
 Description=TushiOS: aggiungi il remote Flathub per Discover
-After=NetworkManager.service
+After=NetworkManager.service multi-user.target graphical.target
+# Diagnostica ASUS X541U 2026-12-21: boot userspace 3min33, questa
+# unit 3min5s (reflector) / 1min55s (flathub) in critical chain pur
+# con bg_delay: WantedBy=multi-user la teneva nella transazione di
+# boot. After=multi-user+graphical la sposta DOPO login/desktop:
+# lavoro di rete in background, mai sul percorso del primo desktop.
 # Niente Wants=network-online.target (audit firstboot 2026-12-20):
 # senza NetworkManager-wait-online abilitato il target non garantisce
 # nulla, e tirarlo a ogni boot per sempre era il rilievo perf §3.7.

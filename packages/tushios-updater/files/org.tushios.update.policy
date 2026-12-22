@@ -6,9 +6,10 @@
   <vendor>TushiOS</vendor>
 
   <!-- Azione per pkexec /usr/bin/tushios-update.
-       auth_admin_keep: password di amministratore richiesta, ricordata per
-       pochi minuti (così un secondo tentativo non la richiede subito).
-       Mai "yes": aggiornare il sistema è sempre una scelta consapevole. -->
+       auth_admin, MAI auth_admin_keep: con la cache, per alcuni minuti
+       qualsiasi processo della sessione potrebbe lanciare --apply/--rollback
+       senza password. Mai "yes": aggiornare/ripristinare il sistema è
+       sempre una scelta consapevole, con password ogni volta. -->
   <action id="org.tushios.update">
     <description>Aggiornare TushiOS</description>
     <description xml:lang="it">Aggiornare TushiOS</description>
@@ -17,7 +18,7 @@
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>auth_admin_keep</allow_active>
+      <allow_active>auth_admin</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tushios-update</annotate>
   </action>

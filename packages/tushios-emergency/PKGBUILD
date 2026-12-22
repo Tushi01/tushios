@@ -5,7 +5,7 @@
 # Costruzione: scripts/repo.sh dalla root, oppure qui `makepkg -f --nodeps`.
 pkgname=tushios-emergency
 pkgver=0.1.0
-pkgrel=3
+pkgrel=5
 pkgdesc="TushiOS Emergenza: ripara dalla live USB un'installazione che non si avvia (rollback, GRUB, reset KDE)"
 arch=('any')
 # Nessun url: il progetto non ha ancora un sito (niente placeholder).
@@ -33,10 +33,10 @@ source=(
   "org.tushios.emergency.policy::file://$startdir/files/org.tushios.emergency.policy"
   'README.md'
 )
-sha256sums=('9bc09c77e8198e98493bfb25c6debe867dce486e5f53db1e0b300885613bc03a'
+sha256sums=('f0a8788c6f2dd5b66e9ad2fd761bcf7ac3c5d181d67fc40eddad9a5970fd00e2'
             'd99d01ecca28a1546d06b66f1ad66bfca5e9413cc5d5482ef7c877966ac5d348'
             'ac4ca881b23168d285e307a53da6b58209d0afd6e0d25f168941655270dba63c'
-            '1bea89fcff3aaef4c9d3ab575de817258aa10babb475796aaafb2d86cf67eba4'
+            '9c7cfe1bef0062d0bb4d674c05a732a2a3503ab9601dab81b0ef5bda8af9f3a0'
             '140178559e6dc90fecfc9f137366d38cd1bf7a22b5b91dba4dc8f63c42f1bd1a'
             'ed002ffee8b18271d00810f0024be292f3f7248c409688c084f37bfa538edf16')
 

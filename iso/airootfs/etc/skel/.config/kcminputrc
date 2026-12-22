@@ -1,3 +1,5 @@
 [Mouse]
 cursorSize=24
-cursorTheme=breeze_cursors
+# Revamp: cursori TushiOS (contorno navy, accento ciano, 24/32/48);
+# fallback breeze_cursors dichiarato in index.theme del set.
+cursorTheme=tushios-cursors

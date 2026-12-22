@@ -23,7 +23,7 @@ theme=Breeze
 
 [kcminputrc][Mouse]
 cursorSize=24
-cursorTheme=breeze_cursors
+cursorTheme=tushios-cursors
 
 [ksplashrc][KSplash]
 Engine=KSplashQML

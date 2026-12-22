@@ -20,9 +20,17 @@ auth_admin_keep la password chiesta per l'elenco vale pochi minuti e
 copre anche il ripristino subito dopo: una sola password per tutto il
 flusso.
 
+Prima di delegare, `restore` verifica che /home stia su un mount
+separato dalla radice (subvolume @home o altra partizione): se stesse
+dentro @, sostituire @ riporterebbe indietro anche i file personali,
+contro la promessa della GUI, e il ripristino viene rifiutato (rc 5).
+`list` rifiuta subito (rc 4, "not-btrfs") se la radice non è Btrfs,
+anche con una config snapper residua: su ext4 non ci sono copie.
+
 Codici di uscita: 0 ok · 2 uso errato · 4 copie non disponibili su
-questo sistema (snapper/config assenti) · 6 non root · altrimenti il
-codice di tushios-update (restore) o 1 (list fallita).
+questo sistema (snapper/config assenti, radice non Btrfs) · 5 /home
+non separata dalla radice · 6 non root · altrimenti il codice di
+tushios-update (restore) o 1 (list fallita).
 Gli errori di `list` escono come JSON {"error": ..., "message": ...}
 su stdout, così la GUI li traduce in italiano semplice senza parsare
 stderr di snapper.
@@ -31,30 +39,38 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 
 VERSION = "0.1.0"
 SNAPPER_CONFIG = "root"
 SNAPPER_CONFIG_FILE = "/etc/snapper/configs/root"
+# Percorsi assoluti: un processo root non cerca binari nel PATH
+# ereditato dall'ambiente di chi lo ha invocato.
+SNAPPER_BIN = "/usr/bin/snapper"
 UPDATE_BIN = "/usr/bin/tushios-update"
+MOUNTS_FILE = "/proc/mounts"
 
 
 def _test_overrides() -> dict:
     """Override per i test automatici (mock di snapper/tushios-update).
 
-    Onorati SOLO fuori da pkexec: se PKEXEC_UID è presente siamo nel
-    percorso vero e l'ambiente non deve poter dirottare i binari che
-    girano come root. Stesso spirito delle variabili TUSHIOS_UPDATE_*
-    dell'updater, con la guardia in più perché qui c'è pkexec di mezzo.
+    Onorati SOLO fuori da pkexec/sudo: se PKEXEC_UID o SUDO_UID sono
+    presenti siamo nel percorso vero e l'ambiente non deve poter
+    dirottare i binari che girano come root (un `sudo -E` o un
+    env_keep in sudoers non deve bastare). Stessa guardia delle
+    variabili TUSHIOS_UPDATE_* dell'updater.
     """
-    if "PKEXEC_UID" in os.environ or os.environ.get("TUSHIOS_RECOVERY_TEST") != "1":
+    if ("PKEXEC_UID" in os.environ or "SUDO_UID" in os.environ
+            or os.environ.get("TUSHIOS_RECOVERY_TEST") != "1"):
         return {}
     return {
-        "snapper": os.environ.get("TUSHIOS_RECOVERY_SNAPPER", "snapper"),
+        "snapper": os.environ.get("TUSHIOS_RECOVERY_SNAPPER", SNAPPER_BIN),
         "config_file": os.environ.get(
             "TUSHIOS_RECOVERY_SNAPPER_CONFIG", SNAPPER_CONFIG_FILE),
         "update": os.environ.get("TUSHIOS_RECOVERY_UPDATE", UPDATE_BIN),
+        "mounts": os.environ.get("TUSHIOS_RECOVERY_MOUNTS", MOUNTS_FILE),
         "allow_nonroot": True,
     }
 
@@ -62,6 +78,66 @@ def _test_overrides() -> dict:
 def _fail(code: str, message: str, rc: int) -> int:
     print(json.dumps({"error": code, "message": message}))
     return rc
+
+
+def _read_mounts(ov: dict) -> list[dict]:
+    """Mount da /proc/mounts: [{source, mountpoint, fstype, subvol}].
+
+    Lista vuota se illeggibile: le verifiche qui sotto rifiutano solo
+    su evidenza positiva (radice non Btrfs, /home dentro la radice),
+    mai perché la verifica stessa è fallita — in soccorso un
+    ripristino bloccato da un controllo rotto è peggio.
+    """
+    try:
+        with open(ov.get("mounts", MOUNTS_FILE),
+                  encoding="utf-8", errors="replace") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        # /proc/mounts escapa spazio/tab/newline/backslash in ottale.
+        mountpoint = (parts[1].replace("\\040", " ")
+                      .replace("\\011", "\t").replace("\\012", "\n")
+                      .replace("\\134", "\\"))
+        subvol = next((opt[len("subvol="):] for opt in parts[3].split(",")
+                       if opt.startswith("subvol=")), "")
+        out.append({"source": parts[0], "mountpoint": mountpoint,
+                    "fstype": parts[2], "subvol": subvol})
+    return out
+
+
+def _root_mount(mounts: list[dict]) -> dict | None:
+    return next((m for m in mounts if m["mountpoint"] == "/"), None)
+
+
+def _home_separate(mounts: list[dict]) -> bool:
+    """True se /home non sta dentro il subvolume della radice.
+
+    Layout TushiOS: @ su /, @home su /home (stesso device, subvol
+    diverso). Vale anche un'altra partizione su /home, o /home link
+    simbolico verso un altro mount. False solo su evidenza positiva:
+    /home ricade nel mount della radice, o è un bind dello stesso
+    subvolume — lì sostituire @ toccherebbe i file personali.
+    """
+    if not mounts or not os.path.lexists("/home"):
+        return True
+    root = _root_mount(mounts)
+    if root is None:
+        return True
+    target = os.path.realpath("/home")
+    covering = [m for m in mounts
+                if target == m["mountpoint"]
+                or target.startswith(m["mountpoint"].rstrip("/") + "/")]
+    if not covering:
+        return True
+    # A parità di mountpoint vince l'ultimo mount (quello sopra).
+    home = max(reversed(covering), key=lambda m: len(m["mountpoint"]))
+    return (home["source"], home["subvol"]) != (root["source"],
+                                                 root["subvol"])
 
 
 def _normalize(raw: object) -> list[dict]:
@@ -81,7 +157,7 @@ def _normalize(raw: object) -> list[dict]:
         items = []
     out = []
     for it in items:
-        if not isinstance(it, dict):
+        if not isinstance(it, dict) or isinstance(it.get("number"), bool):
             continue
         try:
             number = int(it.get("number", 0))
@@ -126,8 +202,17 @@ def _parse_csv(text: str) -> list[dict]:
 
 
 def cmd_list(ov: dict) -> int:
-    snapper = ov.get("snapper", "snapper")
+    snapper = ov.get("snapper", SNAPPER_BIN)
     config_file = ov.get("config_file", SNAPPER_CONFIG_FILE)
+    root = _root_mount(_read_mounts(ov))
+    if root is not None and root["fstype"] != "btrfs":
+        # ext4 & co.: niente snapshot, anche se resta una config
+        # snapper residua. Messaggio onesto, non un errore di snapper.
+        return _fail(
+            "not-btrfs",
+            "Su questo computer le copie di sicurezza automatiche non "
+            "sono disponibili: il disco di sistema non è Btrfs "
+            f"(è {root['fstype']}).", 4)
     if not os.path.isfile(config_file):
         return _fail(
             "no-config",
@@ -158,7 +243,14 @@ def cmd_list(ov: dict) -> int:
             continue
         try:
             if "--jsonout" in argv:
-                snapshots = _normalize(json.loads(proc.stdout))
+                raw = json.loads(proc.stdout)
+                if not isinstance(raw, (dict, list)) or (
+                        isinstance(raw, dict) and not any(
+                            isinstance(v, list) for v in raw.values())):
+                    # JSON valido ma non un elenco snapshot (es. null):
+                    # non è "nessuna copia", è output rotto -> ripiego.
+                    raise ValueError("elenco snapshot non riconosciuto")
+                snapshots = _normalize(raw)
             else:
                 snapshots = _parse_csv(proc.stdout)
         except (ValueError, TypeError) as exc:
@@ -173,11 +265,20 @@ def cmd_list(ov: dict) -> int:
 
 
 def cmd_restore(number_text: str, ov: dict) -> int:
-    # Validazione stretta: solo un intero positivo, niente altro può
-    # raggiungere tushios-update. Niente shell, argv separati.
-    if not number_text.isdigit() or not (1 <= int(number_text) <= 999999):
+    # Validazione stretta: solo cifre ASCII, 1..999999, niente altro
+    # può raggiungere tushios-update. Niente shell, argv separati.
+    # (str.isdigit accetterebbe cifre unicode e int() esploderebbe
+    # su '²' o su migliaia di cifre: qui è un uso errato pulito, rc 2.)
+    if not re.fullmatch(r"[0-9]{1,6}", number_text) \
+            or int(number_text) < 1:
         print("Numero di copia non valido.", file=sys.stderr)
         return 2
+    if not _home_separate(_read_mounts(ov)):
+        print("Ripristino rifiutato: la cartella personale (/home) "
+              "sta dentro il sistema da sostituire, quindi il "
+              "ripristino toccherebbe anche i file personali. "
+              "Nessuna modifica è stata fatta.", file=sys.stderr)
+        return 5
     update = ov.get("update", UPDATE_BIN)
     try:
         proc = subprocess.run(
@@ -189,7 +290,9 @@ def cmd_restore(number_text: str, ov: dict) -> int:
     except OSError as exc:
         print(f"Impossibile avviare il ripristino: {exc}", file=sys.stderr)
         return 1
-    return proc.returncode
+    # Ucciso da un segnale: returncode negativo non è un codice di
+    # uscita valido da propagare; per la GUI è un ripristino fallito.
+    return proc.returncode if proc.returncode >= 0 else 1
 
 
 def main(argv: list[str] | None = None) -> int:
